@@ -163,7 +163,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@types/react': ^19.3.0
+  '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
   next: ^16.4.6
   postcss: 8.5.33
@@ -189,7 +189,7 @@ importers:
         version: 3.1177.0
       '@base-ui/react':
         specifier: ^1.9.0
-        version: 1.9.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@better-auth/cimd':
         specifier: ^1.7.28
         version: 1.7.28(d93d2e47a1b2930ba06148b545e8a2d9)
@@ -222,31 +222,31 @@ importers:
         version: 4.0.0
       '@visx/event':
         specifier: ^4.0.0
-        version: 4.0.0(@types/react@19.3.0)(react@19.3.1)
+        version: 4.0.0(@types/react@19.3.3)(react@19.3.1)
       '@visx/gradient':
         specifier: ^4.0.0
-        version: 4.0.0(@types/react@19.3.0)(react@19.3.1)
+        version: 4.0.0(@types/react@19.3.3)(react@19.3.1)
       '@visx/grid':
         specifier: ^4.0.0
-        version: 4.0.0(@types/react@19.3.0)(react@19.3.1)
+        version: 4.0.0(@types/react@19.3.3)(react@19.3.1)
       '@visx/group':
         specifier: ^4.0.0
-        version: 4.0.0(@types/react@19.3.0)(react@19.3.1)
+        version: 4.0.0(@types/react@19.3.3)(react@19.3.1)
       '@visx/heatmap':
         specifier: ^4.0.0
-        version: 4.0.0(@types/react@19.3.0)(react@19.3.1)
+        version: 4.0.0(@types/react@19.3.3)(react@19.3.1)
       '@visx/responsive':
         specifier: ^4.0.0
-        version: 4.0.0(@types/react@19.3.0)(react@19.3.1)
+        version: 4.0.0(@types/react@19.3.3)(react@19.3.1)
       '@visx/sankey':
         specifier: ^4.0.0
-        version: 4.0.0(@types/react@19.3.0)(react@19.3.1)
+        version: 4.0.0(@types/react@19.3.3)(react@19.3.1)
       '@visx/scale':
         specifier: ^4.0.0
         version: 4.0.0
       '@visx/shape':
         specifier: ^4.0.0
-        version: 4.0.0(@types/react@19.3.0)(react@19.3.1)
+        version: 4.0.0(@types/react@19.3.3)(react@19.3.1)
       animejs:
         specifier: ^4.5.0
         version: 4.5.0
@@ -270,7 +270,7 @@ importers:
         version: 0.45.4(@electric-sql/pglite@0.6.0)(kysely@0.29.6)(postgres@3.4.9)
       jotai:
         specifier: ^3.0.2
-        version: 3.0.2(@types/react@19.3.0)(react@19.3.1)
+        version: 3.0.2(@types/react@19.3.3)(react@19.3.1)
       motion:
         specifier: ^14.14.0
         version: 14.14.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -294,7 +294,7 @@ importers:
         version: 6.11.16(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
       react-markdown:
         specifier: ^10.1.0
-        version: 10.1.0(@types/react@19.3.0)(react@19.3.1)(supports-color@7.2.0)
+        version: 10.1.0(@types/react@19.3.3)(react@19.3.1)(supports-color@7.2.0)
       react-qr-code:
         specifier: ^2.2.0
         version: 2.2.0(react@19.3.1)
@@ -346,7 +346,7 @@ importers:
         version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.1.1)
       '@testing-library/react':
         specifier: ^16.3.3
-        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@testing-library/user-event':
         specifier: ^14.6.13
         version: 14.6.13(@testing-library/dom@10.4.2)
@@ -366,11 +366,11 @@ importers:
         specifier: ^26.6.7
         version: 26.6.7
       '@types/react':
-        specifier: ^19.3.0
-        version: 19.3.0
+        specifier: ^19.3.3
+        version: 19.3.3
       '@types/react-dom':
         specifier: ^19.3.0
-        version: 19.3.0(@types/react@19.3.0)
+        version: 19.3.0(@types/react@19.3.3)
       '@typescript-eslint/parser':
         specifier: 8.74.0
         version: 8.74.0(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)
@@ -604,7 +604,7 @@ packages:
     engines: {node: '>=14.0.0'}
     peerDependencies:
       '@date-fns/tz': ^1.2.0
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       date-fns: ^4.0.0
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
@@ -619,7 +619,7 @@ packages:
   '@base-ui/utils@0.5.0':
     resolution: {integrity: sha512-dYGGcEttjkYiMoa5nHm8vLaJ2UcuTWxo3BFAwOYXeRg/q7UVVvA6cacEIXEs3FgBfK1CGtW1ptElqs7wsx+t9A==}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       react: ^17 || ^18 || ^19
       react-dom: ^17 || ^18 || ^19
     peerDependenciesMeta:
@@ -1758,7 +1758,7 @@ packages:
     engines: {node: '>=18'}
     peerDependencies:
       '@testing-library/dom': ^10.0.0
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       '@types/react-dom': ^19.3.0
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
@@ -1873,10 +1873,10 @@ packages:
   '@types/react-dom@19.3.0':
     resolution: {integrity: sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q==}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
 
-  '@types/react@19.3.0':
-    resolution: {integrity: sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg==}
+  '@types/react@19.3.3':
+    resolution: {integrity: sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==}
 
   '@types/unist@2.0.11':
     resolution: {integrity: sha512-CmBKiL6NNo/OqgmMn95Fk9Whlp2mtvIv+KNpQKN2F4SjvrEesubTRWGYSg+BnWZOnlCaSTU1sMpsBOzgbYhnsA==}
@@ -2079,7 +2079,7 @@ packages:
   '@visx/event@4.0.0':
     resolution: {integrity: sha512-sOcVVzOUxOefF8mQenRFtutoEO7P9icpTcSJM36Sv13sepQbPBuYLknX7RV+EzqyNLOze5cO5GmLIUNH82FOoA==}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       react: ^18.0.0 || ^19.0.0
     peerDependenciesMeta:
       '@types/react':
@@ -2088,7 +2088,7 @@ packages:
   '@visx/gradient@4.0.0':
     resolution: {integrity: sha512-AycKA/9Hhx9BXOdWACqYKGU+Dkq/gWzgaDAK/MkVDjXME+3Sl8oE6mn/ZO54gi6wg9qNHhWLnp8XKPJSp4/pzA==}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       react: ^18.0.0 || ^19.0.0
     peerDependenciesMeta:
       '@types/react':
@@ -2097,7 +2097,7 @@ packages:
   '@visx/grid@4.0.0':
     resolution: {integrity: sha512-BUnznqYo8jyn3zXRWZiF0zwg1VQl6w5kYqZ+XMY+cPXtAHZZbwGXBChMpPefH5Lj1+P1b4Pf3QihKG8zjL9PCw==}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       react: ^18.0.0 || ^19.0.0
     peerDependenciesMeta:
       '@types/react':
@@ -2106,7 +2106,7 @@ packages:
   '@visx/group@4.0.0':
     resolution: {integrity: sha512-HGAq8BCqn5x0t94CJOLJeKtWss9LFpF3HY69HbuO1PlR+B9c4aVT9xbjfudmU8wGQZLT6JNt+PJvxbO2aJ+1aA==}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       react: ^18.0.0 || ^19.0.0
     peerDependenciesMeta:
       '@types/react':
@@ -2115,7 +2115,7 @@ packages:
   '@visx/heatmap@4.0.0':
     resolution: {integrity: sha512-+78FPvR3kGWRGwlA3j8kLARRdwTGWViIOMe8OC6layuAGWIa8Cgi1DXXc4054xoUwMkVC0bqcHdsbldIGKhz4w==}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       react: ^18.0.0 || ^19.0.0
     peerDependenciesMeta:
       '@types/react':
@@ -2127,7 +2127,7 @@ packages:
   '@visx/responsive@4.0.0':
     resolution: {integrity: sha512-MGPK8AeiBIhzz34o9TNJIyUDQIdWEj5mt+U/Je4qVRRXpXSMhor1IE7v71czAS5b90OrFxC9L3w27AV+szG25w==}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       react: ^18.0.0 || ^19.0.0
     peerDependenciesMeta:
       '@types/react':
@@ -2136,7 +2136,7 @@ packages:
   '@visx/sankey@4.0.0':
     resolution: {integrity: sha512-MQNl2iomysbAbouhdEMmiiXGC0ghJvKLA3ooLJtpdeO7M2RWiTU49vqyTJCsKPGXvt3BJud6fKDKtk9B5/Rw7w==}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       react: ^18.0.0 || ^19.0.0
     peerDependenciesMeta:
       '@types/react':
@@ -2148,7 +2148,7 @@ packages:
   '@visx/shape@4.0.0':
     resolution: {integrity: sha512-X0FP3OFjQhc5/6Vj2aY7cK2JwKYI0H0hQM7cdNRWy/ZMMlrh5KpEdqx0HVo0KoTeTlkUvO+kydMLnAuuCRFIFw==}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       react: ^18.0.0 || ^19.0.0
     peerDependenciesMeta:
       '@types/react':
@@ -3478,7 +3478,7 @@ packages:
     resolution: {integrity: sha512-1h+H6BQN+D048zv8hRGVeNxghxRLFZCB+l2WhFe7RhRiF0JlC8516G2BtRUXhPvMQTGB9OHst2N/BW9aNpp5aA==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       react: '>=18.0.0'
     peerDependenciesMeta:
       '@types/react':
@@ -4169,7 +4169,7 @@ packages:
   react-markdown@10.1.0:
     resolution: {integrity: sha512-qKxVopLT/TyA6BX3Ue5NwabOsAzm0Q7kAPwq6L+wWDwisYs7R8vZ0nRXqq6rkueboxpkjvLGU9fWifiX/ZZFxQ==}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.3.3
       react: '>=18'
 
   react-qr-code@2.2.0:
@@ -5166,19 +5166,19 @@ snapshots:
       '@babel/helper-string-parser': 7.29.7
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@base-ui/react@1.9.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@base-ui/react@1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@babel/runtime': 7.29.7
-      '@base-ui/utils': 0.5.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@base-ui/utils': 0.5.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@floating-ui/react-dom': 2.1.9(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@floating-ui/utils': 0.2.12
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
       use-sync-external-store: 1.7.0(react@19.3.1)
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
 
-  '@base-ui/utils@0.5.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@base-ui/utils@0.5.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@babel/runtime': 7.29.7
       '@floating-ui/utils': 0.2.12
@@ -5187,7 +5187,7 @@ snapshots:
       reselect: 5.3.0
       use-sync-external-store: 1.7.0(react@19.3.1)
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
 
   '@bcoe/v8-coverage@1.0.2': {}
 
@@ -6139,15 +6139,15 @@ snapshots:
     optionalDependencies:
       vitest: 5.1.1(@types/node@26.6.7)(@vitest/coverage-v8@5.1.1)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.8(@types/node@26.6.7)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15))
 
-  '@testing-library/react@16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@testing-library/react@16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@babel/runtime': 7.29.7
       '@testing-library/dom': 10.4.2
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
     optionalDependencies:
-      '@types/react': 19.3.0
-      '@types/react-dom': 19.3.0(@types/react@19.3.0)
+      '@types/react': 19.3.3
+      '@types/react-dom': 19.3.0(@types/react@19.3.3)
 
   '@testing-library/user-event@14.6.13(@testing-library/dom@10.4.2)':
     dependencies:
@@ -6249,11 +6249,11 @@ snapshots:
     dependencies:
       undici-types: 8.9.0
 
-  '@types/react-dom@19.3.0(@types/react@19.3.0)':
+  '@types/react-dom@19.3.0(@types/react@19.3.3)':
     dependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
 
-  '@types/react@19.3.0':
+  '@types/react@19.3.3':
     dependencies:
       csstype: 3.2.3
 
@@ -6436,79 +6436,79 @@ snapshots:
     dependencies:
       '@visx/vendor': 4.0.0
 
-  '@visx/event@4.0.0(@types/react@19.3.0)(react@19.3.1)':
+  '@visx/event@4.0.0(@types/react@19.3.3)(react@19.3.1)':
     dependencies:
       '@visx/point': 4.0.0
       react: 19.3.1
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
 
-  '@visx/gradient@4.0.0(@types/react@19.3.0)(react@19.3.1)':
+  '@visx/gradient@4.0.0(@types/react@19.3.3)(react@19.3.1)':
     dependencies:
       react: 19.3.1
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
 
-  '@visx/grid@4.0.0(@types/react@19.3.0)(react@19.3.1)':
+  '@visx/grid@4.0.0(@types/react@19.3.3)(react@19.3.1)':
     dependencies:
       '@visx/curve': 4.0.0
-      '@visx/group': 4.0.0(@types/react@19.3.0)(react@19.3.1)
+      '@visx/group': 4.0.0(@types/react@19.3.3)(react@19.3.1)
       '@visx/point': 4.0.0
       '@visx/scale': 4.0.0
-      '@visx/shape': 4.0.0(@types/react@19.3.0)(react@19.3.1)
+      '@visx/shape': 4.0.0(@types/react@19.3.3)(react@19.3.1)
       classnames: 2.5.1
       react: 19.3.1
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
 
-  '@visx/group@4.0.0(@types/react@19.3.0)(react@19.3.1)':
+  '@visx/group@4.0.0(@types/react@19.3.3)(react@19.3.1)':
     dependencies:
       classnames: 2.5.1
       react: 19.3.1
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
 
-  '@visx/heatmap@4.0.0(@types/react@19.3.0)(react@19.3.1)':
+  '@visx/heatmap@4.0.0(@types/react@19.3.3)(react@19.3.1)':
     dependencies:
-      '@visx/group': 4.0.0(@types/react@19.3.0)(react@19.3.1)
+      '@visx/group': 4.0.0(@types/react@19.3.3)(react@19.3.1)
       classnames: 2.5.1
       react: 19.3.1
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
 
   '@visx/point@4.0.0': {}
 
-  '@visx/responsive@4.0.0(@types/react@19.3.0)(react@19.3.1)':
+  '@visx/responsive@4.0.0(@types/react@19.3.3)(react@19.3.1)':
     dependencies:
       react: 19.3.1
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
 
-  '@visx/sankey@4.0.0(@types/react@19.3.0)(react@19.3.1)':
+  '@visx/sankey@4.0.0(@types/react@19.3.3)(react@19.3.1)':
     dependencies:
       '@types/d3-sankey': 0.12.5
-      '@visx/group': 4.0.0(@types/react@19.3.0)(react@19.3.1)
+      '@visx/group': 4.0.0(@types/react@19.3.3)(react@19.3.1)
       '@visx/vendor': 4.0.0
       classnames: 2.5.1
       d3-sankey: 0.12.3
       react: 19.3.1
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
 
   '@visx/scale@4.0.0':
     dependencies:
       '@visx/vendor': 4.0.0
 
-  '@visx/shape@4.0.0(@types/react@19.3.0)(react@19.3.1)':
+  '@visx/shape@4.0.0(@types/react@19.3.3)(react@19.3.1)':
     dependencies:
       '@visx/curve': 4.0.0
-      '@visx/group': 4.0.0(@types/react@19.3.0)(react@19.3.1)
+      '@visx/group': 4.0.0(@types/react@19.3.3)(react@19.3.1)
       '@visx/scale': 4.0.0
       '@visx/vendor': 4.0.0
       classnames: 2.5.1
       react: 19.3.1
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
 
   '@visx/vendor@4.0.0':
     dependencies:
@@ -7933,9 +7933,9 @@ snapshots:
 
   jose@6.2.12: {}
 
-  jotai@3.0.2(@types/react@19.3.0)(react@19.3.1):
+  jotai@3.0.2(@types/react@19.3.3)(react@19.3.1):
     optionalDependencies:
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
       react: 19.3.1
 
   js-tokens@10.0.0: {}
@@ -8681,11 +8681,11 @@ snapshots:
 
   react-is@17.0.2: {}
 
-  react-markdown@10.1.0(@types/react@19.3.0)(react@19.3.1)(supports-color@7.2.0):
+  react-markdown@10.1.0(@types/react@19.3.3)(react@19.3.1)(supports-color@7.2.0):
     dependencies:
       '@types/hast': 3.0.5
       '@types/mdast': 4.0.4
-      '@types/react': 19.3.0
+      '@types/react': 19.3.3
       devlop: 1.1.0
       hast-util-to-jsx-runtime: 2.3.6(supports-color@7.2.0)
       html-url-attributes: 3.0.1
