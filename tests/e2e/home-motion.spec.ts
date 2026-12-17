@@ -112,6 +112,10 @@ test.describe('home motion', () => {
     await page.setViewportSize({ width: 1366, height: 768 })
     await page.goto('/en', { waitUntil: 'load' })
     await motionReady(page)
+    // React can hydrate (and mount motion) while the view transition that
+    // reveals streamed Suspense content is still running. Until it finishes,
+    // the browser sends pointer events to <html>, so the hero never sees them.
+    await page.waitForFunction(() => !document.activeViewTransition)
     const cta = page.locator('.hero-actions > a').first()
     const box = (await cta.boundingBox())!
     const pull = () =>

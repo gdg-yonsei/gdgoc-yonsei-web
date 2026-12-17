@@ -47,7 +47,8 @@ const hero: Scene = ({ root, matches }) => {
     target: root,
     enter: 'start start',
     leave: 'start end',
-    sync: 0.25,
+    // anime.js 4.5의 sync: 0.25와 같은 따라잡기 시간(5.0 환산식).
+    sync: 0.4,
   })
 
   animate(part('.hero-cue'), {
