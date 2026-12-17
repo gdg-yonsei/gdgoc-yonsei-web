@@ -45,7 +45,8 @@ const log: Scene = ({ root, scope, belowFold }) => {
         target: rows,
         enter: '85% top',
         leave: '60% bottom',
-        sync: 0.4,
+        // anime.js 4.5의 sync: 0.4와 같은 따라잡기 시간(5.0 환산식).
+        sync: 0.48,
       }
     )
 

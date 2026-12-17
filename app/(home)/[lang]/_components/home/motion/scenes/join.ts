@@ -53,7 +53,8 @@ const join: Scene = ({ root, scope, matches }) => {
     target: root,
     enter: 'bottom top',
     leave: 'center center',
-    sync: 0.4,
+    // anime.js 4.5의 sync: 0.4와 같은 따라잡기 시간(5.0 환산식).
+    sync: 0.48,
   })
 
   const [columns, rows] = fieldShape(
