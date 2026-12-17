@@ -18,7 +18,8 @@ export function scrub(timeline: Timeline, params: ScrollObserverParams) {
     autoplay: onScroll({
       ...params,
       onUpdate: (observer) => {
-        params.onUpdate?.(observer)
+        // anime.js 5는 콜백을 observer를 this로 두고 부른다.
+        params.onUpdate?.call(observer, observer)
         timeline.seek(scroll.progress * timeline.duration)
       },
     }),
