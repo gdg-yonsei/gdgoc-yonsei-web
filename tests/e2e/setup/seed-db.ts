@@ -39,6 +39,12 @@ export async function resetAndSeedE2EDatabase(): Promise<SeededE2EData> {
   const secondSessionId = randomUUID()
   const generationName = `e2e-gen-${fixtureRunId}`
   const secondGenerationName = `e2e-gen-2-${fixtureRunId}`
+  // 두 번째 기수 세션은 아직 시작하지 않아야 한다(신청 카드가 보이고 공개 기록은 비어 있다).
+  // 날짜를 고정하면 그날이 지나며 테스트가 깨지므로 실행 시각 30일 뒤 10:00–12:00(서울 벽시계)로 둔다.
+  const upcomingSessionStartAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+  upcomingSessionStartAt.setUTCHours(10, 0, 0, 0)
+  const upcomingSessionEndAt = new Date(upcomingSessionStartAt)
+  upcomingSessionEndAt.setUTCHours(12)
 
   await db.execute(
     sql.raw(`
@@ -271,8 +277,8 @@ export async function resetAndSeedE2EDatabase(): Promise<SeededE2EData> {
     displayOnWebsite: true,
     location: 'Room 202',
     locationKo: '202호',
-    startAt: new Date('2026-12-01T10:00:00.000Z'),
-    endAt: new Date('2026-12-01T12:00:00.000Z'),
+    startAt: upcomingSessionStartAt,
+    endAt: upcomingSessionEndAt,
   })
 
   await db.insert(userToSession).values({
