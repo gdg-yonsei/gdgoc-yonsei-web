@@ -6,12 +6,14 @@ import SubmitButton from '@/app/components/admin/submit-button'
 
 import { Metadata } from 'next'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = {
   title: 'Create Generation',
 }
 
 export default async function CreateGenerationPage() {
+  await requirePermission('post', 'generations')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
 

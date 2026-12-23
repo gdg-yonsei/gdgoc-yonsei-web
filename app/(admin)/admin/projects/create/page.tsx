@@ -12,12 +12,14 @@ import { getAuthSession } from '@/auth'
 import { resolveAdminGenerationScope } from '@/lib/server/admin-generation-scope'
 import { dedupeById } from '@/lib/admin/member-options'
 import ProjectFormFields from '@/app/(admin)/admin/projects/_components/project-form-fields'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = {
   title: 'Create Project',
 }
 
 export default async function CreateProjectPage() {
+  await requirePermission('post', 'projects')
   const [locale, session] = await Promise.all([
     getAdminLocale(),
     getAuthSession(),

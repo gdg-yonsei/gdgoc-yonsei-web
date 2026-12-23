@@ -8,12 +8,14 @@ import PartFormFields from '@/app/(admin)/admin/parts/_components/part-form-fiel
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 import { getAuthSession } from '@/auth'
 import { resolveAdminGenerationScope } from '@/lib/server/admin-generation-scope'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = {
   title: 'Create Part',
 }
 
 export default async function CreatePartPage() {
+  await requirePermission('post', 'parts')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const session = await getAuthSession()

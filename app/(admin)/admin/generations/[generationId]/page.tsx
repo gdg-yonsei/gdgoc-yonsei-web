@@ -12,10 +12,12 @@ import {
   getAdminMessages,
   localizeAdminHref,
 } from '@/lib/admin-i18n/server'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export async function generateMetadata({
   params,
 }: PageProps<'/admin/generations/[generationId]'>) {
+  await requirePermission('get', 'generationsPage')
   const { generationId } = await params
   const generationData = await getGeneration(Number(generationId))
 
@@ -27,6 +29,7 @@ export async function generateMetadata({
 export default async function GenerationPage({
   params,
 }: PageProps<'/admin/generations/[generationId]'>) {
+  await requirePermission('get', 'generationsPage')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const { generationId } = await params

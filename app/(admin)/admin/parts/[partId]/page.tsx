@@ -2,7 +2,10 @@ import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
 import AdminNavigationButton from '@/app/components/admin/admin-navigation-button'
 import { ChevronLeftIcon } from '@heroicons/react/24/outline'
 import { notFound } from 'next/navigation'
-import { requireGenerationAccess } from '@/lib/server/permission/require-permission'
+import {
+  requireGenerationAccess,
+  requirePermission,
+} from '@/lib/server/permission/require-permission'
 import DataEditLink from '@/app/components/admin/data-edit-link'
 import { getAuthSession } from '@/auth'
 import { getPart } from '@/lib/server/fetcher/admin/get-part'
@@ -18,8 +21,12 @@ import {
 export async function generateMetadata({
   params,
 }: PageProps<'/admin/parts/[partId]'>): Promise<Metadata> {
+  await requirePermission('get', 'partsPage')
   const { partId } = await params
   const partData = await getPart(Number(partId))
+  if (partData) {
+    await requireGenerationAccess(partData.generationsId)
+  }
 
   return {
     title: `Part: ${partData?.name}`,
@@ -29,6 +36,7 @@ export async function generateMetadata({
 export default async function PartPage({
   params,
 }: PageProps<'/admin/parts/[partId]'>) {
+  await requirePermission('get', 'partsPage')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const { partId } = await params

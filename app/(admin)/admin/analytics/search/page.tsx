@@ -9,12 +9,14 @@ import {
   getSeoOpportunities,
 } from '@/lib/server/services/admin/search-console'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = { title: 'Search' }
 
 export default async function SearchPage({
   searchParams,
 }: PageProps<'/admin/analytics/search'>) {
+  await requirePermission('get', 'analyticsPage')
   const [filter, actor] = await Promise.all([
     readAnalyticsFilter(searchParams),
     getWebActor(),

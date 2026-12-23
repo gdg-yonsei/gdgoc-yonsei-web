@@ -123,13 +123,19 @@ app/(admin)/admin/layout.tsx       로그인 확인(없으면 /auth/sign-in), UN
 app/(admin)/admin/<리소스>/layout.tsx         화면 리소스 get (예: membersPage)
 app/(admin)/admin/<리소스>/create/layout.tsx  데이터 리소스 post
 app/(admin)/admin/<리소스>/[id]/edit/layout.tsx 데이터 리소스 put (소유자 규칙이 있으면 소유자 id 전달)
-page.tsx                           세밀한 규칙(기수 접근, 대상 역할)
+page.tsx, generateMetadata         레이아웃과 같은 권한을 데이터를 읽기 전에 다시 확인 + 세밀한 규칙(기수 접근, 대상 역할)
+데이터를 읽는 서버 컴포넌트        requirePermission으로 시작(예: members-table.tsx)
 서비스                              같은 판단을 다시 한다 (화면 가드는 노출 제어일 뿐)
 ```
 
 권한만 확인하는 레이아웃은 `permissionLayout(action, resource)`, 동적 `[id]` 구간을 요청 시점 렌더링으로 고정하는
 레이아웃은 `requestTimeLayout()`(`lib/server/permission/permission-layout.tsx`)으로 한 줄에 선언한다. `[id]` 아래 수정
 레이아웃은 `connection()`을 다시 부르지 않는다.
+
+**레이아웃 가드만으로는 페이지를 막지 못한다.** Next는 레이아웃과 페이지를 나란히 렌더링하므로 레이아웃이
+`redirect()`·`forbidden()`을 던져도 페이지는 데이터를 읽고 응답에 실린다. 그래서 `app/(admin)/admin` 아래의 모든
+`page.tsx`와 `generateMetadata`는 첫 줄에서 `requirePermission`(본인 데이터는 `requireOwnPermission`)을 부른다.
+빠뜨리거나 레이아웃보다 느슨하면 `tests/app/admin/page-guards.test.ts`가 실패한다.
 
 화면 가드는 사용자 경험을 위한 것이고, **최종 권한 검사는 항상 서비스가 한다**. 버튼을 숨겼다고 안전한 것이 아니다.
 

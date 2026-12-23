@@ -19,11 +19,13 @@ import { sharesGenerationWith } from '@/lib/server/services/admin/authorize'
 import { authorizeMemberEdit } from '@/lib/server/services/admin/members'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
 import { Metadata } from 'next'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 /** 멤버가 없으면 404이며, 메타데이터와 본문 조회는 React cache로 공유한다. */
 export async function generateMetadata({
   params,
 }: PageProps<'/admin/members/[memberId]'>): Promise<Metadata> {
+  await requirePermission('get', 'membersPage')
   const { memberId } = await params
 
   const memberData = await getMember(memberId)
@@ -40,6 +42,7 @@ export async function generateMetadata({
 export default async function MemberPage({
   params,
 }: PageProps<'/admin/members/[memberId]'>) {
+  await requirePermission('get', 'membersPage')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const { memberId } = await params

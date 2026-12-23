@@ -1,4 +1,4 @@
-import { getAuthSession } from '@/auth'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 import { forbidden } from 'next/navigation'
 import RegisterSessionCard from '@/app/(admin)/admin/sessions/register-session-card'
 import { getUnenrolledUpcomingSessions } from '@/lib/server/fetcher/admin/get-unenrolled-upcoming-sessions'
@@ -7,7 +7,7 @@ import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 export default async function RegisterSession() {
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
-  const session = await getAuthSession()
+  const session = await requirePermission('get', 'sessionsPage')
   if (!session || !session.user?.id) {
     return forbidden()
   }

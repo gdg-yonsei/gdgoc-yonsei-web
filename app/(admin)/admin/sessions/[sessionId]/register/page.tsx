@@ -16,11 +16,13 @@ import {
 import BilingualPanel from '@/app/components/admin/bilingual-panel'
 import { sessionWallClockNow } from '@/lib/format/datetime'
 import { connection } from 'next/server'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export default async function RegisterSessionPage({
   params,
 }: PageProps<'/admin/sessions/[sessionId]/register'>) {
   await connection()
+  await requirePermission('get', 'sessionsPage')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const { sessionId } = await params

@@ -1,4 +1,4 @@
-import { getAuthSession } from '@/auth'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 import UserProfileImage from '@/app/components/admin/user-profile-image'
 import { getMember } from '@/lib/server/fetcher/admin/get-member'
 import { notFound } from 'next/navigation'
@@ -9,7 +9,7 @@ import BilingualPanel from '@/app/components/admin/bilingual-panel'
 export default async function UserProfile() {
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
-  const session = await getAuthSession()
+  const session = await requirePermission('get', 'profilePage')
 
   if (!session?.user?.id) {
     notFound()

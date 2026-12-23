@@ -6,12 +6,14 @@ import { ReportError } from '@/app/(admin)/admin/analytics/_components/report-st
 import { readAnalyticsFilter } from '@/app/(admin)/admin/analytics/_lib/read-filter'
 import { getAnalyticsAudience } from '@/lib/server/services/admin/analytics'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = { title: 'Audience' }
 
 export default async function AudiencePage({
   searchParams,
 }: PageProps<'/admin/analytics/audience'>) {
+  await requirePermission('get', 'analyticsPage')
   const [filter, actor] = await Promise.all([
     readAnalyticsFilter(searchParams),
     getWebActor(),

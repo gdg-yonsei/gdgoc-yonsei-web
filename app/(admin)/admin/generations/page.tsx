@@ -13,12 +13,14 @@ import {
   getAdminMessages,
   localizeAdminHref,
 } from '@/lib/admin-i18n/server'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = {
   title: 'Generations',
 }
 
 export default async function GenerationsPage() {
+  await requirePermission('get', 'generationsPage')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const session = await getAuthSession()
