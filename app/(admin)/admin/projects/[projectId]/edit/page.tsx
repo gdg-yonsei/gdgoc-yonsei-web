@@ -29,6 +29,8 @@ export default async function EditProjectPage({
   params,
 }: PageProps<'/admin/projects/[projectId]/edit'>) {
   await connection()
+  // 작성자 확인에는 프로젝트가 필요하므로, 읽기 전에 화면 권한부터 막는다.
+  await requirePermission('get', 'projectsPage')
   const [{ projectId }, locale] = await Promise.all([params, getAdminLocale()])
   const t = getAdminMessages(locale)
   const projectData = await getProject(projectId)

@@ -14,12 +14,14 @@ import {
   localizeAdminHref,
 } from '@/lib/admin-i18n/server'
 import { fillTemplate } from '@/lib/format/text'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = {
   title: 'Announcements',
 }
 
 export default async function AnnouncementsPage() {
+  await requirePermission('get', 'announcementsPage')
   const [locale, session, announcements] = await Promise.all([
     getAdminLocale(),
     getAuthSession(),

@@ -31,6 +31,8 @@ export default async function EditSessionPage({
   params,
 }: PageProps<'/admin/sessions/[sessionId]/edit'>) {
   await connection()
+  // 작성자 확인에는 세션이 필요하므로, 읽기 전에 역할부터 막는다.
+  await requirePermission('put', 'sessions')
   const [{ sessionId }, locale] = await Promise.all([params, getAdminLocale()])
   const t = getAdminMessages(locale)
   const sessionData = await getSession(sessionId)

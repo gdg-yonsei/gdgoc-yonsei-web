@@ -11,12 +11,14 @@ import {
   parseExploreInput,
 } from '@/lib/server/services/admin/analytics'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = { title: 'Explore' }
 
 export default async function ExplorePage({
   searchParams,
 }: PageProps<'/admin/analytics/explore'>) {
+  await requirePermission('get', 'analyticsPage')
   const [filter, actor, params] = await Promise.all([
     readAnalyticsFilter(searchParams),
     getWebActor(),

@@ -1,4 +1,4 @@
-import { getAuthSession } from '@/auth'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 import { notFound } from 'next/navigation'
 import { getMember } from '@/lib/server/fetcher/admin/get-member'
 import { toggleSessionNotificationEmailAction } from '@/app/(admin)/admin/profile/actions'
@@ -8,7 +8,7 @@ import { cn } from '@/lib/cn'
 export default async function UnsubscribeSessionNotiEmailPage() {
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
-  const session = await getAuthSession()
+  const session = await requirePermission('get', 'profilePage')
 
   if (!session?.user?.id) {
     notFound()

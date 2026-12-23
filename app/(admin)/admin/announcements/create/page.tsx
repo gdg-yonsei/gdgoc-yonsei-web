@@ -11,12 +11,14 @@ import {
   getAdminMessages,
   localizeAdminHref,
 } from '@/lib/admin-i18n/server'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = {
   title: 'Write Announcement',
 }
 
 export default async function CreateAnnouncementPage() {
+  await requirePermission('post', 'announcements')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
 

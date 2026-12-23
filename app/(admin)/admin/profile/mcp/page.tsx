@@ -25,6 +25,7 @@ import {
   type McpConnection,
 } from '@/lib/server/services/admin/mcp-connections'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = {
   title: 'Connected AI tools',
@@ -34,6 +35,7 @@ export default async function McpConnectionsPage({
   searchParams,
 }: PageProps<'/admin/profile/mcp'>) {
   await connection()
+  await requirePermission('get', 'profilePage')
   const [locale, actor, query] = await Promise.all([
     getAdminLocale(),
     getWebActor(),

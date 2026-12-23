@@ -26,6 +26,7 @@ import {
 } from '@/lib/admin-i18n/server'
 import { resolveAdminGenerationScope } from '@/lib/server/admin-generation-scope'
 import { hasPermission } from '@/lib/server/permission/has-permission'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 /** 세션은 특정 기수에 속해야 하므로 해당 범위에서만 세션 만들기 버튼을 표시한다. */
 export default async function AdminPage() {
@@ -35,6 +36,7 @@ export default async function AdminPage() {
   if (!session?.user?.id) {
     redirect('/auth/sign-in')
   }
+  await requirePermission('get', 'adminPage')
 
   // 사이드바 사용자 카드도 같은 인자로 getMember를 부르므로(React cache) 조회는 한 번만 일어난다.
   const userInfo = await getMember(session.user.id)

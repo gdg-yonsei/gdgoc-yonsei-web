@@ -24,10 +24,12 @@ import {
   UnregisterButton,
 } from '@/app/(admin)/admin/sessions/[sessionId]/participant-actions'
 import { sessionWallClockNow } from '@/lib/format/datetime'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export async function generateMetadata({
   params,
 }: PageProps<'/admin/sessions/[sessionId]'>): Promise<Metadata> {
+  await requirePermission('get', 'sessionsPage')
   const { sessionId } = await params
   const sessionData = await getSession(sessionId)
 
@@ -39,6 +41,7 @@ export async function generateMetadata({
 export default async function SessionPage({
   params,
 }: PageProps<'/admin/sessions/[sessionId]'>) {
+  await requirePermission('get', 'sessionsPage')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const { sessionId } = await params

@@ -30,6 +30,7 @@ export default async function EditMemberPage({
   params,
 }: PageProps<'/admin/members/[memberId]/edit'>) {
   await connection()
+  await requirePermission('get', 'membersPage')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const { memberId } = await params

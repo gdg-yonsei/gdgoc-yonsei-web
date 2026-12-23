@@ -14,12 +14,14 @@ import { groupMemberships } from '@/lib/admin/member-options'
 import SessionFormFields, {
   toSessionPartOptions,
 } from '@/app/(admin)/admin/sessions/_components/session-form-fields'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = {
   title: 'Create Session',
 }
 
 export default async function CreateSessionPage() {
+  await requirePermission('post', 'sessions')
   const [locale, session] = await Promise.all([
     getAdminLocale(),
     getAuthSession(),

@@ -1,4 +1,4 @@
-// 승인 화면 레이아웃이 membersRole 수정 권한을 먼저 확인해야 한다. 조회는 공유 캐시하지 않는다.
+// 승인 화면 페이지가 membersRole 수정 권한을 먼저 확인해야 한다. 조회는 공유 캐시하지 않는다.
 import 'server-only'
 import { asc, eq } from 'drizzle-orm'
 import { db } from '@/db'

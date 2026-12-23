@@ -10,12 +10,14 @@ import {
   getAnalyticsRealtime,
 } from '@/lib/server/services/admin/analytics'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = { title: 'Analytics' }
 
 export default async function AnalyticsOverviewPage({
   searchParams,
 }: PageProps<'/admin/analytics'>) {
+  await requirePermission('get', 'analyticsPage')
   const [filter, actor] = await Promise.all([
     readAnalyticsFilter(searchParams),
     getWebActor(),

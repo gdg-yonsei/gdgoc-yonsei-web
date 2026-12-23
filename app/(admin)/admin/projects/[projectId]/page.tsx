@@ -16,11 +16,13 @@ import {
   localizeAdminHref,
 } from '@/lib/admin-i18n/server'
 import BilingualPanel from '@/app/components/admin/bilingual-panel'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 /** 메타데이터와 본문 조회는 React cache로 공유한다. */
 export async function generateMetadata({
   params,
 }: PageProps<'/admin/projects/[projectId]'>) {
+  await requirePermission('get', 'projectsPage')
   const { projectId } = await params
   const projectData = await getProject(projectId)
 
@@ -32,6 +34,7 @@ export async function generateMetadata({
 export default async function ProjectPage({
   params,
 }: PageProps<'/admin/projects/[projectId]'>) {
+  await requirePermission('get', 'projectsPage')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const { projectId } = await params

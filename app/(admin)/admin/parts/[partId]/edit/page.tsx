@@ -2,7 +2,10 @@ import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
 import AdminNavigationButton from '@/app/components/admin/admin-navigation-button'
 import { ChevronLeftIcon } from '@heroicons/react/24/outline'
 import { notFound } from 'next/navigation'
-import { requireGenerationAccess } from '@/lib/server/permission/require-permission'
+import {
+  requireGenerationAccess,
+  requirePermission,
+} from '@/lib/server/permission/require-permission'
 import SubmitButton from '@/app/components/admin/submit-button'
 import { getPart } from '@/lib/server/fetcher/admin/get-part'
 import { updatePartAction } from '@/app/(admin)/admin/parts/[partId]/edit/actions'
@@ -28,6 +31,7 @@ export default async function EditPartPage({
   params,
 }: PageProps<'/admin/parts/[partId]/edit'>) {
   await connection()
+  await requirePermission('put', 'parts')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const { partId } = await params

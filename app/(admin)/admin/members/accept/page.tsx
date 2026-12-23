@@ -11,12 +11,14 @@ import {
   getAdminLocale,
   getAdminMessages,
 } from '@/lib/admin-i18n/server'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = {
   title: 'Approve Members',
 }
 
 export default async function AcceptMemberPage() {
+  await requirePermission('put', 'membersRole')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const unacceptedMembers = await getPendingMembers()

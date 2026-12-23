@@ -11,6 +11,7 @@ import { Metadata } from 'next'
 import { savedVersionKey } from '@/lib/admin/form-version'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 import { connection } from 'next/server'
+import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = {
   title: 'Edit Generation',
@@ -20,6 +21,7 @@ export default async function EditGenerationPage({
   params,
 }: PageProps<'/admin/generations/[generationId]/edit'>) {
   await connection()
+  await requirePermission('put', 'generations')
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const { generationId } = await params
