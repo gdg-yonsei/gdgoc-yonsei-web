@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import sharp from 'sharp'
 import { createSocialImageResponse } from '@/lib/seo/social-image'
 
@@ -128,4 +128,100 @@ describe('social image renderer', () => {
       )
     }
   )
+})
+
+describe('social image source download', () => {
+  const content = {
+    title: 'Source limit',
+    generation: '25-26',
+    category: 'Project',
+    date: 'Nov 4, 2025',
+    representativeImage:
+      'https://image.gdgyonsei.moveto.kr/projects/4ef0a326-52ec-4da5-b204-9a67c7332a0f.png',
+    version: 'source-limit',
+    locale: 'en' as const,
+  }
+  const CHUNK_BYTES = 1024 * 1024
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** Content-Length 없이 1MB씩 64MB를 내보내는 본문. gzip 폭탄처럼 헤더로는 크기를 알 수 없다. */
+  function oversizedImageResponse() {
+    const state = { chunks: 0, cancelled: false }
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (state.chunks === 64) {
+            controller.close()
+            return
+          }
+          state.chunks += 1
+          controller.enqueue(new Uint8Array(CHUNK_BYTES))
+        },
+        cancel() {
+          state.cancelled = true
+        },
+      },
+      { highWaterMark: 0 }
+    )
+    const response = new Response(body, {
+      headers: { 'content-type': 'image/png' },
+    })
+    return { response, state }
+  }
+
+  it('stops reading a source once the decoded bytes pass 10 MB', async () => {
+    const sources = [oversizedImageResponse(), oversizedImageResponse()]
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(sources[0]!.response)
+      .mockResolvedValueOnce(sources[1]!.response)
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await createSocialImageResponse(content)
+
+    // 변환 URL과 원본 모두 상한에서 끊기고, 카드는 대표 이미지 없이 그려진다.
+    expect(response.headers.get('content-type')).toBe('image/jpeg')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    for (const { state } of sources) {
+      expect(state.cancelled).toBe(true)
+      expect(state.chunks).toBeLessThanOrEqual(12)
+    }
+  })
+
+  it('does not hand the source to the framework fetch cache', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response('not found', { status: 404 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await createSocialImageResponse(content)
+
+    expect(fetchMock).toHaveBeenCalled()
+    for (const [, init] of fetchMock.mock.calls as [unknown, RequestInit][]) {
+      expect(init.cache).toBe('no-store')
+    }
+  })
+
+  it('releases the body of a response it rejects', async () => {
+    const rejected = oversizedImageResponse()
+    const tooLarge = new Response(rejected.response.body, {
+      headers: {
+        'content-type': 'image/png',
+        'content-length': String(200 * 1024 * 1024),
+      },
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response('nope', { status: 415 }))
+        .mockResolvedValueOnce(tooLarge)
+    )
+
+    await createSocialImageResponse(content)
+
+    expect(rejected.state.cancelled).toBe(true)
+    expect(rejected.state.chunks).toBeLessThanOrEqual(1)
+  })
 })
