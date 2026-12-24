@@ -11,7 +11,8 @@
 
 - 로그인 세션은 DB(`session` 테이블, Drizzle `authSessions`) + 쿠키. 동아리 "세션"(`sessions` 테이블)과 헷갈리지 않도록 코드에서는 `authSessions`로 부른다. 서버 코드는 `getAuthSession()`(React `cache()`로 요청당 한 번)으로 읽는다.
 - DB 테이블 이름은 Auth.js 시절 이름을 유지한다. 그래서 `drizzleAdapter`의 `schema`에서 Better Auth 모델과 Drizzle 테이블을 직접 연결한다.
-- 로그인 화면: `/auth/sign-in`. 관리자 페이지에 로그인 없이 오면 여기로 보낸다.
+- 로그인 화면: `/auth/sign-in`. 관리자 페이지에 로그인 없이 오면 여기로 보낸다. `error` 쿼리는 알려진 코드만 고정 문구로 보인다. 소셜 로그인 시작(Server Action)에는 `/api/auth/sign-in/social`과 같은 호출 제한(주소당 10초에 3번)이 걸린다.
+- 앱이 쓰지 않는 Better Auth 쓰기 엔드포인트(`/update-user`, 계정 연결·해제, OAuth 클라이언트·동의 관리)는 `auth.ts`의 `disabledPaths`로 닫았다. 프로필과 MCP 연결 해제는 자체 서비스로만 바꾼다. `/api/auth`의 요청 본문은 64KiB를 넘을 수 없다.
 - `pnpm build`(배포의 `pnpm build:production`도)는 `next build` 전에 `pnpm auth:prepare`(`scripts/prepare-auth.ts`)로 Better Auth를 한 번 초기화한다.
   MCP 리소스 행을 여러 빌드 워커가 동시에 넣으려다 unique 제약에 걸리는 문제를 막기 위해서다.
 
@@ -163,7 +164,7 @@ Better Auth의 `jwt()` + `@better-auth/mcp` + `@better-auth/cimd` 플러그인�
 
 - 액세스 토큰: JWT, `/api/mcp`에만 쓸 수 있게 audience가 묶여 있다. 수명 1시간(`gyms:admin` 포함 시 15분).
 - 리프레시 토큰: 30일.
-- 클라이언트 등록: 동적 등록(DCR) 또는 CIMD(클라이언트 id가 메타데이터 URL).
-- 동의 화면: `/auth/mcp-consent`: 역할로 실제 쓸 수 있는 스코프만 체크박스로 보여 준다.
+- 클라이언트 등록: 동적 등록(DCR) 또는 CIMD(클라이언트 id가 메타데이터 URL). DCR은 before 훅에서 redirect 호스트, back-channel logout, 필드 크기를 검사한다.
+- 동의 화면: `/auth/mcp-consent`: 역할로 실제 쓸 수 있는 스코프만 체크박스로 보여 준다(`gyms:admin`은 꺼진 채로 시작). 동의는 redirect 대상에 묶인다.
 
 자세한 흐름과 도구 목록은 [`mcp.md`](./mcp.md).

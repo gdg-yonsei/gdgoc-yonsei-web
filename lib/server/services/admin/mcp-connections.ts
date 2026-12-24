@@ -2,8 +2,7 @@
 // 감사 로그는 본인 기록만 공개하며 LEAD는 모든 사용자의 기록을 볼 수 있다.
 import 'server-only'
 
-import { z } from 'zod'
-import { and, desc, eq, inArray, isNull, max } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, max, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
 import {
@@ -14,6 +13,11 @@ import {
 } from '@/db/schema/oauth'
 import { verification } from '@/db/schema/verification-tokens'
 import { users } from '@/db/schema/users'
+import {
+  metadataDocumentHost,
+  redirectDestination,
+  type RedirectDestination,
+} from '@/lib/mcp/consent'
 import { authorize } from '@/lib/server/services/admin/authorize'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
 import {
@@ -25,17 +29,17 @@ import {
 
 export const AUDIT_LOG_PAGE_SIZE = 50
 
-// @better-auth/oauth-provider의 authorization_code verification 값에서 소유자만 읽는다.
-const authorizationCodeOwner = z.object({
-  type: z.literal('authorization_code'),
-  userId: z.string(),
-  query: z.object({ client_id: z.string() }),
-})
+// @better-auth/oauth-provider가 인가 코드를 verification에 JSON.stringify로 저장할 때 들어가는 표시.
+const AUTHORIZATION_CODE_MARK = '"type":"authorization_code"'
 
 export type McpConnection = {
   clientId: string
   name: string | null
   uri: string | null
+  /** 등록된 redirect URI가 코드를 넘기는 곳. 이름·uri와 달리 클라이언트를 실제로 구분한다. */
+  destinations: RedirectDestination[]
+  /** CIMD 클라이언트의 client_id 호스트. DCR 클라이언트는 null이다. */
+  metadataHost: string | null
   scopes: string[]
   connectedAt: Date
   /** 마지막으로 토큰을 받았거나 쓰기 도구를 호출한 시각. */
@@ -61,6 +65,20 @@ function latest(a: Date | null | undefined, b: Date | null | undefined) {
   return a > b ? a : b
 }
 
+function uniqueDestinations(redirectUris: string[]): RedirectDestination[] {
+  const destinations = new Map<string, RedirectDestination>()
+  for (const uri of redirectUris) {
+    const destination = redirectDestination(uri)
+    if (destination) {
+      destinations.set(
+        `${destination.kind} ${destination.address}`,
+        destination
+      )
+    }
+  }
+  return [...destinations.values()]
+}
+
 /** 로그인한 사용자가 연결한 MCP 클라이언트 목록(최근에 동의한 순). */
 export async function listMcpConnections(
   actor: Actor
@@ -78,6 +96,7 @@ export async function listMcpConnections(
           createdAt: oauthConsent.createdAt,
           name: oauthClient.name,
           uri: oauthClient.uri,
+          redirectUris: oauthClient.redirectUris,
         })
         .from(oauthConsent)
         .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
@@ -127,6 +146,8 @@ export async function listMcpConnections(
           clientId: consent.clientId,
           name: consent.name,
           uri: consent.uri,
+          destinations: uniqueDestinations(consent.redirectUris),
+          metadataHost: metadataDocumentHost(consent.clientId),
           scopes: consent.scopes,
           connectedAt: consent.createdAt,
           lastUsedAt: latest(
@@ -167,27 +188,18 @@ export async function revokeMcpConnection(
           return fail('NOT_FOUND', 'This MCP connection no longer exists.')
         }
 
-        // 인가 코드는 verification의 JSON이다. 비 JSON 값은 보존하고 코드 본문의 사용자·클라이언트로 범위를 확인한다.
-        const values = await tx
-          .select({ id: verification.id, value: verification.value })
-          .from(verification)
-        const codeIds = values
-          .filter(({ value }) => {
-            try {
-              const parsed = authorizationCodeOwner.safeParse(JSON.parse(value))
-              return (
-                parsed.success &&
-                parsed.data.userId === actor.userId &&
-                parsed.data.query.client_id === clientId
-              )
-            } catch {
-              return false
-            }
-          })
-          .map(({ id }) => id)
-        if (codeIds.length > 0) {
-          await tx.delete(verification).where(inArray(verification.id, codeIds))
-        }
+        // 인가 코드는 verification의 JSON 문자열이다. 값에는 요청자가 정한 state 등이 그대로 들어 있어
+        // 크기를 알 수 없으므로 읽어 오지 않고 DB 안에서 문자열로 고른다. JSON 문자열 안의 따옴표는
+        // 이스케이프되므로 state에 같은 글자를 넣어도 다른 사용자의 코드와 일치하지 않는다.
+        await tx
+          .delete(verification)
+          .where(
+            and(
+              sql`strpos(${verification.value}, ${AUTHORIZATION_CODE_MARK}) > 0`,
+              sql`strpos(${verification.value}, ${`"userId":${JSON.stringify(actor.userId)}`}) > 0`,
+              sql`strpos(${verification.value}, ${`"client_id":${JSON.stringify(clientId)}`}) > 0`
+            )
+          )
 
         const now = new Date()
         await tx

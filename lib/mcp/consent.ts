@@ -1,8 +1,16 @@
 import 'server-only'
 
+import { and, eq, isNull } from 'drizzle-orm'
+import { db } from '@/db'
+import {
+  oauthAccessToken,
+  oauthConsent,
+  oauthRefreshToken,
+} from '@/db/schema/oauth'
 import type { ResourceType } from '@/lib/server/permission/policy'
 import { roleCouldEver } from '@/lib/server/services/admin/authorize'
 import type { Role, Scope } from '@/lib/server/services/admin/types'
+import { LOOPBACK_HOSTS } from '@/lib/mcp/registration'
 
 const WRITABLE: ResourceType[] = [
   'members',
@@ -66,27 +74,126 @@ export function postLoginPath(query: string): string {
     : '/admin'
 }
 
-function hostOf(value: string | null | undefined): string {
-  if (!value) return ''
+export type RedirectDestination = {
+  /** website: https 사이트, device: 이 기기의 루프백 포트, app: 커스텀 스킴을 처리하는 앱. */
+  kind: 'website' | 'device' | 'app'
+  address: string
+}
+
+// 동의 화면에 보일 코드 수신처. 서명된 이번 요청의 redirect_uri로 만들며 스킴을 함께 보인다.
+// 호스트만 보이면 web+evil://claude.ai/cb 같은 커스텀 스킴 주소가 claude.ai 웹사이트로 읽힌다.
+export function redirectDestination(
+  redirectUri: string | undefined
+): RedirectDestination | null {
+  if (!redirectUri) return null
+  let url: URL
   try {
-    return new URL(value).host
+    url = new URL(redirectUri)
   } catch {
-    return ''
+    return null
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    return { kind: 'app', address: url.protocol }
+  }
+  return {
+    kind: LOOPBACK_HOSTS.has(url.hostname) ? 'device' : 'website',
+    address: url.origin,
   }
 }
 
-// 동의 화면에는 서명된 이번 redirect_uri를 표시해야 한다. 등록 목록 첫 URI는 실제 코드 수신 호스트를 숨길 수 있다.
-export function consentRedirectHost({
-  requestRedirectUri,
-  registeredRedirectUris,
-  clientId,
-}: {
-  requestRedirectUri: string | undefined
-  registeredRedirectUris: string[]
-  clientId: string
-}): string {
-  if (requestRedirectUri) return hostOf(requestRedirectUri)
-  return registeredRedirectUris.length === 1
-    ? hostOf(registeredRedirectUris[0])
-    : hostOf(clientId)
+/** CIMD 클라이언트의 client_id(https URL) 호스트. 서버가 이 주소에서 메타데이터를 직접 받았다. DCR 클라이언트는 null이다. */
+export function metadataDocumentHost(clientId: string): string | null {
+  try {
+    const url = new URL(clientId)
+    return url.protocol === 'https:' ? url.host : null
+  } catch {
+    return null
+  }
+}
+
+const MAX_DISPLAY_NAME_LENGTH = 80
+
+/** 등록자가 정한 이름을 화면에 넣기 전에 제어·서식(방향 전환, 폭 없는) 문자를 빼고 길이를 줄인다. */
+export function displayClientName(
+  name: string | null | undefined
+): string | null {
+  const cleaned = (name ?? '')
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned) return null
+  return cleaned.length > MAX_DISPLAY_NAME_LENGTH
+    ? `${cleaned.slice(0, MAX_DISPLAY_NAME_LENGTH)}…`
+    : cleaned
+}
+
+// 인가 코드를 실제로 받는 쪽. https는 origin, 루프백은 포트와 무관하게 이 기기의 앱,
+// 커스텀 스킴은 그 스킴을 처리하는 앱이다(호스트 부분은 등록자가 마음대로 쓴 글자다).
+export function redirectTarget(redirectUri: string): string {
+  try {
+    const url = new URL(redirectUri)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+      return url.protocol
+    }
+    return LOOPBACK_HOSTS.has(url.hostname) ? 'loopback' : url.origin
+  } catch {
+    return redirectUri
+  }
+}
+
+// 동의 행에는 redirect 대상이 없어 한 번 받은 동의가 클라이언트의 모든 redirect URI에 쓰인다.
+// 대상이 하나뿐이면 동의는 그 대상에 묶여 있고, 여럿이면 매번 동의 화면에서 실제 대상을 보여야 한다.
+export function hasSeveralRedirectTargets(redirectUris: string[]): boolean {
+  return new Set(redirectUris.map(redirectTarget)).size > 1
+}
+
+/** `prompt`에 consent를 넣는다. 조용히 넘어가라는 none은 뺀다. */
+export function withConsentPrompt(prompt: unknown): string {
+  const tokens = typeof prompt === 'string' ? prompt.split(' ') : []
+  return [
+    ...tokens.filter(
+      (token) => token && token !== 'none' && token !== 'consent'
+    ),
+    'consent',
+  ].join(' ')
+}
+
+// CIMD 클라이언트는 문서를 고쳐 redirect URI를 바꿀 수 있다. 대상이 달라지면 이전 대상을 보고 한
+// 동의가 새 대상에 쓰이지 않게 그 클라이언트의 동의를 지우고 토큰을 폐기한다(사용자는 다시 동의한다).
+export async function revokeGrantsOnRedirectChange(
+  clientId: string,
+  previousRedirectUris: string[],
+  redirectUris: string[]
+): Promise<void> {
+  const previous = new Set(previousRedirectUris.map(redirectTarget))
+  const current = new Set(redirectUris.map(redirectTarget))
+  if (
+    previous.size === current.size &&
+    [...current].every((target) => previous.has(target))
+  ) {
+    return
+  }
+
+  const now = new Date()
+  await db.transaction(async (tx) => {
+    await tx.delete(oauthConsent).where(eq(oauthConsent.clientId, clientId))
+    await tx
+      .update(oauthRefreshToken)
+      .set({ revoked: now })
+      .where(
+        and(
+          eq(oauthRefreshToken.clientId, clientId),
+          isNull(oauthRefreshToken.revoked)
+        )
+      )
+    await tx
+      .update(oauthAccessToken)
+      .set({ revoked: now })
+      .where(
+        and(
+          eq(oauthAccessToken.clientId, clientId),
+          isNull(oauthAccessToken.revoked)
+        )
+      )
+  })
 }

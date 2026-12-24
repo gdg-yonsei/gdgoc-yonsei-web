@@ -1,14 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { deleted, updates, transaction, selectCodes, deleteWhere, deleteTable } =
-  vi.hoisted(() => {
+const { deleted, updates, transaction, deleteWhere, deleteTable } = vi.hoisted(
+  () => {
     const deleted = vi.fn()
     const updates: Record<string, unknown>[] = []
-    const selectCodes = vi.fn()
     const deleteWhere = vi.fn()
     const deleteTable = vi.fn(() => ({ where: deleteWhere }))
     const tx = {
-      select: () => ({ from: selectCodes }),
       delete: deleteTable,
       update: () => ({
         set: (values: Record<string, unknown>) => {
@@ -20,15 +18,9 @@ const { deleted, updates, transaction, selectCodes, deleteWhere, deleteTable } =
     const transaction = vi.fn(
       async (work: (client: typeof tx) => Promise<unknown>) => work(tx)
     )
-    return {
-      deleted,
-      updates,
-      transaction,
-      selectCodes,
-      deleteWhere,
-      deleteTable,
-    }
-  })
+    return { deleted, updates, transaction, deleteWhere, deleteTable }
+  }
+)
 
 vi.mock('@/db', () => ({ db: { transaction } }))
 
@@ -50,47 +42,23 @@ const member: Actor = {
 beforeEach(() => {
   vi.clearAllMocks()
   updates.length = 0
-  selectCodes.mockResolvedValue([])
   deleteWhere.mockReturnValue({ returning: deleted })
 })
 
 describe('revokeMcpConnection', () => {
-  it('removes all outstanding codes for only this user and client, preserving other verification records', async () => {
+  it('deletes outstanding codes with a condition evaluated in the database', async () => {
     deleted.mockResolvedValue([{ id: 'consent-1' }])
-    const code = (userId: string, clientId: string) =>
-      JSON.stringify({
-        type: 'authorization_code',
-        userId,
-        query: { client_id: clientId },
-      })
-    selectCodes.mockResolvedValue([
-      { id: 'code-1', value: code('me', 'client-1') },
-      {
-        id: 'code-2',
-        value:
-          ' { "type": "authorization_code", "userId": "me", "query": { "client_id": "client-1" } } ',
-      },
-      { id: 'other-user', value: code('other', 'client-1') },
-      { id: 'other-client', value: code('me', 'client-2') },
-      { id: 'opaque', value: 'email-verification-token' },
-      { id: 'json-null', value: 'null' },
-      {
-        id: 'other-purpose',
-        value: JSON.stringify({
-          type: 'oauth_state',
-          userId: 'me',
-          query: { client_id: 'client-1' },
-        }),
-      },
-    ])
-    expect(await revokeMcpConnection(member, 'client-1')).toMatchObject({
+
+    expect(await revokeMcpConnection(member, 'client-"1')).toMatchObject({
       ok: true,
     })
+    // 실제 저장 형식과 맞는지는 mcp-connections-revoke.test.ts가 메모리 Postgres로 확인한다.
     expect(deleteTable).toHaveBeenCalledWith(verification)
     const condition = deleteWhere.mock.calls[1]![0]
     expect(new PgDialect().sqlToQuery(condition).params).toEqual([
-      'code-1',
-      'code-2',
+      '"type":"authorization_code"',
+      '"userId":"me"',
+      '"client_id":"client-\\"1"',
     ])
   })
 
