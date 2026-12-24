@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
-import { describe, expect, it } from 'vitest'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const require = createRequire(import.meta.url)
 
@@ -95,7 +96,10 @@ describe('Redis tag state status (matches Next tags-manifest rules)', () => {
 
 describe('Redis entry expiry', () => {
   const {
+    DEFAULT_ENTRY_TTL_SECONDS,
+    NOT_FOUND_ENTRY_TTL_SECONDS,
     expireToSetOptions,
+    responseEntrySetOptions,
   } = require('../../../lib/server/cache/handlers/redis-shared.cjs')
 
   it('turns a cache life expire into a Redis EX option', () => {
@@ -103,10 +107,109 @@ describe('Redis entry expiry', () => {
     expect(expireToSetOptions(1.2)).toEqual({ EX: 2 })
   })
 
-  it('keeps entries without a usable expire forever', () => {
-    expect(expireToSetOptions(undefined)).toBeUndefined()
-    expect(expireToSetOptions(0)).toBeUndefined()
-    expect(expireToSetOptions(Number.POSITIVE_INFINITY)).toBeUndefined()
-    expect(expireToSetOptions(0xfffffffe)).toBeUndefined()
+  it('gives entries without a usable expire a finite default lifetime', () => {
+    const finite = { EX: DEFAULT_ENTRY_TTL_SECONDS }
+
+    expect(DEFAULT_ENTRY_TTL_SECONDS).toBe(60 * 60 * 24 * 7)
+    expect(expireToSetOptions(undefined)).toEqual(finite)
+    expect(expireToSetOptions(0)).toEqual(finite)
+    expect(expireToSetOptions(Number.POSITIVE_INFINITY)).toEqual(finite)
+    expect(expireToSetOptions(0xfffffffe)).toEqual(finite)
+  })
+
+  it('keeps 404 responses only briefly, whatever lifetime the route reports', () => {
+    const brief = { EX: NOT_FOUND_ENTRY_TTL_SECONDS }
+
+    expect(NOT_FOUND_ENTRY_TTL_SECONDS).toBeLessThanOrEqual(300)
+    expect(
+      responseEntrySetOptions({ kind: 'APP_ROUTE', status: 404 }, undefined)
+    ).toEqual(brief)
+    expect(
+      responseEntrySetOptions({ kind: 'APP_PAGE', status: 404 }, 2_592_000)
+    ).toEqual(brief)
+    expect(
+      responseEntrySetOptions({ kind: 'APP_ROUTE', status: 200 }, undefined)
+    ).toEqual({ EX: DEFAULT_ENTRY_TTL_SECONDS })
+    expect(
+      responseEntrySetOptions({ kind: 'APP_PAGE', status: 200 }, 7200)
+    ).toEqual({ EX: 7200 })
+    expect(responseEntrySetOptions(null, undefined)).toEqual({
+      EX: DEFAULT_ENTRY_TTL_SECONDS,
+    })
+  })
+})
+
+describe('Redis incremental cache handler', () => {
+  const handlersDir = path.resolve(
+    __dirname,
+    '../../../lib/server/cache/handlers'
+  )
+  const handlerPath = path.join(
+    handlersDir,
+    'incremental-redis-cache-handler.cjs'
+  )
+  const sharedPath = path.join(handlersDir, 'redis-shared.cjs')
+  const redisPath = require.resolve('redis', { paths: [handlersDir] })
+  const sets: { key: string; options: unknown }[] = []
+  const fakeClient = {
+    on: () => fakeClient,
+    connect: () => Promise.resolve(),
+    set: (key: string, _value: string, options: unknown) => {
+      sets.push({ key, options })
+      return Promise.resolve('OK')
+    },
+  }
+  let previousRedisUrl: string | undefined
+  let previousRedisModule: NodeJS.Module | undefined
+
+  beforeAll(() => {
+    previousRedisUrl = process.env.REDIS_URL
+    previousRedisModule = require.cache[redisPath]
+    process.env.REDIS_URL = 'redis://fake:6379'
+    require.cache[redisPath] = {
+      id: redisPath,
+      filename: redisPath,
+      loaded: true,
+      exports: { createClient: () => fakeClient },
+    } as unknown as NodeJS.Module
+    delete require.cache[sharedPath]
+    delete require.cache[handlerPath]
+  })
+
+  afterAll(() => {
+    if (previousRedisUrl === undefined) delete process.env.REDIS_URL
+    else process.env.REDIS_URL = previousRedisUrl
+    if (previousRedisModule) require.cache[redisPath] = previousRedisModule
+    else delete require.cache[redisPath]
+    delete require.cache[sharedPath]
+    delete require.cache[handlerPath]
+  })
+
+  it('never stores a response entry without a Redis TTL', async () => {
+    const Handler = require(handlerPath)
+    const handler = new Handler({})
+
+    // 캐시 수명을 정하지 않은 라우트 응답: Next가 expire를 주지 않는다.
+    await handler.set(
+      '/en/project/x/made-up/opengraph-image-1a2b3c/a',
+      { kind: 'APP_ROUTE', status: 404, body: Buffer.from('Not Found') },
+      { cacheControl: { revalidate: false, expire: undefined } }
+    )
+    await handler.set(
+      '/en/member/25-26/opengraph-image-1a2b3c.png',
+      { kind: 'APP_ROUTE', status: 200, body: Buffer.from('png') },
+      { cacheControl: { revalidate: false, expire: undefined } }
+    )
+    await handler.set(
+      'fetch-cache-key',
+      { kind: 'FETCH', data: { status: 200, body: '' }, revalidate: 60 },
+      { fetchCache: true }
+    )
+
+    expect(sets.map(({ options }) => options)).toEqual([
+      { EX: 60 },
+      { EX: 60 * 60 * 24 * 7 },
+      { EX: 60 * 60 * 24 * 7 },
+    ])
   })
 })
