@@ -28,6 +28,11 @@ vi.mock('@/lib/server/services/admin/authorize', async (importOriginal) => ({
 vi.mock('@/lib/server/cache', () => ({
   invalidateProjectPublicCache: vi.fn(),
 }))
+const r2 = vi.hoisted(() => ({ headImage: vi.fn(), readImageHead: vi.fn() }))
+vi.mock('@/lib/server/storage/r2', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/storage/r2')>()),
+  ...r2,
+}))
 
 import {
   PROJECT_WRITES_PER_HOUR,
@@ -61,9 +66,13 @@ const validProject = {
   tags: [],
 }
 
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 beforeEach(() => {
   vi.clearAllMocks()
   canAccessGeneration.mockResolvedValue(true)
+  r2.headImage.mockResolvedValue({ ContentLength: 100 })
+  r2.readImageHead.mockResolvedValue(PNG)
 })
 
 describe('projects service', () => {
@@ -130,6 +139,40 @@ describe('projects service', () => {
         createProject(member, { ...validProject, ...images })
       ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
     }
+    expect(dbInsert).not.toHaveBeenCalled()
+  })
+
+  it('refuses to store an upload URL whose object is not an image', async () => {
+    // 브라우저가 R2로 바로 올리므로 URL 모양이 맞아도 내용은 이미지가 아닐 수 있다.
+    r2.readImageHead.mockResolvedValue(new Uint8Array([0x4d, 0x5a, 0x90, 0x00]))
+    await expect(createProject(member, validProject)).resolves.toMatchObject({
+      ok: false,
+      code: 'VALIDATION',
+    })
+
+    findProject.mockResolvedValue({
+      id: PID,
+      authorId: 'me',
+      generationId: 7,
+      mainImage: '/project-default.png',
+      images: [],
+    })
+    await expect(
+      updateProject(member, PID, validProject)
+    ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
+
+    expect(dbInsert).not.toHaveBeenCalled()
+    expect(dbUpdate).not.toHaveBeenCalled()
+  })
+
+  it('refuses to store a made-up upload URL with no object behind it', async () => {
+    r2.headImage.mockRejectedValue(
+      Object.assign(new Error('NotFound'), { name: 'NotFound' })
+    )
+    await expect(createProject(member, validProject)).resolves.toMatchObject({
+      ok: false,
+      code: 'VALIDATION',
+    })
     expect(dbInsert).not.toHaveBeenCalled()
   })
 

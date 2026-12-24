@@ -11,3 +11,7 @@ export {
   type ImageTarget,
   type UploadedImage,
 } from '@/lib/server/services/admin/images/shared'
+export {
+  INVALID_UPLOADED_IMAGE,
+  verifyUploadedImages,
+} from '@/lib/server/services/admin/images/verify'

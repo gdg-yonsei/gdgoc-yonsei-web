@@ -30,6 +30,15 @@ vi.mock('@/db', () => ({
   },
 }))
 vi.mock('@/lib/server/after-response', () => ({ runAfterResponse }))
+const r2 = vi.hoisted(() => ({ headImage: vi.fn(), readImageHead: vi.fn() }))
+vi.mock('@/lib/server/storage/r2', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/storage/r2')>()),
+  ...r2,
+}))
+vi.mock('@/lib/server/env', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/env')>()),
+  getImageEnv: () => ({ NEXT_PUBLIC_IMAGE_URL: 'https://cdn.example/' }),
+}))
 
 vi.mock('@/lib/server/services/admin/authorize', async (importOriginal) => ({
   ...(await importOriginal<
@@ -214,6 +223,50 @@ describe('sessions service', () => {
       message:
         'The selected part does not belong to the current generation scope.',
     })
+  })
+
+  it('refuses to store an upload URL whose object is not an image', async () => {
+    // 브라우저가 R2로 바로 올리므로 URL 모양이 맞아도 내용은 이미지가 아닐 수 있다.
+    r2.headImage.mockResolvedValue({ ContentLength: 100 })
+    r2.readImageHead.mockResolvedValue(new Uint8Array([0x4d, 0x5a, 0x90, 0x00]))
+    const input = {
+      name: 'S',
+      nameKo: '에스',
+      description: 'd',
+      descriptionKo: 'ㄷ',
+      mainImage: 'https://cdn.example/sessions/installer.png',
+      contentImages: [],
+      location: 'L',
+      locationKo: '엘',
+      maxCapacity: 10,
+      internalOpen: false,
+      publicOpen: false,
+      startAt: new Date('2027-01-01T10:00:00Z'),
+      endAt: new Date('2027-01-01T12:00:00Z'),
+      partId: '3',
+      participantId: [],
+      type: 'Part Session',
+      category: 'tech_talk',
+      displayOnWebsite: true,
+    }
+    await expect(createSession(core, input)).resolves.toMatchObject({
+      ok: false,
+      code: 'VALIDATION',
+    })
+    expect(findPart).not.toHaveBeenCalled()
+
+    findSession.mockResolvedValue({
+      id: SID,
+      authorId: 'core',
+      mainImage: '/session-default.png',
+      images: [],
+      part: { generationsId: 1 },
+    })
+    await expect(updateSession(core, SID, input)).resolves.toMatchObject({
+      ok: false,
+      code: 'VALIDATION',
+    })
+    expect(dbUpdate).not.toHaveBeenCalled()
   })
 
   it('requires the gyms:write scope to register or unregister', async () => {

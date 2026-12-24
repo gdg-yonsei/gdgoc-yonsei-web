@@ -17,6 +17,7 @@ import {
   findUnacceptableImages,
 } from '@/lib/server/services/admin/images/shared'
 import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
+import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
 import { invalidateProjectPublicCache } from '@/lib/server/cache'
 import { getProject } from '@/lib/server/fetcher/admin/get-project'
 import {
@@ -185,6 +186,13 @@ export async function createProject(
   const limit = projectWriteLimit(actor)
   if (!limit.ok) return limit
 
+  const stored = await verifyUploadedImages(
+    [mainImage, ...contentImages],
+    [],
+    'projects'
+  )
+  if (!stored.ok) return stored
+
   let projectId = ''
   return withDbErrors('admin.projects.create', async () => {
     const nextGeneration = await getGenerationNameById(Number(generationId))
@@ -308,6 +316,13 @@ export async function updateProject(
 
   const limit = projectWriteLimit(actor)
   if (!limit.ok) return limit
+
+  const stored = await verifyUploadedImages(
+    [mainImage, ...contentImages],
+    [existingProject.mainImage, ...(existingProject.images ?? [])],
+    'projects'
+  )
+  if (!stored.ok) return stored
 
   return withDbErrors(
     'admin.projects.update',
