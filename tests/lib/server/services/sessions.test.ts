@@ -49,6 +49,8 @@ vi.mock('@/lib/server/services/admin/cache-context', () => ({
 import {
   createSession,
   deleteSession,
+  getSessionDetail,
+  getViewableSession,
   registerForSession,
   removeSessionParticipant,
   unregisterFromSession,
@@ -225,5 +227,150 @@ describe('sessions service', () => {
       code: 'FORBIDDEN',
     })
     expect(findSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('session detail access', () => {
+  const user = (id: string) => ({
+    id,
+    name: id,
+    firstName: null,
+    lastName: null,
+    firstNameKo: null,
+    lastNameKo: null,
+    image: null,
+    email: `${id}@example.com`,
+  })
+  const stored = (overrides: Record<string, unknown> = {}) => ({
+    id: SID,
+    name: 'Talk',
+    nameKo: '토크',
+    description: 'Agenda',
+    descriptionKo: '안건',
+    mainImage: 'https://cdn.example/sessions/main.png',
+    images: ['https://cdn.example/sessions/a.png'],
+    location: 'Room',
+    locationKo: '방',
+    maxCapacity: 10,
+    internalOpen: false,
+    publicOpen: false,
+    startAt: new Date('2999-01-01T00:00:00Z'),
+    endAt: new Date('2999-01-01T02:00:00Z'),
+    partId: 3,
+    type: 'Part Session',
+    category: 'tech_talk',
+    displayOnWebsite: false,
+    authorId: 'author',
+    author: user('author'),
+    part: { id: 3, name: 'Web', generationsId: 9, generation: { name: '9th' } },
+    userToSession: [
+      { userId: 'attendee', user: user('attendee') },
+      { userId: 'other', user: user('other') },
+    ],
+    ...overrides,
+  })
+  const outsider: Actor = {
+    userId: 'outsider',
+    role: 'MEMBER',
+    scopes: ['gyms:read'],
+    via: 'mcp',
+  }
+
+  beforeEach(() => {
+    // 요청자는 이 세션의 기수(9)에 속하지 않는다.
+    canAccessGeneration.mockResolvedValue(false)
+  })
+
+  it('refuses a closed session of a generation the caller does not belong to', async () => {
+    findSession.mockResolvedValue(stored())
+    await expect(getSessionDetail(outsider, SID)).resolves.toMatchObject({
+      ok: false,
+      code: 'FORBIDDEN',
+    })
+    expect(canAccessGeneration).toHaveBeenCalledWith(outsider, 9)
+  })
+
+  it('refuses an open session of another generation once it has ended', async () => {
+    findSession.mockResolvedValue(
+      stored({ internalOpen: true, endAt: new Date('2000-01-01T00:00:00Z') })
+    )
+    await expect(getSessionDetail(outsider, SID)).resolves.toMatchObject({
+      ok: false,
+      code: 'FORBIDDEN',
+    })
+  })
+
+  it('gives only what registration needs for an open session of another generation', async () => {
+    findSession.mockResolvedValue(stored({ internalOpen: true }))
+    const result = await getSessionDetail(outsider, SID)
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        access: 'registration',
+        id: SID,
+        name: 'Talk',
+        description: 'Agenda',
+        locationKo: '방',
+        maxCapacity: 10,
+        participantCount: 2,
+        part: { id: 3, generationId: 9, generationName: '9th' },
+      },
+    })
+    // 참가자 명단, 작성자, 이미지는 어디에도 없어야 한다.
+    const text = JSON.stringify(result)
+    for (const hidden of ['attendee', 'other', 'author', 'sessions/']) {
+      expect(text).not.toContain(hidden)
+    }
+  })
+
+  it.each([
+    ['the author', 'author'],
+    ['a participant', 'attendee'],
+  ])('gives %s the whole session', async (_who, userId) => {
+    findSession.mockResolvedValue(stored())
+    const result = await getSessionDetail({ ...outsider, userId }, SID)
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        access: 'full',
+        participants: [{ id: 'attendee' }, { id: 'other' }],
+        author: { id: 'author' },
+      },
+    })
+    // 연락처는 상세에 넣지 않는다.
+    expect(JSON.stringify(result)).not.toContain('@example.com')
+  })
+
+  it('gives the whole session to someone who can access its generation', async () => {
+    canAccessGeneration.mockResolvedValue(true)
+    findSession.mockResolvedValue(stored())
+    await expect(getSessionDetail(outsider, SID)).resolves.toMatchObject({
+      ok: true,
+      data: { access: 'full', participants: [{ id: 'attendee' }, {}] },
+    })
+  })
+
+  it('hands web pages the stored row only with full access', async () => {
+    findSession.mockResolvedValue(stored({ publicOpen: true }))
+    const limited = await getViewableSession(outsider, SID)
+    expect(limited).toMatchObject({
+      ok: true,
+      data: { access: 'registration' },
+    })
+    expect(JSON.stringify(limited)).not.toContain('attendee')
+
+    const full = await getViewableSession({ ...outsider, userId: 'other' }, SID)
+    expect(full).toMatchObject({
+      ok: true,
+      data: { access: 'full', session: { userToSession: [{}, {}] } },
+    })
+  })
+
+  it('reports NOT_FOUND for an unknown session', async () => {
+    findSession.mockResolvedValue(undefined)
+    await expect(getSessionDetail(outsider, SID)).resolves.toMatchObject({
+      ok: false,
+      code: 'NOT_FOUND',
+    })
   })
 })

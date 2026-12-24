@@ -107,6 +107,9 @@ MCP 클라이언트 ──► POST /api/mcp (토큰 없음) ─► 401 + WWW-Aut
 - `register_session`은 세션 작성자에게 메일로 알린다. 같은 사용자·세션 조합은 하루에 한 번만 알리고(신청과 취소를 되풀이해도),
   작성자의 역할이 `UNVERIFIED`면 보내지 않는다.
 - 접근할 수 없는 `generationId`를 명시하면 `FORBIDDEN`이다(생략하면 기본 기수).
+- `get_session`은 작성자, 참가자, 그 기수에 접근할 수 있는 사람에게 전체(`access: "full"`)를 준다. 다른 기수의 세션은
+  신청이 열려 있고 끝나지 않았을 때만 신청에 필요한 정보(`access: "registration"`, 참가자 수는 있고 명단·작성자·이미지는 없음)를
+  주고, 그 밖에는 `FORBIDDEN`이다. 웹 상세·신청 화면도 같은 서비스(`getViewableSession`)를 쓴다.
 - `list_sessions`에 `openForRegistration`을 주면 끝난 세션과 정원이 찬 세션을 뺀다. 각 행에 `participantCount`가 있다.
 - 날짜가 없는 오래된 세션을 `update_session`할 때는 `startAt`과 `endAt`을 함께 넣어야 한다.
 - 분석 도구의 필터 인자는 웹 분석 화면의 URL 쿼리와 같은 파서로 검증한다. Search Console이 연결되지 않았으면 검색 도구는 `NOT_FOUND`와 연결 방법을 돌려준다.

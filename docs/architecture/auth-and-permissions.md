@@ -73,6 +73,10 @@
 | 본인이 바꾼 이메일은 미확인으로 돌린다. LEAD가 바꾼 주소만 확인됨이다 | `emailVerifiedAfterChange`                              |
 | 연락처(이메일·전화·학번)는 본인, LEAD, 같은 기수 멤버에게만 보인다    | `sharesGenerationWith`                                  |
 
+세션 상세는 정책 표의 `sessionsPage`만으로 열리지 않는다. `getViewableSession`(sessions 서비스)이 작성자, 참가자,
+그 기수에 접근할 수 있는 사람에게만 전체(참가자 명단 포함)를 주고, 다른 기수의 세션은 신청이 열려 있고 끝나지 않았을 때
+신청에 필요한 정보만 준다. 그 밖에는 `FORBIDDEN`이다. 웹 상세·신청·수정 화면과 MCP `get_session`이 함께 쓴다.
+
 기수 소속 판정은 `canAccessGeneration`·`loadAccessibleGenerations`가 맡고 `authorizeAccess`가 부른다. 멤버끼리
 "같은 기수인지"는 `sharesGenerationWith`가 판정해 `authorizeAccess`의 `inGeneration`으로 넘긴다.
 

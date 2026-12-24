@@ -2,8 +2,7 @@
 import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
 import AdminNavigationButton from '@/app/components/admin/admin-navigation-button'
 import { ChevronLeftIcon } from '@heroicons/react/24/outline'
-import { getSession } from '@/lib/server/fetcher/admin/get-session'
-import { notFound } from 'next/navigation'
+import { requireViewableSession } from '@/app/(admin)/admin/sessions/_lib/viewable-session'
 import DataForm from '@/app/components/admin/data-form'
 import SubmitButton from '@/app/components/admin/submit-button'
 import { registerSessionAction } from '@/app/(admin)/admin/sessions/[sessionId]/register/actions'
@@ -27,14 +26,18 @@ export default async function RegisterSessionPage({
   const t = getAdminMessages(locale)
   const { sessionId } = await params
 
-  const sessionData = await getSession(sessionId)
-
-  if (!sessionData) {
-    notFound()
-  }
+  // 다른 기수의 열린 세션은 신청에 필요한 정보만 받는다. 참가자 명단은 전체를 볼 수 있을 때만 있다.
+  const viewable = await requireViewableSession(sessionId)
+  const sessionData = viewable.session
+  const participants =
+    viewable.access === 'full' ? viewable.session.userToSession : null
 
   const maxCapacity = sessionData.maxCapacity ? sessionData.maxCapacity : 0
-  const leftSeats = maxCapacity - sessionData.userToSession.length
+  const leftSeats =
+    maxCapacity -
+    (viewable.access === 'full'
+      ? viewable.session.userToSession.length
+      : viewable.session.participantCount)
 
   const registerSessionActionWithSessionId = registerSessionAction.bind(
     null,
@@ -155,38 +158,40 @@ export default async function RegisterSessionPage({
                 : t.tbd}
             </p>
           </div>
-          <div className={'py-1'}>
-            <p className={'text-ink-secondary text-sm'}>{t.participants}</p>
-            <div
-              className={
-                'grid grid-cols-1 gap-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
-              }
-            >
-              {sessionData.userToSession.map((user) => (
-                <p
-                  key={user.userId}
-                  className={
-                    'border-hairline bg-surface rounded-lg border-2 p-1 px-2 text-center'
-                  }
-                >
-                  {user.user.firstNameKo
-                    ? formatUserName(
-                        user.user.name,
-                        user.user.firstNameKo,
-                        user.user.lastNameKo,
-                        user.user.isForeigner,
-                        true
-                      )
-                    : formatUserName(
-                        user.user.name,
-                        user.user.firstName,
-                        user.user.lastName,
-                        user.user.isForeigner
-                      )}
-                </p>
-              ))}
+          {participants && (
+            <div className={'py-1'}>
+              <p className={'text-ink-secondary text-sm'}>{t.participants}</p>
+              <div
+                className={
+                  'grid grid-cols-1 gap-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+                }
+              >
+                {participants.map((user) => (
+                  <p
+                    key={user.userId}
+                    className={
+                      'border-hairline bg-surface rounded-lg border-2 p-1 px-2 text-center'
+                    }
+                  >
+                    {user.user.firstNameKo
+                      ? formatUserName(
+                          user.user.name,
+                          user.user.firstNameKo,
+                          user.user.lastNameKo,
+                          user.user.isForeigner,
+                          true
+                        )
+                      : formatUserName(
+                          user.user.name,
+                          user.user.firstName,
+                          user.user.lastName,
+                          user.user.isForeigner
+                        )}
+                  </p>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
         <div
           className={
