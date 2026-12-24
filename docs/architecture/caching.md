@@ -115,9 +115,12 @@ Redis에 저장하는 항목에는 위 `expire`를 Redis TTL(`EX`)로 함께 건
 
 관리자 쓰기는 [`invalidation.ts`](../../lib/server/cache/invalidation.ts)로 무효화한다.
 
-- `invalidateGenerationPublicCache`
+- `invalidateGenerationPublicCache`. 기수를 지우면 DB가 그 기수의 프로젝트를 함께 지우고 세션의 파트를 비운다.
+  상세 항목에는 기수 태그가 없으므로 삭제 전에 읽은 프로젝트·세션 id의 태그(`*:item:<id>:*`)도 즉시 만료하고,
+  프로젝트를 하나씩 지울 때처럼 R2 이미지를 정리한다.
 - `invalidatePartPublicCache`
-- `invalidateMemberPublicCache`
+- `invalidateMemberPublicCache`. 프로젝트 상세 항목에 참여자의 이름·사진·GitHub id가 들어 있으므로 프로젝트 상세
+  공용 태그(`project:items:*`)도 즉시 만료한다.
 - `invalidateProjectPublicCache`
 - `invalidateSessionPublicCache`
 - `invalidateAllPublicCache` (사이드바의 새로고침 버튼, CORE·LEAD). 목록 캐시(홈, 허브(세션·프로젝트·멤버·캘린더), 기수 목록, 사이트맵)는
