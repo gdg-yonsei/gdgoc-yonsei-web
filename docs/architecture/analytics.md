@@ -71,6 +71,7 @@ e2e에서 수집을 확인하려면 `tests/e2e/analytics-collection.spec.ts`처�
 - 응답은 `'use cache: remote'`로 6시간 캐시한다(`cacheLife('searchConsole')`, 태그 `search-console`). 오류는 캐시되지 않는다.
 - 종료일은 서울 기준 어제로 자르고 `dataState: 'all'`로 받는다. 화면에 기준일을 표시한다.
 - 우리 필터 중 기기·페이지 경로만 Search Console 요청에 반영된다.
+- 사용자당 분당 30회까지 읽는다(검색 탭 한 번이 2회). 넘으면 `RATE_LIMITED`다. 필터를 바꿀 때마다 캐시 키가 달라져 API를 새로 부르기 때문이다.
 - 개선 기회 기준은 `lib/analytics/seo.ts`에 있다(노출 50 이상·일반 클릭률의 절반 미만 / 8~20위·노출 20 이상 / 자연 검색 세션 5 이상·참여율 50% 미만).
 
 ### 오류
