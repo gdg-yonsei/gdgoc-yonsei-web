@@ -216,6 +216,28 @@ describe('members service', () => {
     })
   })
 
+  // undefined는 Drizzle이 UPDATE에서 빼므로, 번호를 지워도 예전 번호가 남는다.
+  it('clears the phone number when it is removed', async () => {
+    findUser.mockResolvedValue({
+      id: 'm1',
+      role: 'MEMBER',
+      email: 'm@example.com',
+    })
+    const set = vi.fn((values: Record<string, unknown>) => {
+      void values
+      return { where: vi.fn(async () => undefined) }
+    })
+    dbUpdate.mockReturnValue({ set })
+
+    const result = await updateMember(actor('LEAD'), 'm1', {
+      ...validMember,
+      telephone: null,
+    })
+
+    expect(result.ok).toBe(true)
+    expect(set.mock.calls[0]![0]).toHaveProperty('telephone', null)
+  })
+
   it('returns NOT_FOUND for an unknown member', async () => {
     findUser.mockResolvedValue(undefined)
     await expect(

@@ -181,6 +181,16 @@ describe('profile service', () => {
     })
   })
 
+  // undefined는 Drizzle이 UPDATE에서 빼므로, 번호를 지워도 예전 번호가 남는다.
+  it('clears the phone number when it is removed', async () => {
+    const result = await updateMyProfile(alumnus, {
+      ...profileInput,
+      telephone: '',
+    })
+    expect(result.ok).toBe(true)
+    expect(updateSet.mock.calls[0]![0]).toHaveProperty('telephone', null)
+  })
+
   it('sets the session notification email flag for the caller', async () => {
     await expect(setSessionNotificationEmail(alumnus, false)).resolves.toEqual({
       ok: true,

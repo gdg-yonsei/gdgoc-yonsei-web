@@ -283,7 +283,10 @@ export async function updateMember(
           linkedInId,
           major,
           studentId: studentId ? Number(studentId) : null,
-          telephone: telephone?.replaceAll('-', '').replaceAll(' ', ''),
+          // 지운 번호는 null로 써야 한다. undefined는 UPDATE에서 빠져 예전 번호가 남는다.
+          telephone: telephone
+            ? telephone.replaceAll('-', '').replaceAll(' ', '')
+            : null,
           ...(canChangeRole && role ? { role } : {}),
           updatedAt: new Date(),
           isForeigner,
