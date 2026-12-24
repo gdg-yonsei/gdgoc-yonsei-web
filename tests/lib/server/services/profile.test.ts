@@ -36,6 +36,12 @@ const alumnus: Actor = {
   via: 'mcp',
 }
 
+const onWeb = (actor: Actor): Actor => ({
+  ...actor,
+  scopes: 'session',
+  via: 'web',
+})
+
 const profileInput = {
   name: 'Me',
   firstName: 'M',
@@ -69,15 +75,55 @@ describe('profile service', () => {
   })
 
   it('marks a self-entered new email as unverified so it cannot attract account linking', async () => {
-    const result = await updateMyProfile(alumnus, {
-      ...profileInput,
-      email: 'Someone.Else@Example.com',
-    })
+    const result = await updateMyProfile(
+      onWeb(alumnus),
+      { ...profileInput, email: 'Someone.Else@Example.com' },
+      { renderedEmail: 'me@example.com' }
+    )
     expect(result.ok).toBe(true)
     expect(updateSet.mock.calls[0]![0]).toMatchObject({
       email: 'someone.else@example.com',
       emailVerified: false,
     })
+  })
+
+  // LEAD의 gyms:write 토큰이 자기 주소를 "확인됨"으로 바꾸면 그 주소의 소셜 로그인이 LEAD 계정에 묶인다.
+  it.each(['LEAD', 'ALUMNUS'] as const)(
+    'refuses an email change through MCP for a %s',
+    async (role) => {
+      const result = await updateMyProfile(
+        { ...alumnus, role, scopes: ['gyms:read', 'gyms:write', 'gyms:admin'] },
+        { ...profileInput, email: 'attacker@example.com' },
+        { renderedEmail: 'me@example.com' }
+      )
+      expect(result).toMatchObject({ ok: false, code: 'FORBIDDEN' })
+      expect(dbUpdate).not.toHaveBeenCalled()
+    }
+  )
+
+  it('never writes the email or its verified flag when the input has no email', async () => {
+    findUser.mockResolvedValue({ email: 'other@example.com', image: null })
+    const { email: _email, ...withoutEmail } = profileInput
+    void _email
+    const result = await updateMyProfile(
+      { ...alumnus, role: 'LEAD' },
+      withoutEmail
+    )
+    expect(result.ok).toBe(true)
+    expect(updateSet.mock.calls[0]![0]).not.toHaveProperty('email')
+    expect(updateSet.mock.calls[0]![0]).not.toHaveProperty('emailVerified')
+  })
+
+  it('rejects a stale profile form instead of writing back an address that was replaced', async () => {
+    findUser.mockResolvedValue({
+      email: 'set-by-lead@example.com',
+      image: null,
+    })
+    const result = await updateMyProfile(onWeb(alumnus), profileInput, {
+      renderedEmail: 'me@example.com',
+    })
+    expect(result).toMatchObject({ ok: false, code: 'CONFLICT' })
+    expect(dbUpdate).not.toHaveBeenCalled()
   })
 
   it('rejects a profile image that was not uploaded through GYMS', async () => {

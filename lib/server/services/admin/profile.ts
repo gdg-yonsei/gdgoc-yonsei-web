@@ -8,7 +8,7 @@ import { getMember } from '@/lib/server/fetcher/admin/get-member'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
 import {
   authorize,
-  emailVerifiedAfterChange,
+  resolveEmailChange,
 } from '@/lib/server/services/admin/authorize'
 import {
   UNACCEPTABLE_IMAGE,
@@ -35,10 +35,14 @@ export async function getMyProfile(
   return member ? ok(member) : fail('NOT_FOUND', 'Member not found')
 }
 
-/** 본인 프로필을 갱신한다. 본인 프로필에서는 역할을 바꿀 수 없다. */
+/**
+ * 본인 프로필을 갱신한다. 본인 프로필에서는 역할을 바꿀 수 없다.
+ * `renderedEmail`은 웹 폼이 그려질 때의 이메일이다. 이메일을 바꾸려면 저장된 값과 같아야 한다.
+ */
 export async function updateMyProfile(
   actor: Actor,
-  input: unknown
+  input: unknown,
+  { renderedEmail }: { renderedEmail?: string | null } = {}
 ): Promise<ServiceResult<{ id: string }>> {
   const authorization = authorize(actor, 'put', 'members', actor.userId)
   if (!authorization.ok) return authorization
@@ -79,8 +83,12 @@ export async function updateMyProfile(
       profileImage: [UNACCEPTABLE_IMAGE],
     })
   }
-  // 검증 스키마가 이메일을 소문자로 맞추므로 대소문자만 다른 값은 변경으로 보지 않는다.
-  const emailChanged = email !== current.email.toLowerCase()
+  const emailChange = resolveEmailChange(actor, actor.userId, {
+    stored: current.email,
+    submitted: email,
+    rendered: renderedEmail,
+  })
+  if (!emailChange.ok) return emailChange
 
   return withDbErrors(
     'admin.profile.update',
@@ -96,9 +104,7 @@ export async function updateMyProfile(
           lastName,
           lastNameKo,
           // 바뀐 주소는 소유를 확인하지 않았으므로 확인 상태를 다시 정한다.
-          ...(emailChanged
-            ? { email, emailVerified: emailVerifiedAfterChange(actor) }
-            : {}),
+          ...(emailChange.data ?? {}),
           githubId,
           instagramId,
           linkedInId,

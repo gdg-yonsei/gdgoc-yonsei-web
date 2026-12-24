@@ -76,7 +76,6 @@ describe('member tools', () => {
     services.getMemberForEdit.mockResolvedValue({ ok: true, data: { id: 'u' } })
     services.memberToInput.mockReturnValue({
       name: 'Old',
-      email: 'old@x.com',
       major: 'CS',
       role: null,
     })
@@ -90,11 +89,45 @@ describe('member tools', () => {
 
     expect(services.updateMember).toHaveBeenCalledWith(lead, 'u', {
       name: 'Old',
-      email: 'old@x.com',
       major: 'EE',
       role: null,
     })
   })
+
+  // 이메일은 로그인 계정 연결에 쓰이므로 MCP 도구는 입력으로 받지 않는다.
+  it.each(['update_member', 'update_my_profile'])(
+    '%s does not accept an email',
+    async (name) => {
+      expect(
+        (tool(name).input as unknown as { shape: object }).shape
+      ).not.toHaveProperty('email')
+
+      services.getMemberForEdit.mockResolvedValue({
+        ok: true,
+        data: { id: 'u' },
+      })
+      services.getMyProfile.mockResolvedValue({ ok: true, data: { id: 'u' } })
+      services.memberToInput.mockReturnValue({ name: 'Old', role: null })
+      services.updateMember.mockResolvedValue({ ok: true, data: { id: 'u' } })
+      services.updateMyProfile.mockResolvedValue({
+        ok: true,
+        data: { id: 'u' },
+      })
+
+      const input = tool(name).input.parse({
+        memberId: 'u',
+        major: 'EE',
+        email: 'attacker@example.com',
+      })
+      await tool(name).run(lead, input)
+
+      const saved =
+        name === 'update_member'
+          ? services.updateMember.mock.calls[0]![2]
+          : services.updateMyProfile.mock.calls[0]![1]
+      expect(saved).not.toHaveProperty('email')
+    }
+  )
 
   it('update_my_profile can toggle the notification email alone', async () => {
     services.setSessionNotificationEmail.mockResolvedValue({

@@ -31,13 +31,13 @@ import { ok } from '@/lib/server/services/admin/types'
 const ROLES = ['MEMBER', 'CORE', 'LEAD', 'ALUMNUS', 'UNVERIFIED'] as const
 
 // 프로필 필드는 모두 선택이며 보낸 필드만 바뀐다.
+// 이메일은 받지 않는다. 로그인 계정 연결에 쓰이는 값이라 MCP로는 바꿀 수 없다(서비스도 거부한다).
 export const memberPatchFields = {
   name: z.string().optional().describe('Display name.'),
   firstName: z.string().optional().describe('First name in English.'),
   firstNameKo: z.string().optional().describe('First name in Korean.'),
   lastName: z.string().optional().describe('Last name in English.'),
   lastNameKo: z.string().optional().describe('Last name in Korean.'),
-  email: z.string().email().optional(),
   githubId: z.string().nullable().optional(),
   instagramId: z.string().nullable().optional(),
   linkedInId: z.string().nullable().optional(),
@@ -94,7 +94,7 @@ export const memberTools = [
     name: 'update_member',
     title: 'Update member',
     description:
-      'Updates a member profile. Send only the fields to change. Roles are changed with update_member_role.',
+      'Updates a member profile. Send only the fields to change. Roles are changed with update_member_role. The login email cannot be changed through MCP.',
     scope: 'gyms:write',
     gate: [{ action: 'put', resource: 'members' }],
     input: z.object({ memberId: z.string(), ...memberPatchFields }),
@@ -170,7 +170,7 @@ export const profileTools = [
     name: 'update_my_profile',
     title: 'Update my profile',
     description:
-      'Updates your own profile. Send only the fields to change. sessionNotificationEmail turns new-session emails on or off.',
+      'Updates your own profile. Send only the fields to change. sessionNotificationEmail turns new-session emails on or off. The login email cannot be changed through MCP.',
     scope: 'gyms:write',
     gate: [{ action: 'put', resource: 'members' }],
     input: z.object({

@@ -126,6 +126,12 @@ export default async function EditMemberPage({
               }
             />
           </div>
+          {/* 폼이 그려질 때의 주소. 저장 시점의 주소와 다르면 서비스가 저장을 거부한다. */}
+          <input
+            type={'hidden'}
+            name={'renderedEmail'}
+            value={memberData.email}
+          />
           <DataInput
             title={t.email}
             defaultValue={memberData.email}
