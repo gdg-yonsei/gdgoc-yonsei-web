@@ -2,6 +2,7 @@
 import { eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
 import { users } from '@/db/schema/users'
+import { verification } from '@/db/schema/verification-tokens'
 import { getAuthTestDb, signInTestUser } from '@/tests/helpers/auth-test-db'
 
 vi.mock('@/db', async () => ({ db: (await getAuthTestDb()).db }))
@@ -166,5 +167,50 @@ describe('dynamic client registration', () => {
         error: 'invalid_client_metadata',
       })
     }
+  })
+})
+
+describe('request body size', () => {
+  it('rejects an oversized body before Better Auth stores it', async () => {
+    const { db } = await getAuthTestDb()
+    const before = await db.$count(verification)
+
+    const declared = await call(
+      '/sign-in/social',
+      post({ provider: 'github', additionalData: { pad: 'x'.repeat(100_000) } })
+    )
+    expect(declared.status).toBe(413)
+
+    // Content-Length 없이 스트림으로 보내도 같은 상한이 적용된다.
+    const streamed = await call('/oauth2/authorize', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        origin: ORIGIN,
+      },
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(`state=${'x'.repeat(100_000)}`)
+          )
+          controller.close()
+        },
+      }),
+      duplex: 'half',
+    } as RequestInit)
+    expect(streamed.status).toBe(413)
+
+    expect(await db.$count(verification)).toBe(before)
+  })
+
+  it('passes ordinary bodies through unchanged', async () => {
+    const response = await call(
+      '/sign-in/social',
+      post({ provider: 'github', callbackURL: '/admin' })
+    )
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toMatchObject({
+      url: expect.stringContaining('https://github.com/login/oauth/authorize'),
+    })
   })
 })
