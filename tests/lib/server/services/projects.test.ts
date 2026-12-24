@@ -239,4 +239,13 @@ describe('projects service', () => {
       createProject(member, validProject)
     ).resolves.not.toMatchObject({ code: 'RATE_LIMITED' })
   })
+
+  it('does not limit a LEAD, who may tidy up many projects at once', async () => {
+    const lead: Actor = { ...member, userId: 'lead', role: 'LEAD' }
+    for (let attempt = 0; attempt <= PROJECT_WRITES_PER_HOUR; attempt++) {
+      await expect(
+        createProject(lead, validProject)
+      ).resolves.not.toMatchObject({ code: 'RATE_LIMITED' })
+    }
+  })
 })

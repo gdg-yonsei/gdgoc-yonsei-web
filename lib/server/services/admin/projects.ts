@@ -61,8 +61,9 @@ const projectWrites = createMemoryRateLimiter({
   windowMs: 60 * 60 * 1000,
 })
 
+// LEAD는 여러 프로젝트를 한꺼번에 정리할 수 있어야 하므로 제한하지 않는다.
 function projectWriteLimit(actor: Actor): ServiceResult<void> {
-  return projectWrites.consume(actor.userId, 1)
+  return actor.role === 'LEAD' || projectWrites.consume(actor.userId, 1)
     ? ok(undefined)
     : fail(
         'RATE_LIMITED',
