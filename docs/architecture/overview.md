@@ -130,6 +130,9 @@ sequenceDiagram
 - 존재하지 않는 기수·상세는 proxy가 DB로 먼저 확인해 진짜 404 상태 코드를 돌려준다(스트리밍 중에는 상태 코드를 바꿀 수 없다).
   요청 헤더·메서드와 무관하게 확인하며 소셜 이미지 URL도 대상이다(이유는 [caching.md](caching.md)의 공개 조회 규칙).
   관리자 상세 화면도 승인된 사용자의 요청이면 같은 방식으로 확인한다. 어떤 라우트와도 맞지 않는 URL은 `app/global-not-found.tsx`가 맡는다.
+- API 라우트 핸들러(`/api/admin|auth|mcp|pulse/…`)는 proxy matcher에서 빠져 있다. Next는 proxy가 도는 요청의 본문을 핸들러보다
+  먼저 메모리에 담으므로, proxy를 지나면 핸들러가 본문을 읽으며 거는 상한이 소용없다. `app/api`에 폴더를 더하면 `proxy.ts`의
+  matcher에도 더한다. 그 밖의 경로에서 담는 크기는 `proxyClientMaxBodySize`(2MB, 서버 액션 상한 1MB보다 조금 크게)로 줄였다.
 
 ### 3-2. 관리자 쓰기 (내가 쓴 내용을 바로 보기)
 

@@ -242,6 +242,7 @@ export async function proxy(request: NextRequest) {
   if (
     // matcher가 `/_next/` 아래에서는 공개 페이지 이름으로 시작하는 경로만 보낸다.
     pathname.startsWith('/_next/') ||
+    // 실제 API 핸들러는 matcher가 걸러 여기 오지 않는다. 오는 것은 핸들러가 없는 `/api/…`뿐이다.
     pathname.startsWith('/api/') ||
     // OAuth/MCP 디스커버리 문서(RFC 8414, RFC 9728)는 고정 경로여야 한다.
     pathname.startsWith('/.well-known/') ||
@@ -360,8 +361,12 @@ export async function proxy(request: NextRequest) {
 export const config = {
   // 알려진 정적 파일만 별도 처리해 점이 든 임의 경로도 지역화한다. 언어별 색인 중복을 막는다.
   // `/_next/` 자산은 건너뛰되, `[lang]`이 `_next`를 언어로 받을 수 있는 공개 페이지 모양의 경로는 proxy가 404로 막는다.
+  // API 라우트 핸들러(`app/api`의 폴더)도 건너뛴다. Next는 proxy가 도는 요청의 본문을 핸들러보다 먼저 메모리에 담으므로
+  // (proxyClientMaxBodySize까지), 여기를 지나면 익명 엔드포인트가 본문을 읽으며 거는 작은 상한이 소용없어진다.
+  // proxy는 이 경로들에서 하는 일이 없고(보안 헤더는 next.config.ts가 붙인다), 그 밖의 `/api/…`는 계속 받아 404를 보장한다.
+  // `app/api`에 폴더를 더하면 이 목록에도 더한다(tests/proxy-public-routes.test.ts가 확인한다).
   matcher: [
-    '/((?!_next/).*)',
+    '/((?!_next/|api/(?:admin|auth|mcp|pulse)(?:/|$)).*)',
     '/_next/:section(calendar|member|privacy-policy|project|session|terms-of-service)/:path*',
   ],
 }

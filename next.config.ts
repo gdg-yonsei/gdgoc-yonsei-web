@@ -84,6 +84,10 @@ const nextConfig: NextConfig = {
     imgOptMaxInputPixels: 64_000_000,
     // 작은 Tailwind CSS를 HTML에 넣어 첫 방문의 렌더 차단 스타일시트 요청을 없앤다.
     inlineCss: true,
+    // proxy가 도는 요청은 Next가 본문을 이 크기까지 메모리에 담은 뒤 페이지·액션에 넘긴다(기본 10MB).
+    // proxy를 지나며 본문이 있는 정상 요청은 서버 액션뿐이고 그 상한은 1MB다. 그보다 조금 크게 두어
+    // 상한을 넘는 액션이 잘린 본문이 아니라 Next의 413을 받게 한다. API 핸들러는 proxy matcher에서 빠져 있다.
+    proxyClientMaxBodySize: '2mb',
     optimizePackageImports: [
       '@heroicons/react',
       'animejs',
