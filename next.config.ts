@@ -1,5 +1,6 @@
 // Redis 공유 캐시는 REDIS_URL이 있을 때만 쓴다. 보안 헤더는 모든 경로, noindex는 관리자·인증·API에 붙인다.
 import type { NextConfig } from 'next'
+import { REMOTE_IMAGE_PATTERNS } from './lib/image-url'
 import { cacheLifeConfig } from './lib/server/cache/policy'
 
 const hasSharedRedisCache = Boolean(process.env.REDIS_URL)
@@ -67,6 +68,9 @@ const nextConfig: NextConfig = {
     exposeTestingApiInProductionBuild: exposeTestingApi,
     // 공개·관리자 루트가 둘이라 없는 URL의 404는 global-not-found가 레이아웃 없이 그린다.
     globalNotFound: true,
+    // 이미지 최적화가 디코딩할 원본의 최대 픽셀 수(기본값 약 2억 6800만). 승인된 사용자가 올린 거대한
+    // 이미지 한 장으로 디코딩 메모리를 고갈시키지 못하게 한다. 6400만은 6100만 화소 카메라 원본까지 받는다.
+    imgOptMaxInputPixels: 64_000_000,
     // 작은 Tailwind CSS를 HTML에 넣어 첫 방문의 렌더 차단 스타일시트 요청을 없앤다.
     inlineCss: true,
     optimizePackageImports: [
@@ -95,24 +99,8 @@ const nextConfig: NextConfig = {
     // 업로드 UUID로 이미지 URL이 바뀌므로 최적화 이미지는 한 달 캐시해도 된다.
     // 한 달 동안 캐시해도 안전하다.
     minimumCacheTTL: 60 * 60 * 24 * 31,
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'avatars.githubusercontent.com',
-      },
-      {
-        protocol: 'https',
-        hostname: 'image.gdgyonsei.moveto.kr',
-      },
-      {
-        protocol: 'https',
-        hostname: 'dev.image.gdgyonsei.moveto.kr',
-      },
-      {
-        protocol: 'https',
-        hostname: 'lh3.googleusercontent.com',
-      },
-    ],
+    // 호스트 전체가 아니라 실제로 쓰는 경로만 최적화한다. 목록과 이유는 lib/image-url.ts에 있다.
+    remotePatterns: REMOTE_IMAGE_PATTERNS,
   },
   // Next 설정의 headers()는 Promise를 돌려줘야 한다.
   // eslint-disable-next-line @typescript-eslint/require-await
