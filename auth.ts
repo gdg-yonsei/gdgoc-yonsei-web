@@ -45,6 +45,20 @@ export const auth = betterAuth({
   appName: 'GDGoC Yonsei',
   baseURL: authOrigin,
   secret: authEnv.BETTER_AUTH_SECRET,
+  // 앱이 쓰지 않는 쓰기 엔드포인트는 닫는다. 프로필·연결 해제는 자체 서비스가 검증한 뒤 처리하고,
+  // OAuth 클라이언트는 /oauth2/register(DCR)와 CIMD로만 만든다. HTTP 요청에만 적용된다.
+  disabledPaths: [
+    '/update-user',
+    '/link-social',
+    '/unlink-account',
+    '/oauth2/create-client',
+    '/oauth2/update-client',
+    '/oauth2/delete-client',
+    '/oauth2/client/rotate-secret',
+    '/oauth2/client/rotate-keys',
+    '/oauth2/update-consent',
+    '/oauth2/delete-consent',
+  ],
   database: drizzleAdapter(db, {
     provider: 'pg',
     schema: {
