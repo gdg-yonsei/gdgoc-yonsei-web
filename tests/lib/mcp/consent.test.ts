@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   canConnectMcp,
-  consentRedirectHost,
+  displayClientName,
   hasSeveralRedirectTargets,
+  metadataDocumentHost,
   oauthQueryString,
   postLoginPath,
+  redirectDestination,
   redirectTarget,
   selectableScopesFor,
   withConsentPrompt,
@@ -57,28 +59,58 @@ describe('postLoginPath', () => {
   })
 })
 
-describe('consentRedirectHost', () => {
-  it('shows the redirect_uri of this request, not the first registered one', () => {
+describe('redirectDestination', () => {
+  it('shows the scheme and host of an https redirect', () => {
     expect(
-      consentRedirectHost({
-        requestRedirectUri: 'https://evil.example/cb',
-        registeredRedirectUris: [
-          'https://claude.ai/api/mcp/auth_callback',
-          'https://evil.example/cb',
-        ],
-        clientId: 'abc',
-      })
-    ).toBe('evil.example')
+      redirectDestination('https://claude.ai/api/mcp/auth_callback?x=1')
+    ).toEqual({ kind: 'website', address: 'https://claude.ai' })
   })
 
-  it('falls back to the client id host (CIMD) when the request has no redirect_uri', () => {
+  it('does not present a custom-scheme redirect as a website', () => {
+    expect(redirectDestination('web+evil://claude.ai/cb')).toEqual({
+      kind: 'app',
+      address: 'web+evil:',
+    })
     expect(
-      consentRedirectHost({
-        requestRedirectUri: undefined,
-        registeredRedirectUris: [],
-        clientId: 'https://client.example/metadata.json',
-      })
+      redirectDestination('cursor://anysphere.cursor-mcp/oauth/callback')
+    ).toEqual({ kind: 'app', address: 'cursor:' })
+  })
+
+  it('labels loopback redirects as this device', () => {
+    expect(redirectDestination('http://localhost:51000/callback')).toEqual({
+      kind: 'device',
+      address: 'http://localhost:51000',
+    })
+    expect(redirectDestination('http://127.0.0.1/cb')).toEqual({
+      kind: 'device',
+      address: 'http://127.0.0.1',
+    })
+  })
+
+  it('is null without a usable redirect_uri', () => {
+    expect(redirectDestination(undefined)).toBeNull()
+    expect(redirectDestination('not a url')).toBeNull()
+  })
+})
+
+describe('metadataDocumentHost', () => {
+  it('is the host of an https client id and null for registered ids', () => {
+    expect(
+      metadataDocumentHost('https://client.example/oauth/metadata.json')
     ).toBe('client.example')
+    expect(metadataDocumentHost('QNDuhyrjRYZFXfrIgcIoEvOvZCoIvxey')).toBeNull()
+    expect(metadataDocumentHost('http://client.example/x')).toBeNull()
+  })
+})
+
+describe('displayClientName', () => {
+  it('removes control and direction characters and trims long names', () => {
+    expect(displayClientName('Claude\u202E\u200B\n  Desktop')).toBe(
+      'Claude Desktop'
+    )
+    expect(displayClientName('n'.repeat(200))).toBe(`${'n'.repeat(80)}…`)
+    expect(displayClientName(' \u200B ')).toBeNull()
+    expect(displayClientName(null)).toBeNull()
   })
 })
 
