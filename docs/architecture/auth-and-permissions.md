@@ -12,6 +12,7 @@
 - 로그인 세션은 DB(`session` 테이블, Drizzle `authSessions`) + 쿠키. 동아리 "세션"(`sessions` 테이블)과 헷갈리지 않도록 코드에서는 `authSessions`로 부른다. 서버 코드는 `getAuthSession()`(React `cache()`로 요청당 한 번)으로 읽는다.
 - DB 테이블 이름은 Auth.js 시절 이름을 유지한다. 그래서 `drizzleAdapter`의 `schema`에서 Better Auth 모델과 Drizzle 테이블을 직접 연결한다.
 - 로그인 화면: `/auth/sign-in`. 관리자 페이지에 로그인 없이 오면 여기로 보낸다. `error` 쿼리는 알려진 코드만 고정 문구로 보인다. 소셜 로그인 시작(Server Action)에는 호출 제한(주소당 10초에 20번)이 걸린다.
+- 호출 제한이 쓰는 방문자 주소는 `lib/server/client-address.ts`가 정한다. `X-Forwarded-For`의 오른쪽부터 내부망 주소(Traefik 등)를 건너뛰고 처음 나오는 공인 주소를 쓴다. CDN처럼 공인 주소를 쓰는 프록시를 앞에 두면 그 대역을 `trustedProxies`에 더한다. 안 하면 방문자 모두가 한 한도를 나눠 쓴다.
 - 앱이 쓰지 않는 Better Auth 쓰기 엔드포인트(`/update-user`, 계정 연결·해제, OAuth 클라이언트·동의 관리)는 `auth.ts`의 `disabledPaths`로 닫았다. 프로필과 MCP 연결 해제는 자체 서비스로만 바꾼다. `/api/auth`의 요청 본문은 64KiB를 넘을 수 없다.
 - `pnpm build`(배포의 `pnpm build:production`도)는 `next build` 전에 `pnpm auth:prepare`(`scripts/prepare-auth.ts`)로 Better Auth를 한 번 초기화한다.
   MCP 리소스 행을 여러 빌드 워커가 동시에 넣으려다 unique 제약에 걸리는 문제를 막기 위해서다.
@@ -67,14 +68,14 @@
 
 ### 표로 표현하지 않는 규칙 (`lib/server/services/admin/authorize.ts`)
 
-| 규칙                                                                                                 | 함수                                                       |
-| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| CORE는 MEMBER·ALUMNUS·UNVERIFIED만 수정할 수 있다(대상 역할 제한)                                    | `canEditMember` + `authorizeMemberEdit`(members 서비스)    |
-| 다른 사람의 이메일은 LEAD만 바꾼다(이메일로 계정을 연결하므로). MCP로는 누구의 이메일도 바꿀 수 없다 | `canChangeMemberEmail`                                     |
-| 본인이 바꾼 이메일은 미확인으로 돌린다. LEAD가 웹에서 바꾼 주소만 확인됨이다                         | `emailVerifiedAfterChange`                                 |
-| 이메일은 요청자가 폼에서 실제로 고쳤을 때만 바뀐다. 입력에 이메일이 없으면 건드리지 않는다           | `resolveEmailChange`                                       |
-| 연락처(이메일·전화·학번)는 본인, LEAD, 같은 기수 멤버에게만 보인다                                   | `sharesGenerationWith`                                     |
-| LEAD가 아니면 자신과 기수를 공유하거나 아직 기수가 없는 승인된 멤버만 파트에 넣는다                  | `canNonLeadAddToPart` + `approveMemberships`(parts 서비스) |
+| 규칙                                                                                                                   | 함수                                                       |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| CORE는 MEMBER·ALUMNUS·UNVERIFIED만 수정할 수 있다(대상 역할 제한)                                                      | `canEditMember` + `authorizeMemberEdit`(members 서비스)    |
+| 다른 사람의 이메일은 LEAD만 바꾼다(이메일로 계정을 연결하므로). MCP로는 누구의 이메일도 바꿀 수 없다                   | `canChangeMemberEmail`                                     |
+| 본인이 바꾼 이메일은 미확인으로 돌린다. LEAD가 웹에서 바꾼 주소만 확인됨이다                                           | `emailVerifiedAfterChange`                                 |
+| 이메일은 요청자가 폼에서 실제로 고쳤을 때만 바뀐다. 입력에 이메일이 없으면 건드리지 않는다                             | `resolveEmailChange`                                       |
+| 관리자 화면의 연락처(이메일·전화·학번)는 본인, LEAD, 같은 기수 멤버에게만 보인다. 이메일은 공개 멤버 페이지에도 나온다 | `sharesGenerationWith`                                     |
+| LEAD가 아니면 자신과 기수를 공유하거나 아직 기수가 없는 승인된 멤버만 파트에 넣는다                                    | `canNonLeadAddToPart` + `approveMemberships`(parts 서비스) |
 
 세션 상세는 정책 표의 `sessionsPage`만으로 열리지 않는다. `getViewableSession`(sessions 서비스)이 작성자, 참가자,
 그 기수에 접근할 수 있는 사람에게만 전체(참가자 명단 포함)를 주고, 다른 기수의 세션은 신청이 열려 있고 끝나지 않았을 때

@@ -195,6 +195,18 @@ describe('handleCollectRequest', () => {
     expect(pulled * chunk.byteLength).toBeLessThan(MAX_BODY_BYTES * 2)
   })
 
+  // 방문자가 보낸 X-Forwarded-For는 프록시가 붙인 주소 앞에 남는다. 앞의 값을 키로 쓰면 한도를 피할 수 있다.
+  it('limits by the address the proxy saw, not one the visitor sent', async () => {
+    const deps = dependencies()
+    await handleCollectRequest(
+      request(undefined, {
+        'x-forwarded-for': '198.51.100.1, 203.0.113.7, 10.0.0.1',
+      }),
+      deps
+    )
+    expect(deps.rateLimiter.consume).toHaveBeenCalledWith('203.0.113.7', 1)
+  })
+
   it('limits IPv6 clients by their /64 prefix', async () => {
     const deps = dependencies()
     await handleCollectRequest(

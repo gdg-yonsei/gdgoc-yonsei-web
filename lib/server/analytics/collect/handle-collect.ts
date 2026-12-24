@@ -27,6 +27,7 @@ import {
   parseUserAgent,
 } from '@/lib/server/analytics/collect/user-agent'
 import type { ConcurrencyLimiter } from '@/lib/server/analytics/concurrency'
+import { getClientAddress } from '@/lib/server/client-address'
 import { getSiteEnv } from '@/lib/server/env'
 import { logger } from '@/lib/server/logger'
 
@@ -70,14 +71,6 @@ function isSameOrigin(request: NextRequest, siteOrigin: string) {
   } catch {
     return false
   }
-}
-
-function clientIp(request: NextRequest) {
-  return (
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    request.headers.get('x-real-ip') ||
-    'unknown'
-  )
 }
 
 let nextLimitWarningAt = 0
@@ -142,7 +135,7 @@ export async function handleCollectRequest(
   const { events } = parsed.data
   if (
     !dependencies.rateLimiter.consume(
-      rateLimitKey(clientIp(request)),
+      rateLimitKey(getClientAddress(request.headers) ?? 'unknown'),
       events.length
     )
   ) {
