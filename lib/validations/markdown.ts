@@ -8,6 +8,8 @@ export const MAX_EMPHASIS_RUNS_PER_BLOCK = 2_000
 // 문단은 빈 줄을 넘지 못하므로, 빈 줄로 나눈 덩어리의 기호 수가 한 문단의 기호 수보다 작을 수 없다.
 const BLOCK_BREAK = /(\n[ \t\r]*\n)/
 const EMPHASIS_RUN = /\*+|_+/g
+// 백슬래시와 다음 글자를 한 쌍으로 읽는다. 이미 이스케이프된 기호에 백슬래시를 더 붙이면 기호가 다시 살아난다.
+const ESCAPE_OR_MARKER = /\\[\s\S]|[*_]/g
 
 function isFlooded(block: string): boolean {
   return (block.match(EMPHASIS_RUN)?.length ?? 0) > MAX_EMPHASIS_RUNS_PER_BLOCK
@@ -25,7 +27,13 @@ export function hasEmphasisFlood(markdown: string): boolean {
 export function defuseEmphasisFlood(markdown: string): string {
   return markdown
     .split(BLOCK_BREAK)
-    .map((block) => (isFlooded(block) ? block.replace(/[*_]/g, '\\$&') : block))
+    .map((block) =>
+      isFlooded(block)
+        ? block.replace(ESCAPE_OR_MARKER, (match) =>
+            match.startsWith('\\') ? match : `\\${match}`
+          )
+        : block
+    )
     .join('')
 }
 

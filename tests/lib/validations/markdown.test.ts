@@ -42,6 +42,19 @@ describe('markdown emphasis flood', () => {
     expect(hasEmphasisFlood(defused.replaceAll('\\*', ''))).toBe(false)
     expect(defuseEmphasisFlood('plain *text*')).toBe('plain *text*')
   })
+
+  // 이미 이스케이프된 기호에 백슬래시를 더 붙이면 `\\*`가 되어 기호가 다시 살아난다.
+  it('keeps escaped markers escaped and handles escaped backslashes', () => {
+    const escaped = String.raw`a\* `.repeat(MAX_EMPHASIS_RUNS_PER_BLOCK + 1)
+    expect(defuseEmphasisFlood(escaped)).toBe(escaped)
+
+    const literalBackslash = String.raw`a\\* `
+    expect(
+      defuseEmphasisFlood(
+        literalBackslash.repeat(MAX_EMPHASIS_RUNS_PER_BLOCK + 1)
+      )
+    ).toBe(String.raw`a\\\* `.repeat(MAX_EMPHASIS_RUNS_PER_BLOCK + 1))
+  })
 })
 
 describe('markdown bodies in admin input', () => {
