@@ -7,6 +7,7 @@ import {
   authorizeRole,
   canChangeMemberEmail,
   canEditMember,
+  canNonLeadAddToPart,
   emailVerifiedAfterChange,
   requiredScopeFor,
   roleCouldEver,
@@ -142,5 +143,20 @@ describe('emailVerifiedAfterChange', () => {
     expect(emailVerifiedAfterChange({ role: 'LEAD', via: 'web' })).toBe(true)
     expect(emailVerifiedAfterChange({ role: 'LEAD', via: 'mcp' })).toBe(false)
     expect(emailVerifiedAfterChange({ role: 'MEMBER', via: 'web' })).toBe(false)
+  })
+})
+
+describe('canNonLeadAddToPart', () => {
+  const mine = new Set([9])
+
+  it('allows members without a generation and members of a shared generation', () => {
+    expect(canNonLeadAddToPart(mine, [])).toBe(true)
+    expect(canNonLeadAddToPart(mine, [null])).toBe(true)
+    expect(canNonLeadAddToPart(mine, [5, 9])).toBe(true)
+  })
+
+  it('refuses members who only belong to other generations', () => {
+    expect(canNonLeadAddToPart(mine, [5])).toBe(false)
+    expect(canNonLeadAddToPart(new Set(), [5])).toBe(false)
   })
 })

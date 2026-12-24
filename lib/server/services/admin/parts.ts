@@ -4,6 +4,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 import type { z } from 'zod'
 import { db } from '@/db'
 import { parts } from '@/db/schema/parts'
+import { users } from '@/db/schema/users'
 import { usersToParts } from '@/db/schema/users-to-parts'
 import { invalidatePartPublicCache } from '@/lib/server/cache'
 import { getPart } from '@/lib/server/fetcher/admin/get-part'
@@ -14,7 +15,12 @@ import {
 import { uniqueStrings } from '@/lib/server/cache/utils'
 import { logger } from '@/lib/server/logger'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
-import { authorize, authorizeRole } from '@/lib/server/services/admin/authorize'
+import {
+  authorize,
+  authorizeRole,
+  canNonLeadAddToPart,
+  loadAccessibleGenerations,
+} from '@/lib/server/services/admin/authorize'
 import { authorizeAccess } from '@/lib/server/services/admin/authorize-access'
 import { resolveRequestedGenerationScope } from '@/lib/server/services/admin/generation-scope'
 import { toPublicUser } from '@/lib/server/services/admin/public-user'
@@ -37,9 +43,14 @@ const NOT_FOUND = 'Part not found'
 
 type PartMembership = {
   userId: string
-  partId: number
   userType: 'Core' | 'Primary' | 'Secondary'
 }
+
+type MembershipWriter = Pick<typeof db, 'insert'>
+
+const MEMBER_NOT_APPROVED = 'Only approved members can be added to a part.'
+const MEMBER_OUTSIDE_GENERATIONS =
+  'You can only add members who share one of your generations or who do not belong to a generation yet. Ask a LEAD to add anyone else.'
 
 function parsePartInput(input: unknown) {
   const parsed = partValidation.safeParse(input)
@@ -47,7 +58,6 @@ function parsePartInput(input: unknown) {
 }
 
 function buildMemberships(
-  partId: number,
   membersList: string[],
   doubleBoardMembersList: string[],
   preservedIds: ReadonlySet<string> = new Set()
@@ -55,11 +65,97 @@ function buildMemberships(
   return [
     ...membersList
       .filter((member) => !preservedIds.has(member))
-      .map((userId) => ({ userId, partId, userType: 'Primary' as const })),
+      .map((userId) => ({ userId, userType: 'Primary' as const })),
     ...doubleBoardMembersList
       .filter((member) => !preservedIds.has(member))
-      .map((userId) => ({ userId, partId, userType: 'Secondary' as const })),
+      .map((userId) => ({ userId, userType: 'Secondary' as const })),
   ]
+}
+
+/**
+ * users_to_parts에 쓸 주 소속·겸임 행을 정한다. 소속을 쓰는 모든 경로가 이 함수를 거친다.
+ * 소속은 연락처 공개와 CORE의 수정 범위를 정하므로(`sharesGenerationWith`), 요청자가 남을 자기
+ * 파트에 넣어 스스로 그 권한을 얻지 못하게 새로 넣는 사람을 확인한다.
+ * - 승인되지 않았거나(UNVERIFIED) 없는 계정은 누구도 넣을 수 없다.
+ * - LEAD가 아니면 `canNonLeadAddToPart`를 통과한 멤버만 넣을 수 있다.
+ * - 이미 이 파트에 있는 사람(`current`)은 다시 확인하지 않고 유지할 수 있다. Core 소속은 건드리지 않는다.
+ */
+async function approveMemberships(
+  actor: Actor,
+  membersList: string[],
+  doubleBoardMembersList: string[],
+  current: readonly { userId: string; userType: string | null }[] = []
+): Promise<ServiceResult<PartMembership[]>> {
+  const preservedIds = new Set(
+    current
+      .filter(
+        (membership) =>
+          membership.userType !== 'Primary' &&
+          membership.userType !== 'Secondary'
+      )
+      .map((membership) => membership.userId)
+  )
+  const memberships = buildMemberships(
+    membersList,
+    doubleBoardMembersList,
+    preservedIds
+  )
+
+  const currentIds = new Set(current.map((membership) => membership.userId))
+  const addedIds = memberships
+    .map((membership) => membership.userId)
+    .filter((userId) => !currentIds.has(userId))
+  if (addedIds.length === 0) return ok(memberships)
+
+  const candidates = await db.query.users.findMany({
+    where: inArray(users.id, addedIds),
+    columns: { id: true, role: true },
+    with: {
+      usersToParts: {
+        columns: {},
+        with: { part: { columns: { generationsId: true } } },
+      },
+    },
+  })
+  const approved = candidates.filter(
+    (candidate) => candidate.role !== 'UNVERIFIED'
+  )
+  const approvedIds = new Set(approved.map((candidate) => candidate.id))
+  if (addedIds.some((userId) => !approvedIds.has(userId))) {
+    return fail('VALIDATION', MEMBER_NOT_APPROVED, {
+      membersList: [MEMBER_NOT_APPROVED],
+    })
+  }
+
+  if (actor.role !== 'LEAD') {
+    const accessibleIds = new Set(
+      (await loadAccessibleGenerations(actor)).map(
+        (generation) => generation.id
+      )
+    )
+    const allowed = approved.every((candidate) =>
+      canNonLeadAddToPart(
+        accessibleIds,
+        candidate.usersToParts.map(({ part }) => part.generationsId)
+      )
+    )
+    if (!allowed) return fail('FORBIDDEN', MEMBER_OUTSIDE_GENERATIONS)
+  }
+
+  return ok(memberships)
+}
+
+// users_to_parts insert는 여기서만 한다. approveMemberships가 통과시킨 행만 넘긴다.
+async function insertMemberships(
+  tx: MembershipWriter,
+  partId: number,
+  memberships: readonly PartMembership[]
+) {
+  if (memberships.length > 0) {
+    await tx
+      .insert(usersToParts)
+      .values(memberships.map((membership) => ({ ...membership, partId })))
+  }
 }
 
 export async function listParts(
@@ -154,6 +250,13 @@ export async function createPart(
   if (!access.ok) return access
 
   return withDbErrors('admin.parts.create', async () => {
+    const memberships = await approveMemberships(
+      actor,
+      membersList,
+      doubleBoardMembersList
+    )
+    if (!memberships.ok) return memberships
+
     const generation = await getGenerationNameById(generationId)
 
     // 파트 행과 구성원 소속은 함께 저장되거나 함께 실패해야 한다.
@@ -174,14 +277,7 @@ export async function createPart(
         throw new Error('Failed to create part')
       }
 
-      const memberships = buildMemberships(
-        created.id,
-        membersList,
-        doubleBoardMembersList
-      )
-      if (memberships.length > 0) {
-        await tx.insert(usersToParts).values(memberships)
-      }
+      await insertMemberships(tx, created.id, memberships.data)
       return created
     })
 
@@ -239,15 +335,13 @@ export async function updatePart(
   return withDbErrors(
     'admin.parts.update',
     async () => {
-      const preservedIds = new Set(
-        (existingPart.usersToParts ?? [])
-          .filter(
-            (membership) =>
-              membership.userType !== 'Primary' &&
-              membership.userType !== 'Secondary'
-          )
-          .map((membership) => membership.userId)
+      const memberships = await approveMemberships(
+        actor,
+        membersList,
+        doubleBoardMembersList,
+        existingPart.usersToParts ?? []
       )
+      if (!memberships.ok) return memberships
 
       const previousGenerationName = await getGenerationNameForPartId(partId)
       const nextGeneration = await getGenerationNameById(generationId)
@@ -272,15 +366,7 @@ export async function updatePart(
             )
           )
 
-        const memberships = buildMemberships(
-          partId,
-          membersList,
-          doubleBoardMembersList,
-          preservedIds
-        )
-        if (memberships.length > 0) {
-          await tx.insert(usersToParts).values(memberships)
-        }
+        await insertMemberships(tx, partId, memberships.data)
       })
 
       invalidatePartPublicCache(

@@ -66,13 +66,14 @@
 
 ### 표로 표현하지 않는 규칙 (`lib/server/services/admin/authorize.ts`)
 
-| 규칙                                                                                                 | 함수                                                    |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| CORE는 MEMBER·ALUMNUS·UNVERIFIED만 수정할 수 있다(대상 역할 제한)                                    | `canEditMember` + `authorizeMemberEdit`(members 서비스) |
-| 다른 사람의 이메일은 LEAD만 바꾼다(이메일로 계정을 연결하므로). MCP로는 누구의 이메일도 바꿀 수 없다 | `canChangeMemberEmail`                                  |
-| 본인이 바꾼 이메일은 미확인으로 돌린다. LEAD가 웹에서 바꾼 주소만 확인됨이다                         | `emailVerifiedAfterChange`                              |
-| 이메일은 요청자가 폼에서 실제로 고쳤을 때만 바뀐다. 입력에 이메일이 없으면 건드리지 않는다           | `resolveEmailChange`                                    |
-| 연락처(이메일·전화·학번)는 본인, LEAD, 같은 기수 멤버에게만 보인다                                   | `sharesGenerationWith`                                  |
+| 규칙                                                                                                 | 함수                                                       |
+| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| CORE는 MEMBER·ALUMNUS·UNVERIFIED만 수정할 수 있다(대상 역할 제한)                                    | `canEditMember` + `authorizeMemberEdit`(members 서비스)    |
+| 다른 사람의 이메일은 LEAD만 바꾼다(이메일로 계정을 연결하므로). MCP로는 누구의 이메일도 바꿀 수 없다 | `canChangeMemberEmail`                                     |
+| 본인이 바꾼 이메일은 미확인으로 돌린다. LEAD가 웹에서 바꾼 주소만 확인됨이다                         | `emailVerifiedAfterChange`                                 |
+| 이메일은 요청자가 폼에서 실제로 고쳤을 때만 바뀐다. 입력에 이메일이 없으면 건드리지 않는다           | `resolveEmailChange`                                       |
+| 연락처(이메일·전화·학번)는 본인, LEAD, 같은 기수 멤버에게만 보인다                                   | `sharesGenerationWith`                                     |
+| LEAD가 아니면 자신과 기수를 공유하거나 아직 기수가 없는 승인된 멤버만 파트에 넣는다                  | `canNonLeadAddToPart` + `approveMemberships`(parts 서비스) |
 
 기수 소속 판정은 `canAccessGeneration`·`loadAccessibleGenerations`가 맡고 `authorizeAccess`가 부른다. 멤버끼리
 "같은 기수인지"는 `sharesGenerationWith`가 판정해 `authorizeAccess`의 `inGeneration`으로 넘긴다.
@@ -81,6 +82,11 @@ Better Auth는 **확인된** 이메일이 같은 소셜 계정을 기존 사용�
 소유를 확인한 적이 없으므로, 본인이 바꾸면 `emailVerified`를 `false`로 돌린다. 그러지 않으면 아직 가입하지 않은
 사람의 주소를 적어 두고 그 사람의 첫 로그인을 자기 계정에 묶을 수 있다. 다른 소셜 계정을 연결해야 하면 LEAD가
 주소를 바꿔 준다.
+
+파트 소속(`users_to_parts`)은 `sharesGenerationWith`의 근거라서 연락처 공개와 CORE의 수정 범위를 정한다. 그래서
+소속을 쓰는 경로는 parts 서비스의 `approveMemberships` 하나를 거친다. UNVERIFIED나 없는 계정은 누구도 넣을 수 없고,
+LEAD가 아닌 사람은 자신과 접근 가능한 기수를 공유하거나 아직 어느 기수에도 속하지 않은 멤버만 새로 넣을 수 있다.
+이미 그 파트에 있는 사람은 유지할 수 있다. 다른 기수의 멤버를 넣어야 하면 LEAD가 한다.
 
 이메일 변경은 계정을 넘겨주는 일이라 MCP 스코프로 위임하지 않는다. `gyms:write` 토큰이 LEAD의 주소를 바꿀 수 있으면
 그 주소로 소셜 로그인해 스코프 제한이 없는 LEAD 웹 세션을 얻기 때문이다. MCP 도구는 `email` 입력을 받지 않고,

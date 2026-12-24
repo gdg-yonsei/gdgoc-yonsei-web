@@ -2,7 +2,10 @@ import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
 import DataForm from '@/app/components/admin/data-form'
 import SubmitButton from '@/app/components/admin/submit-button'
 import { createPartAction } from '@/app/(admin)/admin/parts/create/actions'
-import { getPartMemberOptions } from '@/lib/server/fetcher/admin/get-part-member-options'
+import {
+  getPartMemberOptions,
+  selectablePartMemberOptions,
+} from '@/lib/server/fetcher/admin/get-part-member-options'
 import { Metadata } from 'next'
 import PartFormFields from '@/app/(admin)/admin/parts/_components/part-form-fields'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
@@ -41,7 +44,13 @@ export default async function CreatePartPage() {
     )
   }
 
-  const membersData = await getPartMemberOptions()
+  const membersData = selectablePartMemberOptions(
+    await getPartMemberOptions(),
+    {
+      canAccessAll: resolvedScope.canAccessAll,
+      accessibleGenerationIds: resolvedScope.options.map(({ id }) => id),
+    }
+  )
 
   return (
     <AdminDefaultLayout>

@@ -214,6 +214,21 @@ export function resolveEmailChange(
   })
 }
 
+/**
+ * LEAD가 아닌 사람이 파트에 새로 넣을 수 있는 멤버인지. 아직 어느 기수에도 속하지 않았거나,
+ * 요청자가 접근할 수 있는 기수에 이미 속해 있어야 한다. 파트 소속이 `sharesGenerationWith`의
+ * 근거이므로, 남을 자기 파트에 넣어 그 사람의 연락처와 수정 권한을 얻지 못하게 한다.
+ */
+export function canNonLeadAddToPart(
+  accessibleGenerationIds: ReadonlySet<number>,
+  memberGenerationIds: readonly (number | null)[]
+): boolean {
+  const joined = memberGenerationIds.filter((id) => id !== null)
+  return (
+    joined.length === 0 || joined.some((id) => accessibleGenerationIds.has(id))
+  )
+}
+
 // 공유 기수는 연락처 공개·CORE 수정 범위를 정한다. 본인·LEAD는 항상 허용한다.
 export async function sharesGenerationWith(
   actor: Pick<Actor, 'userId' | 'role'>,
