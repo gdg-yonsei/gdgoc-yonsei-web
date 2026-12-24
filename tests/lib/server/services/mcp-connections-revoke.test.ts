@@ -128,3 +128,33 @@ describe('revokeMcpConnection with stored authorization codes', () => {
     ).resolves.toHaveLength(1)
   })
 })
+
+describe('listMcpConnections', () => {
+  it('returns values the client cannot choose: its id and where it receives codes', async () => {
+    const { listMcpConnections } =
+      await import('@/lib/server/services/admin/mcp-connections')
+    const me = await signInTestUser('MEMBER')
+    const clientId = await register()
+    await issueCode(me.cookie, clientId, 'listed')
+
+    const result = await listMcpConnections({
+      userId: me.userId,
+      role: 'MEMBER',
+      scopes: 'session',
+      via: 'web',
+    })
+    expect(result).toMatchObject({
+      ok: true,
+      data: [
+        {
+          clientId,
+          name: 'Test client',
+          metadataHost: null,
+          destinations: [
+            { kind: 'website', address: 'https://client.example' },
+          ],
+        },
+      ],
+    })
+  })
+})

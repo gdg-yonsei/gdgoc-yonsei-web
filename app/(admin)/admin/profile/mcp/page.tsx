@@ -10,6 +10,10 @@ import AdminNavigationButton from '@/app/components/admin/admin-navigation-butto
 import DisconnectButton from '@/app/(admin)/admin/profile/mcp/disconnect-button'
 import { disconnectMcpClientAction } from '@/app/(admin)/admin/profile/mcp/actions'
 import {
+  MCP_IDENTITY_MESSAGES,
+  type McpIdentityMessages,
+} from '@/app/(admin)/admin/profile/mcp/messages'
+import {
   getAdminLocale,
   getAdminMessages,
   localizeAdminHref,
@@ -18,6 +22,10 @@ import type { AdminMessages } from '@/lib/admin-i18n'
 import type { Locale } from '@/lib/i18n'
 import { cn } from '@/lib/cn'
 import { formatInstantDateTime } from '@/lib/format/datetime'
+import {
+  metadataDocumentHost,
+  type RedirectDestination,
+} from '@/lib/mcp/consent'
 import {
   listMcpAuditLog,
   listMcpConnections,
@@ -113,6 +121,23 @@ export default async function McpConnectionsPage({
   )
 }
 
+function destinationLabel(
+  destination: RedirectDestination,
+  identity: McpIdentityMessages
+): string {
+  if (destination.kind === 'device') return identity.device(destination.address)
+  if (destination.kind === 'app') return identity.app(destination.address)
+  return destination.address
+}
+
+/** client_id에서 사람이 비교할 수 있는 부분. CIMD는 문서 호스트, DCR은 발급된 id의 앞부분이다. */
+function clientIdLabel(clientId: string): string {
+  return (
+    metadataDocumentHost(clientId) ??
+    (clientId.length > 12 ? `${clientId.slice(0, 12)}…` : clientId)
+  )
+}
+
 function ConnectionList({
   connections,
   locale,
@@ -122,6 +147,7 @@ function ConnectionList({
   locale: Locale
   t: AdminMessages
 }) {
+  const identity = MCP_IDENTITY_MESSAGES[locale]
   if (connections.length === 0) {
     return (
       <AdminEmptyState
@@ -135,6 +161,9 @@ function ConnectionList({
     <ul className={'flex flex-col gap-3'} aria-label={t.mcpConnections}>
       {connections.map((connection) => {
         const name = connection.name || t.mcpUnnamedClient
+        const destinations = connection.destinations.map((destination) =>
+          destinationLabel(destination, identity)
+        )
         return (
           <li
             key={connection.clientId}
@@ -149,6 +178,27 @@ function ConnectionList({
                   {connection.uri}
                 </div>
               )}
+              <div className={'type-caption text-ink-faint'}>
+                {identity.declared}
+              </div>
+              <dl
+                className={
+                  'type-body-sm text-ink grid grid-cols-[auto_1fr] gap-x-2'
+                }
+              >
+                <dt className={'text-ink-muted'}>
+                  {identity.receivesAccessAt}
+                </dt>
+                <dd className={'break-all'}>{destinations.join(', ')}</dd>
+                <dt className={'text-ink-muted'}>
+                  {connection.metadataHost
+                    ? identity.metadataHost
+                    : identity.clientId}
+                </dt>
+                <dd className={'break-all'}>
+                  {clientIdLabel(connection.clientId)}
+                </dd>
+              </dl>
               <div className={'flex flex-wrap items-center gap-1'}>
                 <span className={'admin-field-label'}>{t.mcpScopes}</span>
                 {connection.scopes.map((scope) => (
@@ -184,6 +234,10 @@ function ConnectionList({
               action={disconnectMcpClientAction}
               clientId={connection.clientId}
               clientName={name}
+              identity={[
+                ...destinations,
+                clientIdLabel(connection.clientId),
+              ].join(', ')}
             />
           </li>
         )
@@ -264,6 +318,12 @@ function AuditTable({
             </span>
             <span className={'admin-table-cell'} data-label={t.mcpAuditClient}>
               {entry.clientName ?? entry.clientId ?? t.notProvided}
+              {entry.clientName && entry.clientId && (
+                <span className={'text-ink-faint break-all'}>
+                  {' '}
+                  ({clientIdLabel(entry.clientId)})
+                </span>
+              )}
             </span>
             <span className={'admin-table-cell'} data-label={t.mcpAuditTarget}>
               {entry.targetId ?? t.notProvided}

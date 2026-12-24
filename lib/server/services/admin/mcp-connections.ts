@@ -13,6 +13,11 @@ import {
 } from '@/db/schema/oauth'
 import { verification } from '@/db/schema/verification-tokens'
 import { users } from '@/db/schema/users'
+import {
+  metadataDocumentHost,
+  redirectDestination,
+  type RedirectDestination,
+} from '@/lib/mcp/consent'
 import { authorize } from '@/lib/server/services/admin/authorize'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
 import {
@@ -31,6 +36,10 @@ export type McpConnection = {
   clientId: string
   name: string | null
   uri: string | null
+  /** 등록된 redirect URI가 코드를 넘기는 곳. 이름·uri와 달리 클라이언트를 실제로 구분한다. */
+  destinations: RedirectDestination[]
+  /** CIMD 클라이언트의 client_id 호스트. DCR 클라이언트는 null이다. */
+  metadataHost: string | null
   scopes: string[]
   connectedAt: Date
   /** 마지막으로 토큰을 받았거나 쓰기 도구를 호출한 시각. */
@@ -56,6 +65,20 @@ function latest(a: Date | null | undefined, b: Date | null | undefined) {
   return a > b ? a : b
 }
 
+function uniqueDestinations(redirectUris: string[]): RedirectDestination[] {
+  const destinations = new Map<string, RedirectDestination>()
+  for (const uri of redirectUris) {
+    const destination = redirectDestination(uri)
+    if (destination) {
+      destinations.set(
+        `${destination.kind} ${destination.address}`,
+        destination
+      )
+    }
+  }
+  return [...destinations.values()]
+}
+
 /** 로그인한 사용자가 연결한 MCP 클라이언트 목록(최근에 동의한 순). */
 export async function listMcpConnections(
   actor: Actor
@@ -73,6 +96,7 @@ export async function listMcpConnections(
           createdAt: oauthConsent.createdAt,
           name: oauthClient.name,
           uri: oauthClient.uri,
+          redirectUris: oauthClient.redirectUris,
         })
         .from(oauthConsent)
         .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
@@ -122,6 +146,8 @@ export async function listMcpConnections(
           clientId: consent.clientId,
           name: consent.name,
           uri: consent.uri,
+          destinations: uniqueDestinations(consent.redirectUris),
+          metadataHost: metadataDocumentHost(consent.clientId),
           scopes: consent.scopes,
           connectedAt: consent.createdAt,
           lastUsedAt: latest(
