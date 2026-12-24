@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   canConnectMcp,
   consentRedirectHost,
+  hasSeveralRedirectTargets,
   oauthQueryString,
   postLoginPath,
+  redirectTarget,
   selectableScopesFor,
+  withConsentPrompt,
 } from '@/lib/mcp/consent'
 
 describe('selectableScopesFor', () => {
@@ -76,5 +79,70 @@ describe('consentRedirectHost', () => {
         clientId: 'https://client.example/metadata.json',
       })
     ).toBe('client.example')
+  })
+})
+
+describe('redirectTarget', () => {
+  it.each([
+    ['https://claude.ai/api/mcp/auth_callback', 'https://claude.ai'],
+    ['https://claude.ai:8443/cb', 'https://claude.ai:8443'],
+    ['http://localhost:51000/callback', 'loopback'],
+    ['http://127.0.0.1/callback', 'loopback'],
+    ['http://[::1]:9/cb', 'loopback'],
+    ['cursor://anysphere.cursor-mcp/oauth/callback', 'cursor:'],
+    ['web+evil://claude.ai/cb', 'web+evil:'],
+    ['com.example.app:/oauth', 'com.example.app:'],
+    ['not a url', 'not a url'],
+  ])('%s → %s', (uri, target) => {
+    expect(redirectTarget(uri)).toBe(target)
+  })
+})
+
+describe('hasSeveralRedirectTargets', () => {
+  it('is false when every redirect URI reaches the same target', () => {
+    expect(
+      hasSeveralRedirectTargets(['https://claude.ai/a', 'https://claude.ai/b'])
+    ).toBe(false)
+    expect(
+      hasSeveralRedirectTargets([
+        'http://localhost/callback',
+        'http://127.0.0.1:33418/',
+      ])
+    ).toBe(false)
+    expect(hasSeveralRedirectTargets([])).toBe(false)
+  })
+
+  it('is true for different hosts, schemes or a mix with loopback', () => {
+    expect(
+      hasSeveralRedirectTargets([
+        'https://claude.ai/cb',
+        'https://evil.example/cb',
+      ])
+    ).toBe(true)
+    expect(
+      hasSeveralRedirectTargets([
+        'https://claude.ai/cb',
+        'web+evil://claude.ai/cb',
+      ])
+    ).toBe(true)
+    expect(
+      hasSeveralRedirectTargets([
+        'https://vscode.dev/redirect',
+        'http://127.0.0.1/',
+      ])
+    ).toBe(true)
+  })
+})
+
+describe('withConsentPrompt', () => {
+  it.each([
+    [undefined, 'consent'],
+    ['none', 'consent'],
+    ['consent', 'consent'],
+    ['login', 'login consent'],
+    ['none  login', 'login consent'],
+    [['none'], 'consent'],
+  ])('%j → %s', (prompt, expected) => {
+    expect(withConsentPrompt(prompt)).toBe(expected)
   })
 })

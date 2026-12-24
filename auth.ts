@@ -12,6 +12,7 @@ import { cimd } from '@better-auth/cimd'
 import { fetchClientMetadataResource } from '@better-auth/cimd/node'
 import { headers } from 'next/headers'
 import { cache } from 'react'
+import { eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { verification } from '@/db/schema/verification-tokens'
 import { authSessions } from '@/db/schema/auth-sessions'
@@ -34,6 +35,11 @@ import {
   withLoopbackApplicationType,
 } from '@/lib/mcp/registration'
 import {
+  hasSeveralRedirectTargets,
+  revokeGrantsOnRedirectChange,
+  withConsentPrompt,
+} from '@/lib/mcp/consent'
+import {
   MCP_ACCESS_TOKEN_TTL,
   MCP_ADMIN_ACCESS_TOKEN_TTL,
   MCP_REFRESH_TOKEN_TTL,
@@ -43,6 +49,31 @@ import {
 
 const authEnv = getAuthEnv()
 const authOrigin = new URL(authEnv.BETTER_AUTH_URL).origin
+
+// redirect 대상이 여럿인 클라이언트는 저장된 동의를 조용히 재사용하지 않고 매번 동의 화면을 거친다.
+// GET은 쿼리, POST는 본문에서 인가 요청을 읽는다(라이브러리와 같다).
+async function authorizeWithConsentPrompt<
+  T extends { method: string; query?: unknown; body?: unknown },
+>(ctx: T): Promise<T | null> {
+  const source = ctx.method === 'POST' ? 'body' : 'query'
+  const params = ctx[source]
+  if (!params || typeof params !== 'object') return null
+  const clientId = (params as Record<string, unknown>).client_id
+  if (typeof clientId !== 'string') return null
+
+  const client = await db.query.oauthClient.findFirst({
+    where: eq(oauthClient.clientId, clientId),
+    columns: { redirectUris: true },
+  })
+  if (!client || !hasSeveralRedirectTargets(client.redirectUris)) return null
+  return {
+    ...ctx,
+    [source]: {
+      ...params,
+      prompt: withConsentPrompt((params as Record<string, unknown>).prompt),
+    },
+  }
+}
 
 export const auth = betterAuth({
   appName: 'GDGoC Yonsei',
@@ -81,9 +112,11 @@ export const auth = betterAuth({
     },
   }),
   hooks: {
-    // Better Auth 훅은 Promise를 돌려줘야 해서 await가 없어도 async로 둔다.
-    // eslint-disable-next-line @typescript-eslint/require-await
     before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === '/oauth2/authorize') {
+        const context = await authorizeWithConsentPrompt(ctx)
+        return context ? { context } : undefined
+      }
       if (ctx.path !== '/oauth2/register') return
       const rejection = registrationRejection(ctx.body)
       if (rejection) {
@@ -133,6 +166,12 @@ export const auth = betterAuth({
     cimd({
       fetchClientMetadataResource,
       metadataProfile: 'mcp-2026-07-28',
+      onClientRefreshed: ({ client, previousClient }) =>
+        revokeGrantsOnRedirectChange(
+          client.clientId,
+          previousClient.redirectUris ?? [],
+          client.redirectUris ?? []
+        ),
     }),
     // 반드시 마지막에 둔다. 그래야 Better Auth가 설정한 응답 쿠키가 Route Handler뿐 아니라
     // Next.js Server Action 응답에도 복사된다.

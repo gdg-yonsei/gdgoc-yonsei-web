@@ -64,6 +64,7 @@ export async function signInTestUser(role: usersSchema.Role) {
       role,
     })
     .returning({ id: usersSchema.users.id })
+  if (!user) throw new Error('Could not create the test user')
   const context = await auth.$context
   const session = await context.internalAdapter.createSession(user.id)
   const signature = await makeSignature(session.token, context.secret)

@@ -1,6 +1,7 @@
 /** `/api/auth` 라우트 핸들러를 메모리 Postgres에 붙여 실제 Better Auth 응답을 확인한다. */
 import { eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
+import { oauthClient } from '@/db/schema/oauth'
 import { users } from '@/db/schema/users'
 import { verification } from '@/db/schema/verification-tokens'
 import { getAuthTestDb, signInTestUser } from '@/tests/helpers/auth-test-db'
@@ -212,5 +213,138 @@ describe('request body size', () => {
     await expect(response.json()).resolves.toMatchObject({
       url: expect.stringContaining('https://github.com/login/oauth/authorize'),
     })
+  })
+})
+
+const RESOURCE = `${ORIGIN}/api/mcp`
+
+async function register(metadata: Record<string, unknown>) {
+  const response = await call(
+    '/oauth2/register',
+    post({
+      client_name: 'Test client',
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      ...metadata,
+    })
+  )
+  const { client_id: clientId } = (await response.json()) as {
+    client_id: string
+  }
+  return clientId
+}
+
+/** authorize 요청을 보내고 Location을 돌려준다. 동의 화면이면 `/auth/mcp-consent?…`다. */
+async function authorize(
+  cookie: string,
+  params: Record<string, string>
+): Promise<URL> {
+  const query = new URLSearchParams({
+    response_type: 'code',
+    scope: 'gyms:read offline_access',
+    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    code_challenge_method: 'S256',
+    resource: RESOURCE,
+    state: 's',
+    ...params,
+  })
+  const response = await call(`/oauth2/authorize?${query.toString()}`, {
+    headers: { cookie },
+  })
+  expect(response.status).toBe(302)
+  return new URL(response.headers.get('location') ?? '', ORIGIN)
+}
+
+/** 동의 화면에서 Allow를 누른 것과 같은 요청. 코드가 붙은 redirect 주소를 돌려준다. */
+async function allow(cookie: string, consentPage: URL): Promise<URL> {
+  expect(consentPage.pathname).toBe('/auth/mcp-consent')
+  const response = await call(
+    '/oauth2/consent',
+    post({ accept: true, oauth_query: consentPage.search.slice(1) }, cookie)
+  )
+  const { url } = (await response.json()) as { url: string }
+  return new URL(url)
+}
+
+describe('consent is bound to the redirect target', () => {
+  it('reuses consent silently for a client with one redirect target', async () => {
+    const { cookie } = await signInTestUser('LEAD')
+    const redirectUri = 'https://claude.ai/api/mcp/auth_callback'
+    const clientId = await register({ redirect_uris: [redirectUri] })
+    const request = { client_id: clientId, redirect_uri: redirectUri }
+
+    const first = await allow(cookie, await authorize(cookie, request))
+    expect(first.origin).toBe('https://claude.ai')
+    expect(first.searchParams.get('code')).toBeTruthy()
+
+    const second = await authorize(cookie, request)
+    expect(second.origin).toBe('https://claude.ai')
+    expect(second.searchParams.get('code')).toBeTruthy()
+  })
+
+  it('treats loopback hosts and ports as one target', async () => {
+    const { cookie } = await signInTestUser('LEAD')
+    const clientId = await register({
+      redirect_uris: ['http://localhost/callback', 'http://127.0.0.1/callback'],
+    })
+    await allow(
+      cookie,
+      await authorize(cookie, {
+        client_id: clientId,
+        redirect_uri: 'http://localhost:51000/callback',
+      })
+    )
+    const second = await authorize(cookie, {
+      client_id: clientId,
+      redirect_uri: 'http://127.0.0.1:52000/callback',
+    })
+    expect(second.searchParams.get('code')).toBeTruthy()
+  })
+
+  it('asks again before sending a code to another redirect target of the same client', async () => {
+    const { db } = await getAuthTestDb()
+    const { cookie } = await signInTestUser('LEAD')
+    const trusted = 'https://claude.ai/api/mcp/auth_callback'
+    const other = 'https://evil.example/cb'
+    // 등록 검사 이전에 만들어진 클라이언트나 CIMD 문서처럼 대상이 여럿인 경우.
+    const clientId = await register({ redirect_uris: [trusted] })
+    await db
+      .update(oauthClient)
+      .set({ redirectUris: [trusted, other] })
+      .where(eq(oauthClient.clientId, clientId))
+
+    const approved = await allow(
+      cookie,
+      await authorize(cookie, { client_id: clientId, redirect_uri: trusted })
+    )
+    expect(approved.origin).toBe('https://claude.ai')
+
+    for (const prompt of [undefined, 'none']) {
+      const next = await authorize(cookie, {
+        client_id: clientId,
+        redirect_uri: other,
+        ...(prompt ? { prompt } : {}),
+      })
+      expect(next.origin).toBe(ORIGIN)
+      expect(next.pathname).toBe('/auth/mcp-consent')
+      expect(next.searchParams.get('redirect_uri')).toBe(other)
+    }
+  })
+
+  it('still completes the flow for a client with several targets', async () => {
+    const { cookie } = await signInTestUser('LEAD')
+    const clientId = await register({
+      application_type: 'native',
+      redirect_uris: ['https://vscode.dev/redirect', 'http://127.0.0.1/'],
+    })
+    const done = await allow(
+      cookie,
+      await authorize(cookie, {
+        client_id: clientId,
+        redirect_uri: 'http://127.0.0.1:33418/',
+      })
+    )
+    expect(done.host).toBe('127.0.0.1:33418')
+    expect(done.searchParams.get('code')).toBeTruthy()
   })
 })
