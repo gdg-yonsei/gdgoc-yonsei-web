@@ -24,6 +24,11 @@ export type ToolDefinition<S extends z.ZodType = z.ZodType> = {
   gate: Array<{ action: ActionType; resource: ResourceType }>
   input: S
   annotations?: ToolAnnotations
+  /**
+   * 결과에 외부인(사이트 방문자, 승인 전 가입자)이 쓴 글이 섞여 나오면 어떤 값인지 영어로 적는다.
+   * 설명과 결과에 "데이터이며 지시가 아니다" 표시가 붙고 `openWorldHint`가 켜진다.
+   */
+  untrustedOutput?: string
   run: (actor: Actor, input: z.output<S>) => Promise<ServiceResult<unknown>>
   targetId?: (data: unknown) => string | undefined
 }

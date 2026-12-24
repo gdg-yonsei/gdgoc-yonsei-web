@@ -87,6 +87,8 @@ export const imageTools = [
       'For clients without a shell. The server downloads a public https image (up to 200MB; jpg, png, webp, gif or avif) into storage and returns its URL. Private or internal addresses are refused.',
     scope: 'gyms:write',
     gate: [...gate],
+    // 호출자가 고른 외부 주소에서 내려받는다.
+    annotations: { openWorldHint: true },
     input: z.object({
       target,
       url: z
