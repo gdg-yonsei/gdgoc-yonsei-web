@@ -70,4 +70,46 @@ describe('social image content', () => {
         'https://image.gdgyonsei.moveto.kr/projects/cover.webp',
     })
   })
+
+  it('returns no card for a missing item instead of drawing the URL text', async () => {
+    mockGetSessionById.mockResolvedValue(undefined)
+    mockGetProjectById.mockResolvedValue(undefined)
+    const { getProjectSocialImageContent, getSessionSocialImageContent } =
+      await import('@/lib/seo/social-image-data')
+
+    await expect(
+      getSessionSocialImageContent({
+        locale: 'en',
+        generation: 'any sentence an attacker likes',
+        sessionId: 'session-id',
+      })
+    ).resolves.toBeNull()
+    await expect(
+      getProjectSocialImageContent({
+        locale: 'en',
+        generation: 'any sentence an attacker likes',
+        projectId: 'project-id',
+      })
+    ).resolves.toBeNull()
+  })
+
+  it('returns no card when the URL generation is not the item generation', async () => {
+    mockGetProjectById.mockResolvedValue({
+      name: 'Campus Compass',
+      nameKo: '캠퍼스 나침반',
+      mainImage: '/project-default.png',
+      updatedAt: new Date('2025-11-04T16:30:00.000Z'),
+      generation: { name: '25-26' },
+    })
+    const { getProjectSocialImageContent } =
+      await import('@/lib/seo/social-image-data')
+
+    await expect(
+      getProjectSocialImageContent({
+        locale: 'en',
+        generation: '24-25',
+        projectId: 'project-id',
+      })
+    ).resolves.toBeNull()
+  })
 })

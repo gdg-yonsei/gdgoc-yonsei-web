@@ -1,6 +1,8 @@
 /**
  * 방문 분석·Search Console 읽기 도구. 웹 분석 화면과 같은 서비스를 쓰고, 필터는 URL 쿼리와 같은 파서로 검증한다.
  * 모두 읽기 전용이라 감사 로그에 남기지 않는다.
+ * 결과의 제목·경로·리퍼러·utm·라벨은 로그인하지 않은 방문자가 /api/pulse로 보낸 값이고 검색어는 구글 사용자가 쓴 값이다.
+ * AI가 지시로 읽지 않게 `untrustedOutput`으로 표시한다.
  */
 import 'server-only'
 
@@ -14,9 +16,15 @@ import {
   parseAnalyticsFilter,
   type AnalyticsFilter,
 } from '@/lib/analytics/filters'
-import { SESSION_METRIC_KEYS } from '@/lib/analytics/metrics'
+import {
+  SESSION_METRIC_KEYS,
+  type SessionMetricKey,
+} from '@/lib/analytics/metrics'
 import { defineTool } from '@/lib/mcp/registry'
-import { SESSION_DIMENSIONS } from '@/lib/server/analytics/queries/sessions'
+import {
+  SESSION_DIMENSIONS,
+  type SessionDimension,
+} from '@/lib/server/analytics/queries/sessions'
 import {
   ANALYTICS_TABLE_REPORTS,
   getAnalyticsOverview,
@@ -123,7 +131,10 @@ const NOT_CONFIGURED =
   'Search Console is not connected. A LEAD must set GSC_CLIENT_EMAIL, GSC_PRIVATE_KEY and GSC_SITE_URL (see docs/architecture/analytics.md).'
 
 const gate = [{ action: 'get' as const, resource: 'analyticsPage' as const }]
-const readOnly = { readOnlyHint: true, openWorldHint: false }
+const readOnly = { readOnlyHint: true }
+const VISITOR_TEXT =
+  'page titles, paths, referrers, UTM values, event labels and link targets'
+const SEARCH_TEXT = 'search queries and page paths'
 
 export const analyticsTools = [
   defineTool({
@@ -134,6 +145,7 @@ export const analyticsTools = [
     scope: 'gyms:read',
     gate,
     annotations: readOnly,
+    untrustedOutput: VISITOR_TEXT,
     input: z.object(filterFields).superRefine(checkCustomRange),
     run: (actor, input) => getAnalyticsOverview(actor, toFilter(input)),
   }),
@@ -145,6 +157,7 @@ export const analyticsTools = [
     scope: 'gyms:read',
     gate,
     annotations: readOnly,
+    untrustedOutput: VISITOR_TEXT,
     input: z
       .object({
         ...filterFields,
@@ -157,6 +170,7 @@ export const analyticsTools = [
         metrics: z
           .array(z.enum(SESSION_METRIC_KEYS))
           .min(1)
+          .max(SESSION_METRIC_KEYS.length)
           .optional()
           .describe('explore only.'),
         limit: z.number().int().min(1).max(100).default(50),
@@ -166,12 +180,18 @@ export const analyticsTools = [
       const filter = toFilter(input)
       const range = resolveDateRange(filter, new Date())
       const result = await getAnalyticsTable(actor, input.report, filter, {
-        dimensions: input.dimensions ?? ['channel'],
-        metrics: input.metrics ?? [
-          'users',
-          'sessions',
-          'engagementRate',
-          'avgEngagementSeconds',
+        dimensions: [
+          ...new Set<SessionDimension>(input.dimensions ?? ['channel']),
+        ],
+        metrics: [
+          ...new Set<SessionMetricKey>(
+            input.metrics ?? [
+              'users',
+              'sessions',
+              'engagementRate',
+              'avgEngagementSeconds',
+            ]
+          ),
         ],
         limit: input.limit,
       })
@@ -195,6 +215,7 @@ export const analyticsTools = [
     scope: 'gyms:read',
     gate,
     annotations: readOnly,
+    untrustedOutput: VISITOR_TEXT,
     input: z
       .object({
         ...filterFields,
@@ -220,6 +241,7 @@ export const analyticsTools = [
     scope: 'gyms:read',
     gate,
     annotations: readOnly,
+    untrustedOutput: SEARCH_TEXT,
     input: z
       .object({
         range: filterFields.range,
@@ -252,6 +274,7 @@ export const analyticsTools = [
     scope: 'gyms:read',
     gate,
     annotations: readOnly,
+    untrustedOutput: SEARCH_TEXT,
     input: z
       .object({
         range: filterFields.range,

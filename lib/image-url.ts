@@ -1,3 +1,99 @@
+// next.config.ts가 가져오므로 server-only와 경로 별칭 import를 쓰지 않는다. 브라우저 번들에도 들어간다.
+
+/**
+ * 화면에 그리고 next/image가 최적화해도 되는 외부 이미지의 출처. 호스트만이 아니라 실제로 쓰는 경로까지 적는다.
+ * - R2 공개 도메인: 업로드 객체 키는 `projects/`, `sessions/`, `users/`로 시작한다(lib/server/storage/object-key.ts).
+ *   `dev.` 호스트는 개발 배포가 쓴다.
+ * - Google: 로그인 프로필 사진(`/a/…`, `/a-/…`)만. lh3의 다른 경로는 누구나 올린 임의 크기의 이미지를 준다.
+ * - GitHub: 아바타(`/u/<id>`). GitHub가 `?v=4` 같은 쿼리를 붙이므로 쿼리는 막지 않는다.
+ * 쿼리를 막은 출처는 같은 원본에 쿼리만 바꿔 최적화 캐시를 계속 빗나가게 할 수 없다.
+ */
+const REMOTE_IMAGE_SOURCES = [
+  {
+    hostname: 'image.gdgyonsei.moveto.kr',
+    pathPrefixes: ['/projects/', '/sessions/', '/users/'],
+    allowQuery: false,
+    siteOwned: true,
+  },
+  {
+    hostname: 'dev.image.gdgyonsei.moveto.kr',
+    pathPrefixes: ['/projects/', '/sessions/', '/users/'],
+    allowQuery: false,
+    siteOwned: true,
+  },
+  {
+    hostname: 'lh3.googleusercontent.com',
+    pathPrefixes: ['/a/', '/a-/'],
+    allowQuery: false,
+    siteOwned: false,
+  },
+  {
+    hostname: 'avatars.githubusercontent.com',
+    pathPrefixes: ['/u/'],
+    allowQuery: true,
+    siteOwned: false,
+  },
+] as const
+
+/** `images.remotePatterns`에 그대로 넣는 값. */
+export const REMOTE_IMAGE_PATTERNS = REMOTE_IMAGE_SOURCES.flatMap(
+  ({ hostname, pathPrefixes, allowQuery }) =>
+    pathPrefixes.map((prefix) => ({
+      protocol: 'https' as const,
+      hostname,
+      pathname: `${prefix}**`,
+      ...(allowQuery ? {} : { search: '' }),
+    }))
+)
+
+// 사이트 내부 경로(`/…`). `//host`와 `/\host`는 브라우저가 다른 호스트로 읽으므로 내부 경로가 아니다.
+// 브라우저는 URL의 탭·줄바꿈을 지우고 읽으므로(`/<탭>/host` → `//host`) 공백·제어 문자도 받지 않는다.
+// 쿼리가 붙은 내부 경로는 next/image가 운영 빌드에서 예외를 던지므로 받지 않는다.
+const SITE_PATH = /^\/(?![/\\])[^?#\\\u0000-\u0020\u007f]*$/
+
+function matchesRemoteSource(src: string, siteOwnedOnly: boolean): boolean {
+  let url: URL
+  try {
+    url = new URL(src)
+  } catch {
+    return false
+  }
+
+  return REMOTE_IMAGE_SOURCES.some(
+    (source) =>
+      url.protocol === 'https:' &&
+      url.hostname === source.hostname &&
+      url.port === '' &&
+      (!siteOwnedOnly || source.siteOwned) &&
+      (source.allowQuery || url.search === '') &&
+      source.pathPrefixes.some((prefix) => url.pathname.startsWith(prefix))
+  )
+}
+
+/**
+ * 사이트가 직접 내보내는 이미지인지: 사이트 내부 경로이거나 업로드 이미지 호스트의 주소.
+ * 마크다운 본문의 이미지처럼 글쓴이가 주소를 자유롭게 적는 곳에 쓴다. 다른 호스트의 이미지를 그리면
+ * 그 호스트가 방문자와 관리자의 IP·방문 시각을 기록할 수 있다.
+ */
+export function isSiteImageUrl(src: string): boolean {
+  return SITE_PATH.test(src) || matchesRemoteSource(src, true)
+}
+
+/**
+ * 화면에 그려도 되는 사용자 프로필 이미지면 그 값을, 아니면 `null`을 돌려준다. `null`이면 부른 곳이
+ * 기본 이미지나 머리글자를 쓴다. 허용하는 값은 사이트 내부 경로, 업로드 이미지 호스트, Google·GitHub 아바타다.
+ * `users.image`는 우리 서비스의 검사를 거치지 않는 경로로도 저장될 수 있어 그릴 때 다시 확인한다.
+ * next/image는 `.svg` 주소를 최적화 없이 그대로 내보내고(보는 사람의 브라우저가 그 호스트에 직접 요청한다),
+ * 쿼리가 붙은 내부 경로에는 운영 빌드에서 예외를 던진다.
+ */
+export function allowedUserImage(
+  src: string | null | undefined
+): string | null {
+  return src && (SITE_PATH.test(src) || matchesRemoteSource(src, false))
+    ? src
+    : null
+}
+
 export function joinImageUrl(baseUrl: string, objectKey: string): string {
   return `${baseUrl.trim().replace(/\/+$/, '')}/${objectKey.replace(/^\/+/, '')}`
 }

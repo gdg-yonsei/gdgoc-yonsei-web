@@ -21,6 +21,8 @@ import {
 } from '@/lib/seo/social-image-config'
 
 const MAX_SOURCE_IMAGE_BYTES = 10 * 1024 * 1024
+// 파일은 작아도 픽셀 수가 큰 이미지는 디코딩 메모리를 크게 쓴다. next.config의 imgOptMaxInputPixels와 같은 값이다.
+const MAX_SOURCE_IMAGE_PIXELS = 64_000_000
 const ALLOWED_SOURCE_IMAGE_TYPES = new Set([
   'image/avif',
   'image/gif',
@@ -33,8 +35,6 @@ const RESIZABLE_IMAGE_HOSTS = new Set([
   'dev.image.gdgyonsei.moveto.kr',
 ])
 const SOCIAL_IMAGE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
-const FALLBACK_SOCIAL_IMAGE_CACHE_CONTROL =
-  'public, max-age=300, stale-while-revalidate=3600'
 
 // Satori가 woff2를 읽지 못해 Pretendard woff 서브셋을 보관한다(라이선스: lib/seo/fonts/LICENSE.txt).
 async function loadPretendardBold(): Promise<ArrayBuffer> {
@@ -107,6 +107,36 @@ async function readLocalImage(source: string): Promise<string | null> {
   return toDataUrl(bytes, contentType)
 }
 
+/**
+ * 본문을 스트림으로 읽으며 받은 바이트를 세고, 상한을 넘으면 연결을 끊고 `null`을 돌려준다.
+ * Content-Length는 압축된 길이라 `Content-Encoding`이 붙은 객체(gzip 폭탄)의 실제 크기를 알려 주지 않는다.
+ */
+async function readBodyWithinLimit(
+  response: Response,
+  maxBytes: number
+): Promise<Uint8Array | null> {
+  const reader = response.body?.getReader()
+  if (!reader) {
+    return null
+  }
+
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) {
+      return Buffer.concat(chunks, total)
+    }
+
+    total += value.byteLength
+    if (total > maxBytes) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+}
+
 async function fetchRemoteImage(source: string): Promise<string | null> {
   const sourceUrl = new URL(source)
   const transformedUrl = cloudflareSocialImageUrl(sourceUrl)
@@ -115,32 +145,28 @@ async function fetchRemoteImage(source: string): Promise<string | null> {
   }
 
   const fetchImage = async (imageUrl: URL) => {
+    // 결과는 바깥의 'use cache: remote'가 캐시한다. force-cache를 쓰면 Next가 응답 전체를 따로 버퍼링해
+    // 저장하므로 아래 크기 상한이 메모리를 지켜 주지 못한다.
     const response = await fetch(imageUrl, {
-      cache: 'force-cache',
+      cache: 'no-store',
       redirect: 'manual',
       signal: AbortSignal.timeout(8_000),
     })
 
-    if (!response.ok) {
-      return null
-    }
-
     const contentType = response.headers.get('content-type')?.split(';')[0]
     const contentLength = Number(response.headers.get('content-length') || 0)
     if (
+      !response.ok ||
       !contentType ||
       !ALLOWED_SOURCE_IMAGE_TYPES.has(contentType) ||
       contentLength > MAX_SOURCE_IMAGE_BYTES
     ) {
+      await response.body?.cancel()
       return null
     }
 
-    const bytes = await response.arrayBuffer()
-    if (bytes.byteLength > MAX_SOURCE_IMAGE_BYTES) {
-      return null
-    }
-
-    return { bytes, contentType }
+    const bytes = await readBodyWithinLimit(response, MAX_SOURCE_IMAGE_BYTES)
+    return bytes && { bytes, contentType }
   }
 
   const transformedImage = await fetchImage(transformedUrl)
@@ -158,7 +184,9 @@ async function fetchRemoteImage(source: string): Promise<string | null> {
     return null
   }
 
-  const resizedImage = await sharp(Buffer.from(originalImage.bytes))
+  const resizedImage = await sharp(originalImage.bytes, {
+    limitInputPixels: MAX_SOURCE_IMAGE_PIXELS,
+  })
     .resize(SOCIAL_IMAGE_SIZE.width, SOCIAL_IMAGE_SIZE.height, {
       fit: 'cover',
       position: 'centre',
@@ -443,7 +471,7 @@ async function renderSocialImageJpeg(
   return new Uint8Array(jpeg)
 }
 
-// 실제 콘텐츠는 버전 URL로 1년 캐시한다. 기본 카드는 새 데이터가 생길 수 있어 짧게 캐시한다.
+// 버전이 든 URL이라 1년 캐시한다. 없는 항목은 라우트가 404로 답해 여기까지 오지 않는다.
 export async function createSocialImageResponse(
   content: SocialImageContent
 ): Promise<Response> {
@@ -451,10 +479,7 @@ export async function createSocialImageResponse(
 
   return new Response(new Uint8Array(jpeg), {
     headers: {
-      'Cache-Control':
-        content.version === 'fallback'
-          ? FALLBACK_SOCIAL_IMAGE_CACHE_CONTROL
-          : SOCIAL_IMAGE_CACHE_CONTROL,
+      'Cache-Control': SOCIAL_IMAGE_CACHE_CONTROL,
       'Content-Length': String(jpeg.byteLength),
       'Content-Type': SOCIAL_IMAGE_CONTENT_TYPE,
     },

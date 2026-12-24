@@ -1,5 +1,5 @@
 /**
- * 수집 요청 처리 순서: 출처 → 크기 → 스키마 → 봇 → 속도 제한 → 저장 → 응답 뒤 정리.
+ * 수집 요청 처리 순서: 출처 → 크기 → 스키마 → 봇 → 속도 제한(주소별, 사이트 전체) → 저장(동시 실행 제한) → 응답 뒤 정리.
  * 거부 이유를 드러내지 않고 항상 204를 돌려줘 트래커가 재시도하지 않게 한다(중복보다 손실을 택함).
  */
 import 'server-only'
@@ -9,7 +9,11 @@ import { MAX_BODY_BYTES } from '@/lib/analytics/constants'
 import { hasApprovedSession } from '@/lib/server/admin-route-exists'
 import { runAfterResponse } from '@/lib/server/after-response'
 import {
+  GLOBAL_RATE_LIMIT_KEY,
+  getCollectGlobalRateLimiters,
   getCollectRateLimiter,
+  getCollectSlots,
+  rateLimitKey,
   type RateLimiter,
 } from '@/lib/server/analytics/collect/rate-limit'
 import {
@@ -22,6 +26,8 @@ import {
   isBotUserAgent,
   parseUserAgent,
 } from '@/lib/server/analytics/collect/user-agent'
+import type { ConcurrencyLimiter } from '@/lib/server/analytics/concurrency'
+import { getClientAddress } from '@/lib/server/client-address'
 import { getSiteEnv } from '@/lib/server/env'
 import { logger } from '@/lib/server/logger'
 
@@ -29,6 +35,8 @@ import { logger } from '@/lib/server/logger'
 export type CollectDependencies = {
   store: typeof storeAnalyticsBatch
   rateLimiter: RateLimiter
+  globalRateLimiters: RateLimiter[]
+  slots: ConcurrencyLimiter
   isInternal: (request: NextRequest) => Promise<boolean>
   now: () => Date
 }
@@ -37,6 +45,8 @@ function defaultDependencies(): CollectDependencies {
   return {
     store: storeAnalyticsBatch,
     rateLimiter: getCollectRateLimiter(),
+    globalRateLimiters: getCollectGlobalRateLimiters(),
+    slots: getCollectSlots(),
     isInternal: hasApprovedSession,
     now: () => new Date(),
   }
@@ -63,12 +73,35 @@ function isSameOrigin(request: NextRequest, siteOrigin: string) {
   }
 }
 
-function clientIp(request: NextRequest) {
-  return (
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    request.headers.get('x-real-ip') ||
-    'unknown'
+let nextLimitWarningAt = 0
+
+// 전체 한도가 차면 실제 방문 기록도 버려진다. 응답은 204라 겉으로 드러나지 않으므로 분당 한 번 로그를 남긴다.
+function warnSiteWideLimit(now: Date) {
+  if (now.getTime() < nextLimitWarningAt) return
+  nextLimitWarningAt = now.getTime() + 60_000
+  logger.warn(
+    'analytics.collect',
+    'Site-wide event limit reached; dropping events'
   )
+}
+
+/** 상한을 넘으면 나머지를 받지 않고 `null`을 돌려준다. Content-Length가 없거나 틀려도 본문을 메모리에 쌓지 않는다. */
+async function readBody(request: NextRequest): Promise<string | null> {
+  if (!request.body) return ''
+  const reader = request.body.getReader()
+  const bytes = new Uint8Array(MAX_BODY_BYTES)
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (size + value.byteLength > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => {})
+      return null
+    }
+    bytes.set(value, size)
+    size += value.byteLength
+  }
+  return new TextDecoder().decode(bytes.subarray(0, size))
 }
 
 function parseJson(body: string): unknown {
@@ -90,9 +123,8 @@ export async function handleCollectRequest(
   if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
     return noContent()
   }
-  const body = await request.text()
-  if (new TextEncoder().encode(body).byteLength > MAX_BODY_BYTES)
-    return noContent()
+  const body = await readBody(request)
+  if (body === null) return noContent()
 
   const parsed = analyticsBatchSchema.safeParse(parseJson(body))
   if (!parsed.success) return noContent()
@@ -101,9 +133,26 @@ export async function handleCollectRequest(
   if (isBotUserAgent(userAgent)) return noContent()
 
   const { events } = parsed.data
-  if (!dependencies.rateLimiter.consume(clientIp(request), events.length)) {
+  if (
+    !dependencies.rateLimiter.consume(
+      rateLimitKey(getClientAddress(request.headers) ?? 'unknown'),
+      events.length
+    )
+  ) {
     return noContent()
   }
+  if (
+    !dependencies.globalRateLimiters.every((limiter) =>
+      limiter.consume(GLOBAL_RATE_LIMIT_KEY, events.length)
+    )
+  ) {
+    warnSiteWideLimit(dependencies.now())
+    return noContent()
+  }
+
+  // 저장이 밀리면 기다리는 줄까지만 받고 나머지는 버린다. 수집이 DB 연결을 다 차지하지 않게 한다.
+  const release = await dependencies.slots.acquire()
+  if (!release) return noContent()
 
   const now = dependencies.now()
   let internal: Promise<boolean> | null = null
@@ -118,6 +167,8 @@ export async function handleCollectRequest(
     })
   } catch (error) {
     logger.error('analytics.collect', error, { events: events.length })
+  } finally {
+    release()
   }
 
   if (claimPruneSlot(now)) {

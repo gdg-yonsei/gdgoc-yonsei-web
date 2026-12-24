@@ -6,6 +6,7 @@ import 'server-only'
 
 import { resolveDateRange, seoulDateString } from '@/lib/analytics/date-range'
 import type { AnalyticsFilter } from '@/lib/analytics/filters'
+import { ANALYTICS_BUSY_MESSAGE } from '@/lib/analytics/messages'
 import { deriveSessionMetrics } from '@/lib/analytics/metrics'
 import {
   findLowCtr,
@@ -16,8 +17,12 @@ import {
   type QueryPageRow,
   type SearchMetrics,
 } from '@/lib/analytics/seo'
+import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
 import { aggregateSessions } from '@/lib/server/analytics/queries/sessions'
-import { withAnalyticsTimeout } from '@/lib/server/analytics/queries/sql'
+import {
+  AnalyticsBusyError,
+  withAnalyticsTimeout,
+} from '@/lib/server/analytics/queries/sql'
 import {
   SearchConsoleError,
   type SearchAnalyticsRequest,
@@ -66,6 +71,17 @@ export type SeoOpportunities =
     }
 
 const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * 사용자 한 명이 1분에 할 수 있는 Search Console 읽기 수. 경로·기간·개수를 바꾸면 캐시 키가 달라져
+ * Google API를 새로 부르고 공유 캐시에 항목이 쌓인다. 검색 탭 한 번이 읽기 두 번이다.
+ */
+export const SEARCH_READS_PER_MINUTE = 30
+
+const searchReadLimiter = createMemoryRateLimiter({
+  limit: SEARCH_READS_PER_MINUTE,
+  windowMs: 60_000,
+})
 const EMPTY_METRICS: SearchMetrics = {
   clicks: 0,
   impressions: 0,
@@ -140,9 +156,18 @@ async function runSearchRead<T>(
   const authorization = authorize(actor, 'get', 'analyticsPage')
   if (!authorization.ok) return authorization
   if (!getSearchConsoleEnv()) return ok({ configured: false })
+  if (!searchReadLimiter.consume(actor.userId, 1)) {
+    return fail(
+      'RATE_LIMITED',
+      'Too many Search Console requests. Try again in a minute.'
+    )
+  }
   try {
     return ok(await work())
   } catch (error) {
+    if (error instanceof AnalyticsBusyError) {
+      return fail('RATE_LIMITED', ANALYTICS_BUSY_MESSAGE)
+    }
     logger.error(scope, error)
     return fail('INTERNAL', friendlyError(error))
   }

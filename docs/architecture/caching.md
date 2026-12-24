@@ -63,7 +63,11 @@
 숨어 있지 않게 하기 위해서다. 지난 버킷은 다시 쓰이지 않으므로 세션 항목은 7일이 아니라 2시간 뒤 만료된다.
 
 Redis에 저장하는 항목에는 위 `expire`를 Redis TTL(`EX`)로 함께 건다(`redis-shared.cjs`의 `expireToSetOptions`).
-그래서 다시 쓰이지 않는 키가 Redis에 계속 쌓이지 않는다.
+그래서 다시 쓰이지 않는 키가 Redis에 계속 쌓이지 않는다. 모든 캐시 항목에 TTL이 있다.
+
+- `expire`가 없는 항목(캐시 수명을 정하지 않은 라우트 응답, fetch 캐시)은 기본 TTL 7일로 저장한다.
+- 404 응답은 라우트가 알린 수명과 무관하게 60초만 둔다. URL마다 키가 생기기 때문이다.
+- 태그 상태 키(`gdgoc:next:tag:*`)만 TTL이 없다. 태그 이름은 서버가 정한 값으로만 만든다.
 
 ## 공개 조회 규칙
 
@@ -74,12 +78,23 @@ Redis에 저장하는 항목에는 위 `expire`를 Redis TTL(`EX`)로 함께 건
 - 라우트와 컴포넌트는 캐시된 조회 함수를 조합할 뿐, 직접 DB를 읽지 않는다.
 - 결과가 두 언어를 모두 담고 언어와 무관할 때만 캐시 키에서 언어를 뺀다. 언어별 렌더링 결과는 공유 캐시 밖에 둔다.
 - 한 렌더링 안의 메타데이터·페이지 중복 호출은 React `cache()`가 없애고, 요청·인스턴스 간 공유는 remote 캐시가 맡는다.
-- 형식이 틀린 UUID는 캐시 함수에 들어가기 전에 거부한다. 공격자가 캐시 키를 무한히 늘리지 못하게 하기 위해서다.
-- `proxy.ts`는 공개 기수·상세 페이지에 대한 HTML 직접 요청에서 최소한의 존재 확인 쿼리를 한다(상세는 기본 키 조회).
+- 공격자가 URL로 캐시 키를 무한히 늘리지 못하게, 없는 기수·id의 URL은 `proxy.ts`가 DB로 확인해 막는다.
+  - 형식이 틀린 UUID는 캐시 함수에 들어가기 전에 거부하고, id는 소문자로 맞춘다. 대소문자만 다른 id가 따로 캐시 키·태그를 만들지 않는다.
+  - 캐시된 목록(`getProjectShowcase()` 등)으로 id를 거르지 않는다. 목록은 prerender 때의 값이 남아 있을 수 있어 방금 만든 글이 404가 된다.
+  - 기수 페이지는 기수 목록에 그 기수가 없을 때만 DB를 직접 읽어 다시 찾는다(`findGeneration`).
+  - 세션 상세는 캐시된 공개 기준 시각에 비공개일 때만 요청 시점의 시각으로 다시 확인한다. 배포 뒤에 끝난 세션이 첫 요청에서 404가 되지 않게 한다.
+- `proxy.ts`는 기수 세그먼트가 있는 모든 공개 URL(`/<언어>/member|project|session/<기수>/…`, 소셜 이미지 URL 포함)에서
+  최소한의 존재 확인 쿼리를 한다(상세는 기본 키 조회). 요청 헤더·메서드와 무관하게 확인하므로 RSC·프리페치 요청도 같다.
+  없는 URL은 라우트에 닿기 전에 404로 끝나 페이지·이미지 응답 캐시에 항목이 생기지 않는다.
+  대문자가 섞인 id는 소문자 URL로 308 리다이렉트한다.
+- `/api`, `/auth`, `/fonts`, `/.well-known`, `/_next` 아래에서 공개 페이지 이름(`member`, `calendar` …)으로 시작하는 경로는
+  proxy가 404로 답한다. 막지 않으면 `[lang]`이 접두사를 언어로 받아 공개 페이지를 그리고 캐시에 남긴다.
+  그래서 이 이름으로 시작하는 API·인증 경로는 만들지 않는다.
+- 세션·프로젝트 소셜 이미지는 항목이 없거나 기수가 맞지 않으면 404다. 기본 카드를 그리지 않고, 카드의 글자는 DB 값만 쓴다.
 - 관리자 상세 화면(`/admin/<리소스>/<id>`)도 승인된 사용자의 HTML 직접 요청이면 proxy가 세션 토큰과 항목 존재를 확인하고,
   없으면 전역 404로 rewrite해 상태 코드 404를 돌려준다(`lib/server/admin-route-exists.ts`).
-  Cache Components 스트리밍에서도 진짜 HTTP 404를 돌려주기 위해서다. RSC·prefetch 요청은 건너뛰고, 페이지도 렌더링
-  전에 따로 검증한다.
+  Cache Components 스트리밍에서도 진짜 HTTP 404를 돌려주기 위해서다. 관리자 상세는 `Accept: text/x-component`를 보낸
+  요청을 건너뛰고, 페이지도 렌더링 전에 따로 검증한다.
 - 세션·프로젝트 페이지는 두 개의 공용 조회 모델을 쓴다.
   - `getSessionArchive(bucket)`: 공개된 모든 세션
   - `getProjectShowcase()`: 태그·참가자를 포함한 모든 프로젝트
@@ -100,9 +115,12 @@ Redis에 저장하는 항목에는 위 `expire`를 Redis TTL(`EX`)로 함께 건
 
 관리자 쓰기는 [`invalidation.ts`](../../lib/server/cache/invalidation.ts)로 무효화한다.
 
-- `invalidateGenerationPublicCache`
+- `invalidateGenerationPublicCache`. 기수를 지우면 DB가 그 기수의 프로젝트를 함께 지우고 세션의 파트를 비운다.
+  상세 항목에는 기수 태그가 없으므로 삭제 전에 읽은 프로젝트·세션 id의 태그(`*:item:<id>:*`)도 즉시 만료하고,
+  프로젝트를 하나씩 지울 때처럼 R2 이미지를 정리한다.
 - `invalidatePartPublicCache`
-- `invalidateMemberPublicCache`
+- `invalidateMemberPublicCache`. 프로젝트 상세 항목에 참여자의 이름·사진·GitHub id가 들어 있으므로 프로젝트 상세
+  공용 태그(`project:items:*`)도 즉시 만료한다.
 - `invalidateProjectPublicCache`
 - `invalidateSessionPublicCache`
 - `invalidateAllPublicCache` (사이드바의 새로고침 버튼, CORE·LEAD). 목록 캐시(홈, 허브(세션·프로젝트·멤버·캘린더), 기수 목록, 사이트맵)는

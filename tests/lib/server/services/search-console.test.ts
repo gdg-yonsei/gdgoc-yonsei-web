@@ -26,9 +26,12 @@ vi.mock('@/lib/server/analytics/queries/sessions', async (importOriginal) => ({
 }))
 
 import { DEFAULT_ANALYTICS_FILTER } from '@/lib/analytics/filters'
+import { withAnalyticsTimeout } from '@/lib/server/analytics/queries/sql'
 import { SearchConsoleError } from '@/lib/server/analytics/search-console/client'
 import {
+  SEARCH_READS_PER_MINUTE,
   getSearchConsoleOverview,
+  getSearchConsoleTable,
   getSeoOpportunities,
   searchDateWindow,
 } from '@/lib/server/services/admin/search-console'
@@ -225,5 +228,68 @@ describe('getSeoOpportunities', () => {
         filter: expect.objectContaining({ channel: 'Organic Search' }),
       })
     )
+  })
+})
+
+// 경로·기간·개수를 바꿀 때마다 캐시 키가 달라져 Google API를 새로 부른다. 사용자별 호출 수를 묶는다.
+describe('Search Console read limit', () => {
+  it('stops one user after a number of reads a minute without calling Google', async () => {
+    mocks.fetchSearchAnalytics.mockResolvedValue([])
+    const busy: Actor = { ...member, userId: 'busy' }
+    const read = (actor: Actor, path: string) =>
+      getSearchConsoleTable(
+        actor,
+        'query',
+        { ...DEFAULT_ANALYTICS_FILTER, path },
+        50,
+        NOW
+      )
+    for (let index = 0; index < SEARCH_READS_PER_MINUTE; index += 1) {
+      await expect(read(busy, `/p${index}`)).resolves.toMatchObject({
+        ok: true,
+      })
+    }
+    mocks.fetchSearchAnalytics.mockClear()
+
+    await expect(read(busy, '/one-more')).resolves.toMatchObject({
+      ok: false,
+      code: 'RATE_LIMITED',
+    })
+    expect(mocks.fetchSearchAnalytics).not.toHaveBeenCalled()
+    await expect(read(member, '/other-user')).resolves.toMatchObject({
+      ok: true,
+    })
+  })
+})
+
+describe('getSeoOpportunities while analytics reads are queued', () => {
+  it('answers RATE_LIMITED without logging an error', async () => {
+    mocks.fetchSearchAnalytics.mockResolvedValue([])
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let open!: () => void
+    const gate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const held = Array.from({ length: 23 }, () =>
+      withAnalyticsTimeout(() => gate)
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    await expect(
+      getSeoOpportunities(
+        { ...member, userId: 'waiting' },
+        DEFAULT_ANALYTICS_FILTER,
+        NOW
+      )
+    ).resolves.toEqual({
+      ok: false,
+      code: 'RATE_LIMITED',
+      message: 'Analytics is busy. Try again in a moment.',
+    })
+    expect(consoleError).not.toHaveBeenCalled()
+
+    open()
+    await Promise.all(held)
+    consoleError.mockRestore()
   })
 })

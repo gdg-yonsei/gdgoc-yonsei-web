@@ -9,6 +9,7 @@ import {
   createImageUpload,
   importImageFromUrl,
 } from '@/lib/server/services/admin/images'
+import { MAX_URL_LENGTH } from '@/lib/validations/limits'
 
 const target = z
   .enum(IMAGE_TARGETS)
@@ -36,7 +37,10 @@ export const imageTools = [
     gate: [...gate],
     input: z.object({
       target,
-      fileName: z.string().describe('Original file name with extension.'),
+      fileName: z
+        .string()
+        .max(255)
+        .describe('Original file name with extension.'),
       mimeType: z
         .enum([
           'image/jpeg',
@@ -60,12 +64,18 @@ export const imageTools = [
     name: 'complete_image_upload',
     title: 'Finish an image upload',
     description:
-      'Verifies the uploaded object (size and real image bytes) and returns its public URL for mainImage/contentImages/profileImage. Invalid files are deleted.',
+      'Verifies the uploaded object (size and real image bytes), removes metadata such as EXIF location, and returns its public URL for mainImage/contentImages/profileImage. sizeBytes is the stored size. Invalid files are deleted. On RATE_LIMITED, call again with the same uploadToken.',
     scope: 'gyms:write',
     gate: [...gate],
     input: z.object({
-      objectKey: z.string().describe('objectKey from create_image_upload.'),
-      uploadToken: z.string().describe('uploadToken from create_image_upload.'),
+      objectKey: z
+        .string()
+        .max(512)
+        .describe('objectKey from create_image_upload.'),
+      uploadToken: z
+        .string()
+        .max(512)
+        .describe('uploadToken from create_image_upload.'),
     }),
     run: (actor, input) => completeImageUpload(actor, input),
     targetId: uploadedKey,
@@ -77,10 +87,13 @@ export const imageTools = [
       'For clients without a shell. The server downloads a public https image (up to 200MB; jpg, png, webp, gif or avif) into storage and returns its URL. Private or internal addresses are refused.',
     scope: 'gyms:write',
     gate: [...gate],
+    // 호출자가 고른 외부 주소에서 내려받는다.
+    annotations: { openWorldHint: true },
     input: z.object({
       target,
       url: z
         .string()
+        .max(MAX_URL_LENGTH)
         .url()
         .refine(
           (value) => value.startsWith('https://'),

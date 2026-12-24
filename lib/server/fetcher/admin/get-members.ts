@@ -36,7 +36,10 @@ const membershipPriority = sql<number>`
 
 // 승인 멤버는 (멤버, 기수)마다 한 행이다. 선택 기수 소속만 또는 전체 기수를 반환한다.
 // 정렬은 최신 기수, 파트 이름, 이름 순이다.
-export const getMembers = cache(async (scope?: AdminGenerationScope | null) => {
+// 범위가 null이면 접근할 수 있는 기수가 없다는 뜻이라 빈 목록이다. 전체 조회는 { kind: 'all' }을 명시해야 한다.
+export const getMembers = cache(async (scope: AdminGenerationScope | null) => {
+  if (!scope) return []
+
   const rows = await db
     .selectDistinctOn([users.id, generations.id], {
       id: users.id,
@@ -57,7 +60,7 @@ export const getMembers = cache(async (scope?: AdminGenerationScope | null) => {
     .leftJoin(parts, eq(usersToParts.partId, parts.id))
     .leftJoin(generations, eq(parts.generationsId, generations.id))
     .where(
-      scope?.kind === 'generation'
+      scope.kind === 'generation'
         ? and(
             ne(users.role, 'UNVERIFIED'),
             eq(generations.id, scope.generationId)

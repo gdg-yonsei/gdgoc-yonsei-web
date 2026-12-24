@@ -16,6 +16,7 @@ import {
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
 } from '@/lib/server/services/admin/images/shared'
+import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
 import { invalidateSessionPublicCache } from '@/lib/server/cache'
 import { runAfterResponse } from '@/lib/server/after-response'
 import { logger } from '@/lib/server/logger'
@@ -85,6 +86,12 @@ export async function createSession(
       mainImage: [UNACCEPTABLE_IMAGE],
     })
   }
+  const stored = await verifyUploadedImages(
+    [mainImage, ...contentImages],
+    [],
+    'sessions'
+  )
+  if (!stored.ok) return stored
 
   const created = await withDbErrors('admin.sessions.create', async () => {
     const [selectedPart, nextGenerationName] = await Promise.all([
@@ -258,6 +265,12 @@ export async function updateSession(
       mainImage: [UNACCEPTABLE_IMAGE],
     })
   }
+  const stored = await verifyUploadedImages(
+    [mainImage, ...contentImages],
+    [existingSession.mainImage, ...(existingSession.images ?? [])],
+    'sessions'
+  )
+  if (!stored.ok) return stored
 
   return withDbErrors(
     'admin.sessions.update',

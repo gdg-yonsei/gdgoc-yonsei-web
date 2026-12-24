@@ -50,11 +50,18 @@ async function resolveTagIds(
 }
 
 // names는 중복 제거·검증된 목록이어야 한다. 프로젝트 저장과 묶으려면 같은 트랜잭션을 넘긴다.
+// 저장 뒤 어느 프로젝트도 쓰지 않게 된 태그는 같은 트랜잭션에서 지운다. 태그 표는 모든 프로젝트 폼이
+// 통째로 읽으므로, 저장할 때마다 새 이름을 넣는 방법으로 끝없이 키울 수 없게 한다.
 export async function syncProjectTags(
   projectId: string,
   names: readonly string[],
   executor: DbExecutor = db
 ) {
+  // 태그 맞추기를 한 번에 하나씩만 실행한다(트랜잭션이 끝나면 풀린다). 한 저장이 "아무도 쓰지 않는
+  // 태그"를 지우는 사이에 다른 저장이 그 태그를 연결하면, 방금 건 연결이 함께 지워지기 때문이다.
+  await executor.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended('project_tags', 0))`
+  )
   const tagIds = await resolveTagIds(names, executor)
   await replaceRelationRows({
     deleteRows: () =>
@@ -64,4 +71,9 @@ export async function syncProjectTags(
     rows: tagIds.map((tagId) => ({ projectId, tagId })),
     insertRows: (rows) => executor.insert(projectsToTags).values(rows),
   })
+  await executor
+    .delete(tags)
+    .where(
+      sql`not exists (select 1 from ${projectsToTags} where ${projectsToTags.tagId} = ${tags.id})`
+    )
 }

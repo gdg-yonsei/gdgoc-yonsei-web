@@ -91,6 +91,34 @@ describe('analytics tools', () => {
     ).toBe(false)
   })
 
+  // 같은 지표를 수십만 번 적으면 행마다 그만큼 계산했다.
+  it('caps and de-duplicates explore metrics and dimensions', async () => {
+    const input = tool('analytics_report').input
+    expect(
+      input.safeParse({
+        report: 'explore',
+        metrics: Array.from({ length: 500 }, () => 'users'),
+      }).success
+    ).toBe(false)
+
+    services.getAnalyticsTable.mockResolvedValue({
+      ok: true,
+      data: { columns: [], rows: [] },
+    })
+    await tool('analytics_report').run(
+      member,
+      input.parse({
+        report: 'explore',
+        dimensions: ['channel', 'channel'],
+        metrics: ['users', 'sessions', 'users'],
+      })
+    )
+    expect(services.getAnalyticsTable.mock.calls[0]![3]).toMatchObject({
+      dimensions: ['channel'],
+      metrics: ['users', 'sessions'],
+    })
+  })
+
   it('passes a parsed filter to the overview service', async () => {
     services.getAnalyticsOverview.mockResolvedValue({
       ok: true,

@@ -144,6 +144,22 @@ describe('admin generation scope', () => {
     ).resolves.toBe('11')
   })
 
+  // 범위가 null이면 목록이 비므로, 첫 기수를 만들기 전의 LEAD는 "전체"를 받아야 한다.
+  it('resolves all generations for a LEAD before the first generation exists', async () => {
+    mockGetUserRole.mockResolvedValue('LEAD')
+    mockSelect.mockReturnValue(createSelectOrderByChain([]))
+
+    const { resolveAdminGenerationScope } =
+      await import('@/lib/server/admin-generation-scope')
+
+    await expect(resolveAdminGenerationScope('first-lead')).resolves.toEqual({
+      canAccessAll: true,
+      options: [],
+      scope: { kind: 'all' },
+      selectedGeneration: null,
+    })
+  })
+
   it('returns null when a non-lead user has no accessible generations', async () => {
     mockGetUserRole.mockResolvedValue('MEMBER')
     mockSelectDistinct.mockReturnValue(createSelectDistinctOrderByChain([]))

@@ -10,6 +10,7 @@ import {
 } from '@aws-sdk/client-s3'
 import { Upload } from '@aws-sdk/lib-storage'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { stripImageMetadata } from '@/lib/image-metadata'
 import { getR2BucketEnv } from '@/lib/server/env'
 import { logger } from '@/lib/server/logger'
 import {
@@ -136,31 +137,42 @@ export async function deleteRemovedImages({
   )
 }
 
-// 10MB 파트 4개 병렬(약 40MB)로 스트리밍한다. maxBytes 초과 시 abort하고 미완성 멀티파트도 정리한다.
-// 매직 바이트 검사에 쓸 HEAD_BYTES를 함께 반환한다.
+// 10MB 파트 2개 병렬(약 20MB)로 스트리밍한다. maxBytes 초과 시 abort하고 미완성 멀티파트도 정리한다.
+// 동시 전송 수(uploads/transfer-slots.ts)와 곱한 값이 서버가 쥐는 버퍼의 상한이다.
+// EXIF 같은 메타데이터는 빼고 저장한다(lib/image-metadata.ts). 한도는 받은 바이트로 세므로 버려지는
+// 메타데이터도 포함된다. 매직 바이트 검사에 쓸 HEAD_BYTES와 저장한 크기를 반환한다.
 export async function streamImageToR2(
   key: string,
   body: ReadableStream<Uint8Array>,
   contentType: string,
   maxBytes: number
 ): Promise<{ sizeBytes: number; head: Uint8Array }> {
-  let total = 0
+  let received = 0
+  let stored = 0
   const head = new Uint8Array(HEAD_BYTES)
   let headLength = 0
 
   const limited = body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
-        total += chunk.byteLength
+        received += chunk.byteLength
         if (headLength < HEAD_BYTES) {
           const take = chunk.subarray(0, HEAD_BYTES - headLength)
           head.set(take, headLength)
           headLength += take.byteLength
         }
-        if (total > maxBytes) {
+        if (received > maxBytes) {
           controller.error(new Error('TOO_LARGE'))
           return
         }
+        controller.enqueue(chunk)
+      },
+    })
+  )
+  const cleaned = stripImageMetadata(limited).pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        stored += chunk.byteLength
         controller.enqueue(chunk)
       },
     })
@@ -171,14 +183,36 @@ export async function streamImageToR2(
     params: {
       Bucket: bucket(),
       Key: key,
-      Body: limited,
+      Body: cleaned,
       ContentType: contentType,
     },
     partSize: 10 * 1024 * 1024,
-    queueSize: 4,
+    queueSize: 2,
     leavePartsOnError: false,
   })
   await upload.done()
 
-  return { sizeBytes: total, head: head.slice(0, headLength) }
+  return { sizeBytes: stored, head: head.slice(0, headLength) }
+}
+
+// 클라이언트가 R2로 바로 올린 객체는 원본 그대로다. 메타데이터를 뺀 내용으로 같은 키에 다시 쓴다.
+// 읽기는 기존 객체의 내용을 끝까지 받고, 쓰기는 전송이 끝날 때 한 번에 바뀌므로 도중에 실패하면
+// 기존 객체가 그대로 남는다. 다시 쓰면서 업로더가 붙인 서명 밖의 헤더(Content-Disposition 등)도 사라진다.
+// 반환하는 head는 실제로 읽은 객체의 앞부분이다.
+export async function stripStoredImageMetadata(
+  key: string,
+  contentType: string,
+  maxBytes: number
+): Promise<{ sizeBytes: number; head: Uint8Array }> {
+  const object = await r2Client.send(
+    new GetObjectCommand({ Bucket: bucket(), Key: key })
+  )
+  if (!object.Body) throw new Error('The stored object has no body.')
+
+  return streamImageToR2(
+    key,
+    object.Body.transformToWebStream() as ReadableStream<Uint8Array>,
+    contentType,
+    maxBytes
+  )
 }

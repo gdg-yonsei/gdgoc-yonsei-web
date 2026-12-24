@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { dbUpdate, updateSet, findUser } = vi.hoisted(() => {
+const {
+  dbUpdate,
+  updateSet,
+  findUser,
+  cleanupDeletedResource,
+  verifyUploadedImages,
+} = vi.hoisted(() => {
   const updateWhere = vi.fn(async () => undefined)
   const updateSet = vi.fn((values: Record<string, unknown>) => {
     void values
@@ -10,6 +16,8 @@ const { dbUpdate, updateSet, findUser } = vi.hoisted(() => {
     updateSet,
     dbUpdate: vi.fn(() => ({ set: updateSet })),
     findUser: vi.fn(),
+    cleanupDeletedResource: vi.fn(async () => undefined),
+    verifyUploadedImages: vi.fn(),
   }
 })
 
@@ -18,6 +26,12 @@ vi.mock('@/db', () => ({
 }))
 vi.mock('@/lib/server/cache', () => ({
   invalidateMemberPublicCache: vi.fn(),
+}))
+vi.mock('@/lib/server/services/admin/deleted-resource-cleanup', () => ({
+  cleanupDeletedResource,
+}))
+vi.mock('@/lib/server/services/admin/images/verify', () => ({
+  verifyUploadedImages,
 }))
 vi.mock('@/lib/server/services/admin/cache-context', () => ({
   getGenerationNamesForUserId: vi.fn(async () => []),
@@ -35,6 +49,12 @@ const alumnus: Actor = {
   scopes: ['gyms:read', 'gyms:write'],
   via: 'mcp',
 }
+
+const onWeb = (actor: Actor): Actor => ({
+  ...actor,
+  scopes: 'session',
+  via: 'web',
+})
 
 const profileInput = {
   name: 'Me',
@@ -57,6 +77,7 @@ const profileInput = {
 beforeEach(() => {
   vi.clearAllMocks()
   findUser.mockResolvedValue({ email: 'me@example.com', image: null })
+  verifyUploadedImages.mockResolvedValue({ ok: true, data: undefined })
 })
 
 describe('profile service', () => {
@@ -69,15 +90,55 @@ describe('profile service', () => {
   })
 
   it('marks a self-entered new email as unverified so it cannot attract account linking', async () => {
-    const result = await updateMyProfile(alumnus, {
-      ...profileInput,
-      email: 'Someone.Else@Example.com',
-    })
+    const result = await updateMyProfile(
+      onWeb(alumnus),
+      { ...profileInput, email: 'Someone.Else@Example.com' },
+      { renderedEmail: 'me@example.com' }
+    )
     expect(result.ok).toBe(true)
     expect(updateSet.mock.calls[0]![0]).toMatchObject({
       email: 'someone.else@example.com',
       emailVerified: false,
     })
+  })
+
+  // LEAD의 gyms:write 토큰이 자기 주소를 "확인됨"으로 바꾸면 그 주소의 소셜 로그인이 LEAD 계정에 묶인다.
+  it.each(['LEAD', 'ALUMNUS'] as const)(
+    'refuses an email change through MCP for a %s',
+    async (role) => {
+      const result = await updateMyProfile(
+        { ...alumnus, role, scopes: ['gyms:read', 'gyms:write', 'gyms:admin'] },
+        { ...profileInput, email: 'attacker@example.com' },
+        { renderedEmail: 'me@example.com' }
+      )
+      expect(result).toMatchObject({ ok: false, code: 'FORBIDDEN' })
+      expect(dbUpdate).not.toHaveBeenCalled()
+    }
+  )
+
+  it('never writes the email or its verified flag when the input has no email', async () => {
+    findUser.mockResolvedValue({ email: 'other@example.com', image: null })
+    const { email: _email, ...withoutEmail } = profileInput
+    void _email
+    const result = await updateMyProfile(
+      { ...alumnus, role: 'LEAD' },
+      withoutEmail
+    )
+    expect(result.ok).toBe(true)
+    expect(updateSet.mock.calls[0]![0]).not.toHaveProperty('email')
+    expect(updateSet.mock.calls[0]![0]).not.toHaveProperty('emailVerified')
+  })
+
+  it('rejects a stale profile form instead of writing back an address that was replaced', async () => {
+    findUser.mockResolvedValue({
+      email: 'set-by-lead@example.com',
+      image: null,
+    })
+    const result = await updateMyProfile(onWeb(alumnus), profileInput, {
+      renderedEmail: 'me@example.com',
+    })
+    expect(result).toMatchObject({ ok: false, code: 'CONFLICT' })
+    expect(dbUpdate).not.toHaveBeenCalled()
   })
 
   it('rejects a profile image that was not uploaded through GYMS', async () => {
@@ -133,6 +194,66 @@ describe('profile service', () => {
     expect(updateSet.mock.calls[0]![0]).toMatchObject({
       telephone: '01011112222',
     })
+  })
+
+  // undefined는 Drizzle이 UPDATE에서 빼므로, 번호를 지워도 예전 번호가 남는다.
+  it('clears the phone number when it is removed', async () => {
+    const result = await updateMyProfile(alumnus, {
+      ...profileInput,
+      telephone: '',
+    })
+    expect(result.ok).toBe(true)
+    expect(updateSet.mock.calls[0]![0]).toHaveProperty('telephone', null)
+  })
+
+  // 예전 사진은 공개 버킷에 있어 주소를 아는 사람은 계속 내려받을 수 있다.
+  it('deletes the old photo when a member removes or replaces it', async () => {
+    const oldPhoto = 'https://cdn.example/users/old.png'
+    findUser.mockResolvedValue({ email: 'me@example.com', image: oldPhoto })
+
+    const result = await updateMyProfile(alumnus, {
+      ...profileInput,
+      profileImage: null,
+    })
+
+    expect(result.ok).toBe(true)
+    expect(cleanupDeletedResource).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dataType: 'users',
+        dataId: 'me',
+        mainImage: oldPhoto,
+      })
+    )
+  })
+
+  it('leaves the photo alone when it did not change', async () => {
+    const photo = 'https://cdn.example/users/old.png'
+    findUser.mockResolvedValue({ email: 'me@example.com', image: photo })
+
+    await updateMyProfile(alumnus, { ...profileInput, profileImage: photo })
+
+    expect(cleanupDeletedResource).not.toHaveBeenCalled()
+  })
+
+  it('refuses a new photo whose stored object is not an image', async () => {
+    const oldPhoto = 'https://cdn.example/users/old.png'
+    const newPhoto = 'https://cdn.example/users/new.png'
+    findUser.mockResolvedValue({ email: 'me@example.com', image: oldPhoto })
+    verifyUploadedImages.mockResolvedValue({
+      ok: false,
+      code: 'VALIDATION',
+      message: 'not an image',
+    })
+
+    await expect(
+      updateMyProfile(alumnus, { ...profileInput, profileImage: newPhoto })
+    ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
+    expect(verifyUploadedImages).toHaveBeenCalledWith(
+      [newPhoto],
+      [oldPhoto],
+      'users'
+    )
+    expect(dbUpdate).not.toHaveBeenCalled()
   })
 
   it('sets the session notification email flag for the caller', async () => {

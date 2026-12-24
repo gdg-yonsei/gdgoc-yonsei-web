@@ -15,8 +15,12 @@ vi.mock('@/db', () => ({
   },
 }))
 
+import { sql } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/pglite'
+import * as analyticsSchema from '@/db/schema/analytics'
 import { createAnalyticsTestDb } from '@/tests/helpers/analytics-test-db'
 import {
+  MAX_PAGE_VIEWS_PER_SESSION,
   storeAnalyticsBatch,
   type CollectContext,
 } from '@/lib/server/analytics/collect/store'
@@ -64,6 +68,26 @@ function context(overrides: Partial<CollectContext> = {}): CollectContext {
 async function rows(sql: string) {
   return (await testDb.current!.client.query<Record<string, unknown>>(sql)).rows
 }
+
+/** 같은 DB에 실행된 SQL과 값을 순서대로 모은다. 잠금 순서를 확인할 때 쓴다. */
+function recordQueries() {
+  const queries: Array<{ query: string; params: unknown[] }> = []
+  testDb.current = {
+    ...testDb.current!,
+    db: drizzle(testDb.current!.client, {
+      schema: analyticsSchema,
+      logger: {
+        logQuery: (query, params) => queries.push({ query, params }),
+      },
+    }),
+  }
+  return queries
+}
+
+const SESSION_A = '11111111-1111-4111-8111-111111111111'
+const SESSION_B = '22222222-2222-4222-8222-222222222222'
+const VIEW_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const VIEW_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 
 beforeEach(async () => {
   testDb.current = await createAnalyticsTestDb()
@@ -242,5 +266,167 @@ describe('storeAnalyticsBatch', () => {
       'select channel, "landingPath" from analytics_sessions'
     )
     expect(session).toEqual({ channel: 'Direct', landingPath: '/ko/session' })
+  })
+
+  // PGlite는 연결이 하나라 풀 크기 1인 운영 DB와 같다. 트랜잭션 안에서 전역 쿼리를 기다리면 영원히 멈춘다.
+  it('checks the internal flag before it opens the transaction', async () => {
+    const resolveIsInternal = vi.fn(async () => {
+      await testDb.current!.db.execute(sql`select 1`)
+      return true
+    })
+    const stored = storeAnalyticsBatch(
+      [pageView()],
+      context({ resolveIsInternal })
+    ).then(() => 'stored')
+    const stuck = new Promise((resolve) =>
+      setTimeout(() => resolve('stuck'), 3_000)
+    )
+
+    expect(await Promise.race([stored, stuck])).toBe('stored')
+    const [session] = await rows('select "isInternal" from analytics_sessions')
+    expect(session!.isInternal).toBe(true)
+  })
+
+  it('skips the internal check for a batch without page views', async () => {
+    const resolveIsInternal = vi.fn(async () => true)
+    await storeAnalyticsBatch(
+      [
+        {
+          type: 'engagement',
+          ageMs: 0,
+          pageViewId: PAGE_VIEW_ID,
+          sessionId: SESSION_ID,
+          engagementMs: 1_000,
+          maxScrollPercent: 10,
+        },
+      ],
+      context({ resolveIsInternal })
+    )
+    expect(resolveIsInternal).not.toHaveBeenCalled()
+  })
+
+  it('writes each session once and in id order, whatever order the batch uses', async () => {
+    await storeAnalyticsBatch(
+      [
+        pageView({ sessionId: SESSION_A, pageViewId: VIEW_A }),
+        pageView({ sessionId: SESSION_B, pageViewId: VIEW_B }),
+      ],
+      context()
+    )
+    const queries = recordQueries()
+    const click = (pageViewId: string, ageMs: number) =>
+      ({
+        type: 'click',
+        ageMs,
+        pageViewId,
+        sessionId: SESSION_ID,
+        path: '/ko',
+        kind: 'outbound',
+        targetUrl: 'https://velog.io/',
+      }) satisfies ParsedAnalyticsEvent
+
+    await storeAnalyticsBatch(
+      [
+        pageView({
+          sessionId: SESSION_B,
+          pageViewId: SECOND_PAGE_VIEW_ID,
+          sequence: 2,
+        }),
+        click(VIEW_B, 0),
+        click(VIEW_A, 0),
+        click(VIEW_B, 1_000),
+      ],
+      context()
+    )
+
+    const sessionWrites = queries.filter(({ query }) =>
+      /^(insert into|update) "analytics_sessions"/.test(query)
+    )
+    expect(
+      sessionWrites.map(({ params }) =>
+        params.find((value) => value === SESSION_A || value === SESSION_B)
+      )
+    ).toEqual([SESSION_A, SESSION_B])
+    expect(
+      await rows(
+        'select id, "lastSeenAt"::text as "lastSeenAt" from analytics_sessions order by id'
+      )
+    ).toEqual([
+      { id: SESSION_A, lastSeenAt: '2026-10-14 05:00:00' },
+      { id: SESSION_B, lastSeenAt: '2026-10-14 05:00:00' },
+    ])
+  })
+
+  it('updates each page view once and in id order', async () => {
+    await storeAnalyticsBatch(
+      [
+        pageView({ pageViewId: VIEW_A }),
+        pageView({ pageViewId: VIEW_B, sequence: 2 }),
+      ],
+      context()
+    )
+    const queries = recordQueries()
+    const engagement = (pageViewId: string, engagementMs: number) =>
+      ({
+        type: 'engagement',
+        ageMs: 0,
+        pageViewId,
+        sessionId: SESSION_ID,
+        engagementMs,
+        maxScrollPercent: 50,
+      }) satisfies ParsedAnalyticsEvent
+
+    await storeAnalyticsBatch(
+      [
+        engagement(VIEW_B, 3_000),
+        engagement(VIEW_A, 2_000),
+        engagement(VIEW_B, 9_000),
+      ],
+      context()
+    )
+
+    const viewUpdates = queries.filter(({ query }) =>
+      query.startsWith('update "analytics_page_views"')
+    )
+    expect(
+      viewUpdates.map(({ params }) =>
+        params.find((value) => value === VIEW_A || value === VIEW_B)
+      )
+    ).toEqual([VIEW_A, VIEW_B])
+    expect(
+      await rows(
+        'select id, "engagementMs" from analytics_page_views order by id'
+      )
+    ).toEqual([
+      { id: VIEW_A, engagementMs: 2_000 },
+      { id: VIEW_B, engagementMs: 9_000 },
+    ])
+  })
+
+  it('bounds lock waits and statement time inside the transaction', async () => {
+    const queries = recordQueries()
+    await storeAnalyticsBatch([pageView()], context())
+    expect(queries[0]!.query).toMatch(/lock_timeout/)
+    expect(queries[0]!.query).toMatch(/statement_timeout/)
+    expect(queries[0]!.query).toMatch(/idle_in_transaction_session_timeout/)
+  })
+
+  it('stops adding page views to a session that already holds the maximum', async () => {
+    await storeAnalyticsBatch([pageView()], context())
+    await testDb.current!.client.exec(
+      `insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale)
+       select gen_random_uuid(), '${SESSION_ID}', '${VISITOR_ID}', now(), 2, '/ko', 'ko'
+       from generate_series(1, ${MAX_PAGE_VIEWS_PER_SESSION - 1})`
+    )
+
+    await storeAnalyticsBatch(
+      [pageView({ pageViewId: SECOND_PAGE_VIEW_ID, sequence: 2 })],
+      context()
+    )
+    expect(
+      await rows(
+        `select id from analytics_page_views where id = '${SECOND_PAGE_VIEW_ID}'`
+      )
+    ).toHaveLength(0)
   })
 })

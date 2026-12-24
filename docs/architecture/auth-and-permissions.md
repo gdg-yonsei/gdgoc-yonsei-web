@@ -11,7 +11,9 @@
 
 - 로그인 세션은 DB(`session` 테이블, Drizzle `authSessions`) + 쿠키. 동아리 "세션"(`sessions` 테이블)과 헷갈리지 않도록 코드에서는 `authSessions`로 부른다. 서버 코드는 `getAuthSession()`(React `cache()`로 요청당 한 번)으로 읽는다.
 - DB 테이블 이름은 Auth.js 시절 이름을 유지한다. 그래서 `drizzleAdapter`의 `schema`에서 Better Auth 모델과 Drizzle 테이블을 직접 연결한다.
-- 로그인 화면: `/auth/sign-in`. 관리자 페이지에 로그인 없이 오면 여기로 보낸다.
+- 로그인 화면: `/auth/sign-in`. 관리자 페이지에 로그인 없이 오면 여기로 보낸다. `error` 쿼리는 알려진 코드만 고정 문구로 보인다. 소셜 로그인 시작(Server Action)에는 호출 제한(주소당 10초에 20번)이 걸린다.
+- 호출 제한이 쓰는 방문자 주소는 `lib/server/client-address.ts`가 정한다. `X-Forwarded-For`의 오른쪽부터 내부망 주소(Traefik 등)를 건너뛰고 처음 나오는 공인 주소를 쓴다. CDN처럼 공인 주소를 쓰는 프록시를 앞에 두면 그 대역을 `trustedProxies`에 더한다. 안 하면 방문자 모두가 한 한도를 나눠 쓴다.
+- 앱이 쓰지 않는 Better Auth 쓰기 엔드포인트(`/update-user`, 계정 연결·해제, OAuth 클라이언트·동의 관리)는 `auth.ts`의 `disabledPaths`로 닫았다. 프로필과 MCP 연결 해제는 자체 서비스로만 바꾼다. `/api/auth`의 요청 본문은 64KiB를 넘을 수 없다.
 - `pnpm build`(배포의 `pnpm build:production`도)는 `next build` 전에 `pnpm auth:prepare`(`scripts/prepare-auth.ts`)로 Better Auth를 한 번 초기화한다.
   MCP 리소스 행을 여러 빌드 워커가 동시에 넣으려다 unique 제약에 걸리는 문제를 막기 위해서다.
 
@@ -66,12 +68,18 @@
 
 ### 표로 표현하지 않는 규칙 (`lib/server/services/admin/authorize.ts`)
 
-| 규칙                                                                  | 함수                                                    |
-| --------------------------------------------------------------------- | ------------------------------------------------------- |
-| CORE는 MEMBER·ALUMNUS·UNVERIFIED만 수정할 수 있다(대상 역할 제한)     | `canEditMember` + `authorizeMemberEdit`(members 서비스) |
-| 다른 사람의 이메일은 LEAD만 바꾼다(이메일로 계정을 연결하므로)        | `canChangeMemberEmail`                                  |
-| 본인이 바꾼 이메일은 미확인으로 돌린다. LEAD가 바꾼 주소만 확인됨이다 | `emailVerifiedAfterChange`                              |
-| 연락처(이메일·전화·학번)는 본인, LEAD, 같은 기수 멤버에게만 보인다    | `sharesGenerationWith`                                  |
+| 규칙                                                                                                                   | 함수                                                       |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| CORE는 MEMBER·ALUMNUS·UNVERIFIED만 수정할 수 있다(대상 역할 제한)                                                      | `canEditMember` + `authorizeMemberEdit`(members 서비스)    |
+| 다른 사람의 이메일은 LEAD만 바꾼다(이메일로 계정을 연결하므로). MCP로는 누구의 이메일도 바꿀 수 없다                   | `canChangeMemberEmail`                                     |
+| 본인이 바꾼 이메일은 미확인으로 돌린다. LEAD가 웹에서 바꾼 주소만 확인됨이다                                           | `emailVerifiedAfterChange`                                 |
+| 이메일은 요청자가 폼에서 실제로 고쳤을 때만 바뀐다. 입력에 이메일이 없으면 건드리지 않는다                             | `resolveEmailChange`                                       |
+| 관리자 화면의 연락처(이메일·전화·학번)는 본인, LEAD, 같은 기수 멤버에게만 보인다. 이메일은 공개 멤버 페이지에도 나온다 | `sharesGenerationWith`                                     |
+| LEAD가 아니면 자신과 기수를 공유하거나 아직 기수가 없는 승인된 멤버만 파트에 넣는다                                    | `canNonLeadAddToPart` + `approveMemberships`(parts 서비스) |
+
+세션 상세는 정책 표의 `sessionsPage`만으로 열리지 않는다. `getViewableSession`(sessions 서비스)이 작성자, 참가자,
+그 기수에 접근할 수 있는 사람에게만 전체(참가자 명단 포함)를 주고, 다른 기수의 세션은 신청이 열려 있고 끝나지 않았을 때
+신청에 필요한 정보만 준다. 그 밖에는 `FORBIDDEN`이다. 웹 상세·신청·수정 화면과 MCP `get_session`이 함께 쓴다.
 
 기수 소속 판정은 `canAccessGeneration`·`loadAccessibleGenerations`가 맡고 `authorizeAccess`가 부른다. 멤버끼리
 "같은 기수인지"는 `sharesGenerationWith`가 판정해 `authorizeAccess`의 `inGeneration`으로 넘긴다.
@@ -80,6 +88,19 @@ Better Auth는 **확인된** 이메일이 같은 소셜 계정을 기존 사용�
 소유를 확인한 적이 없으므로, 본인이 바꾸면 `emailVerified`를 `false`로 돌린다. 그러지 않으면 아직 가입하지 않은
 사람의 주소를 적어 두고 그 사람의 첫 로그인을 자기 계정에 묶을 수 있다. 다른 소셜 계정을 연결해야 하면 LEAD가
 주소를 바꿔 준다.
+
+파트 소속(`users_to_parts`)은 `sharesGenerationWith`의 근거라서 연락처 공개와 CORE의 수정 범위를 정한다. 그래서
+소속을 쓰는 경로는 parts 서비스의 `approveMemberships` 하나를 거친다. UNVERIFIED나 없는 계정은 누구도 넣을 수 없고,
+LEAD가 아닌 사람은 자신과 접근 가능한 기수를 공유하거나 아직 어느 기수에도 속하지 않은 멤버만 새로 넣을 수 있다.
+이미 그 파트에 있는 사람은 유지할 수 있다. 다른 기수의 멤버를 넣어야 하면 LEAD가 한다.
+
+이메일 변경은 계정을 넘겨주는 일이라 MCP 스코프로 위임하지 않는다. `gyms:write` 토큰이 LEAD의 주소를 바꿀 수 있으면
+그 주소로 소셜 로그인해 스코프 제한이 없는 LEAD 웹 세션을 얻기 때문이다. MCP 도구는 `email` 입력을 받지 않고,
+서비스(`resolveEmailChange`)도 `actor.via`가 `mcp`면 거부한다.
+
+웹 수정 폼은 그려질 때의 주소를 `renderedEmail`로 함께 보낸다. 저장 시점의 주소가 그것과 다르면(폼을 연 뒤 멤버가
+자기 주소를 바꾼 경우 등) `CONFLICT`로 거부한다. 그래서 LEAD가 손대지 않은 주소가 "LEAD가 바꾼 확인된 주소"로
+저장되지 않는다.
 
 ## 4. 행위자(Actor)와 서비스 결과
 
@@ -112,6 +133,9 @@ type Actor = {
 
 - LEAD만 "전체 기수(`all`)"를 고를 수 있다. 그 외는 자신이 속한 기수 중 하나.
 - 쿠키 값이 없거나 권한 밖이면 접근 가능한 가장 최근 기수로 대신한다.
+- 접근할 수 있는 기수가 없으면(승인만 되고 아직 파트에 들어가지 않은 사람 등) 범위는 `null`이다. `null`은 "접근 없음"이라
+  목록 조회(`getMembers`·`getParts`·`getProjects`·`getSessions`)는 빈 목록을 돌려준다. 걸러지지 않은 전체 조회는
+  `{ kind: 'all' }`을 명시해야만 된다. 전체 멤버가 필요한 선택기는 `getProjectMemberOptions`처럼 이름이 분명한 조회를 쓴다.
 - 이 규칙은 `resolveScopeFromOptions`(`lib/server/admin-generation-scope.ts`) 하나에 있고, 웹(쿠키)과 MCP(도구 인자)가 함께 쓴다.
 - 목록 화면은 범위로 걸러서 보여 주고, 생성 화면은 특정 기수를 골라야 열린다(`requireCreationScope`).
 - 상세·수정 화면에서 항목의 기수와 선택한 범위가 다르면 경고(`AdminGenerationScopeMismatchNotice`)를 띄운다.
@@ -145,7 +169,7 @@ Better Auth의 `jwt()` + `@better-auth/mcp` + `@better-auth/cimd` 플러그인�
 
 - 액세스 토큰: JWT, `/api/mcp`에만 쓸 수 있게 audience가 묶여 있다. 수명 1시간(`gyms:admin` 포함 시 15분).
 - 리프레시 토큰: 30일.
-- 클라이언트 등록: 동적 등록(DCR) 또는 CIMD(클라이언트 id가 메타데이터 URL).
-- 동의 화면: `/auth/mcp-consent`: 역할로 실제 쓸 수 있는 스코프만 체크박스로 보여 준다.
+- 클라이언트 등록: 동적 등록(DCR) 또는 CIMD(클라이언트 id가 메타데이터 URL). DCR은 before 훅에서 redirect 호스트, back-channel logout, 필드 크기를 검사한다.
+- 동의 화면: `/auth/mcp-consent`: 역할로 실제 쓸 수 있는 스코프만 체크박스로 보여 준다(`gyms:admin`은 꺼진 채로 시작). 동의는 redirect 대상에 묶인다.
 
 자세한 흐름과 도구 목록은 [`mcp.md`](./mcp.md).

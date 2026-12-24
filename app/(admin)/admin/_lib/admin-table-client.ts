@@ -88,8 +88,14 @@ export function groupByGeneration<T>(
 /** CSV 셀 값. `null`/`undefined`는 빈 칸이 된다. */
 export type CsvCell = string | number | boolean | Date | null | undefined
 
+// =, +, -, @, 탭, CR로 시작하는 글자는 스프레드시트가 수식으로 실행할 수 있다(CSV injection).
+// 멤버가 직접 적는 이름 같은 값이 그대로 실리므로, lib/analytics/csv.ts처럼 작은따옴표를 붙여 글자로 만든다.
+const FORMULA_START = /^[=+\-@\t\r]/
+
 function escapeCsvCell(value: CsvCell): string {
-  const text = value == null ? '' : String(value)
+  const raw = value == null ? '' : String(value)
+  const text =
+    typeof value === 'string' && FORMULA_START.test(value) ? `'${raw}` : raw
   return `"${text.replace(/"/g, '""')}"`
 }
 

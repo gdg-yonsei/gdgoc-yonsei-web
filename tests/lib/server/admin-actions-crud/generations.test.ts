@@ -39,9 +39,16 @@ vi.mock('@/db', () => ({
     insert: mockInsert,
     update: mockUpdate,
     delete: mockDelete,
+    // 기수를 지우기 전에 그 기수의 프로젝트와 세션을 읽는다(삭제 뒤 캐시·이미지 정리용).
+    select: () => ({
+      from: () => ({ innerJoin: () => ({ where: async () => [] }) }),
+    }),
     query: {
       generations: {
         findFirst: mockGenerationFindFirst,
+      },
+      projects: {
+        findMany: async () => [],
       },
     },
   },
@@ -152,6 +159,8 @@ describe('generation CRUD server actions', () => {
     expect(mockDelete).toHaveBeenCalled()
     expect(mockInvalidateGenerationPublicCache).toHaveBeenCalledWith({
       previousGenerationName: '10th',
+      projectIds: [],
+      sessionIds: [],
     })
     expect(mockRedirect).toHaveBeenCalledWith('/admin/generations')
   })

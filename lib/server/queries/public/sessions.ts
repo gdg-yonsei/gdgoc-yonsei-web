@@ -277,11 +277,14 @@ async function getSharedSessionById(
   })
 }
 
-/** 공개된 세션 상세. UUID가 아니거나 아직 끝나지 않았거나 비공개면 `undefined`. */
+/**
+ * 공개된 세션 상세. UUID가 아니거나 아직 끝나지 않았거나 비공개면 `undefined`.
+ * 캐시된 목록으로 거르지 않고 id를 소문자로 맞추는 이유는 `getProjectById`와 같다.
+ */
 export function getSessionById(sessionId: string, visibilityBucket: string) {
   if (!isUuid(sessionId)) {
     return Promise.resolve(undefined)
   }
 
-  return getSessionByIdForRequest(sessionId, visibilityBucket)
+  return getSessionByIdForRequest(sessionId.toLowerCase(), visibilityBucket)
 }

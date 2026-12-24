@@ -64,7 +64,8 @@ export const partTools = [
   defineTool({
     name: 'create_part',
     title: 'Create part',
-    description: 'Creates a part in a generation you manage.',
+    description:
+      'Creates a part in a generation you manage. Unless you are a LEAD, you can only add approved members who share one of your generations or who belong to no generation yet.',
     scope: 'gyms:write',
     gate: [{ action: 'post', resource: 'parts' }],
     input: z.object({
@@ -90,7 +91,7 @@ export const partTools = [
     name: 'update_part',
     title: 'Update part',
     description:
-      'Updates a part. Send only the fields to change; member lists replace the current Primary/Secondary members when given.',
+      'Updates a part. Send only the fields to change; member lists replace the current Primary/Secondary members when given. Unless you are a LEAD, you can only add approved members who share one of your generations or who belong to no generation yet; current members can stay.',
     scope: 'gyms:write',
     gate: [{ action: 'put', resource: 'parts' }],
     input: z.object({

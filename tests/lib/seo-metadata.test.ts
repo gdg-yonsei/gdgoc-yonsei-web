@@ -137,4 +137,27 @@ describe('JSON-LD serialization', () => {
     expect(serialized).not.toContain('<')
     expect(serialized).toContain('\\u003c/script>')
   })
+
+  it('summarizes a hostile 100,000-character description without stalling', () => {
+    for (const filler of ['[', '![', '<', '[a](', '[a]']) {
+      const hostile = filler.repeat(Math.ceil(100_000 / filler.length))
+      const started = performance.now()
+      const summary = summarizeForMetadata(hostile, 'fallback')
+
+      // 줄이기 전에 정규식을 돌리면 '[' 10만 자 하나에 몇 초가 걸린다.
+      expect(performance.now() - started, filler).toBeLessThan(2_000)
+      expect(summary.length, filler).toBeLessThanOrEqual(160)
+    }
+  })
+
+  it('still strips markdown from the part of a long description it keeps', () => {
+    const summary = summarizeForMetadata(
+      `![cover](https://image.gdgyonsei.moveto.kr/projects/a.webp) **Hello** [docs](https://example.com) ${'word '.repeat(30_000)}`,
+      'fallback'
+    )
+
+    expect(summary.startsWith('Hello docs word word')).toBe(true)
+    expect(summary.endsWith('…')).toBe(true)
+    expect(summary.length).toBeLessThanOrEqual(160)
+  })
 })

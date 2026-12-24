@@ -1,4 +1,5 @@
 // Cache Components 스트리밍은 notFound 전에 200을 보낼 수 있어 proxy가 공개·승인된 관리자 상세의 404를 보장한다.
+// 공개 기수·상세 URL은 요청 헤더·메서드와 무관하게 여기서 확인해, 없는 URL이 페이지·이미지 캐시 항목을 만들지 못하게 한다.
 // 관리자 언어는 rewrite 뒤 헤더·쿠키로 전달한다. API·인증·디스커버리·폰트·정적 파일은 지역화하지 않는다.
 import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
@@ -68,7 +69,21 @@ type PublicRouteIdentity =
   | { kind: 'project'; generation: string; id: string }
   | { kind: 'session'; generation: string; id: string }
 
-// RSC 내비게이션은 상태 코드가 화면에 드러나지 않아 페이지에 맡긴다. 존재 확인은 GET·HEAD HTML 요청만 한다.
+// `app/(home)/[lang]` 아래의 페이지 폴더. 언어가 아닌 접두사(/api, /auth, /fonts …) 뒤에 오면
+// 라우터가 접두사를 언어로 받아 공개 페이지를 그리므로 404로 답한다. 이 이름으로 시작하는 API·인증 경로는 만들지 않는다.
+const LOCALIZED_PAGE_SECTIONS = new Set([
+  'calendar',
+  'member',
+  'privacy-policy',
+  'project',
+  'session',
+  'terms-of-service',
+])
+
+// 기수 폴더의 정적 소셜 이미지(`opengraph-image-<해시>.png`)는 기수만 확인한다.
+const GENERATION_IMAGE_FILE = /^(?:opengraph|twitter)-image[-.]/
+
+// 관리자 상세는 상태 코드가 화면에 드러나는 GET·HEAD HTML 요청만 확인한다. 권한은 페이지가 따로 검증한다.
 function isDocumentRequest(request: NextRequest) {
   return (
     ['GET', 'HEAD'].includes(request.method) &&
@@ -95,40 +110,26 @@ async function adminRouteNotFound(request: NextRequest, adminPathname: string) {
   return NextResponse.rewrite(notFoundUrl)
 }
 
+// 기수 세그먼트가 있는 공개 경로는 길이와 무관하게(소셜 이미지 URL 포함) 확인 대상이다.
+// 클라이언트가 고르는 Accept 헤더나 메서드로 건너뛸 수 없어야 한다.
 function getPublicRouteIdentity(
-  request: NextRequest
-): PublicRouteIdentity | null {
-  if (!isDocumentRequest(request)) {
-    return null
-  }
-
-  const segments = request.nextUrl.pathname.split('/').filter(Boolean)
-  const [locale, section, generation, id] = segments
-
-  if (!isLocale(locale) || !generation) {
-    return null
-  }
+  pathname: string
+): PublicRouteIdentity | 'not-found' | null {
+  const [locale, section, generation, id] = pathname.split('/').filter(Boolean)
 
   if (
-    segments.length === 3 &&
-    (section === 'member' || section === 'project' || section === 'session')
+    !isLocale(locale) ||
+    !generation ||
+    (section !== 'member' && section !== 'project' && section !== 'session')
   ) {
+    return null
+  }
+
+  if (section === 'member' || !id || GENERATION_IMAGE_FILE.test(id)) {
     return { kind: 'generation', generation }
   }
 
-  if (segments.length !== 4 || !id) {
-    return null
-  }
-
-  if (section === 'project') {
-    return { kind: 'project', generation, id }
-  }
-
-  if (section === 'session') {
-    return { kind: 'session', generation, id }
-  }
-
-  return null
+  return isUuid(id) ? { kind: section, generation, id } : 'not-found'
 }
 
 // 세션 존재 확인은 공개 페이지와 같은 웹사이트 표시·종료 기준을 적용한다.
@@ -141,10 +142,6 @@ async function publicRouteExists(identity: PublicRouteIdentity) {
       .limit(1)
 
     return match.length > 0
-  }
-
-  if (!isUuid(identity.id)) {
-    return false
   }
 
   if (identity.kind === 'project') {
@@ -243,17 +240,20 @@ export async function proxy(request: NextRequest) {
   const useSecureCookie = process.env.NODE_ENV === 'production'
 
   if (
-    pathname === '/api' ||
+    // matcher가 `/_next/` 아래에서는 공개 페이지 이름으로 시작하는 경로만 보낸다.
+    pathname.startsWith('/_next/') ||
+    // 실제 API 핸들러는 matcher가 걸러 여기 오지 않는다. 오는 것은 핸들러가 없는 `/api/…`뿐이다.
     pathname.startsWith('/api/') ||
     // OAuth/MCP 디스커버리 문서(RFC 8414, RFC 9728)는 고정 경로여야 한다.
     pathname.startsWith('/.well-known/') ||
-    pathname === '/auth' ||
     pathname.startsWith('/auth/') ||
     // 정적 폰트 파일(Pretendard 서브셋 92개)에는 언어 세그먼트를 붙이면 안 된다.
     pathname.startsWith('/fonts/') ||
     UNLOCALIZED_PUBLIC_PATHS.has(pathname)
   ) {
-    return NextResponse.next()
+    return LOCALIZED_PAGE_SECTIONS.has(pathname.split('/')[2] ?? '')
+      ? publicRouteNotFound(request)
+      : NextResponse.next()
   }
 
   const pathnameSegments = pathname.split('/')
@@ -320,9 +320,26 @@ export async function proxy(request: NextRequest) {
     return response
   }
 
-  const publicRouteIdentity = getPublicRouteIdentity(request)
-  if (publicRouteIdentity && !(await publicRouteExists(publicRouteIdentity))) {
+  const publicRouteIdentity = getPublicRouteIdentity(pathname)
+  if (publicRouteIdentity === 'not-found') {
     return publicRouteNotFound(request)
+  }
+  if (publicRouteIdentity) {
+    // 대소문자만 다른 id는 같은 항목이다. 표기마다 페이지 캐시가 생기지 않게 소문자 URL 하나로 모은다.
+    if (
+      publicRouteIdentity.kind !== 'generation' &&
+      publicRouteIdentity.id !== publicRouteIdentity.id.toLowerCase()
+    ) {
+      const canonicalUrl = request.nextUrl.clone()
+      canonicalUrl.pathname = pathname.replace(
+        publicRouteIdentity.id,
+        publicRouteIdentity.id.toLowerCase()
+      )
+      return NextResponse.redirect(canonicalUrl, 308)
+    }
+    if (!(await publicRouteExists(publicRouteIdentity))) {
+      return publicRouteNotFound(request)
+    }
   }
 
   const pathnameIsMissingLocale = i18n.locales.every(
@@ -343,5 +360,13 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // 알려진 정적 파일만 별도 처리해 점이 든 임의 경로도 지역화한다. 언어별 색인 중복을 막는다.
-  matcher: ['/((?!_next/).*)'],
+  // `/_next/` 자산은 건너뛰되, `[lang]`이 `_next`를 언어로 받을 수 있는 공개 페이지 모양의 경로는 proxy가 404로 막는다.
+  // API 라우트 핸들러(`app/api`의 폴더)도 건너뛴다. Next는 proxy가 도는 요청의 본문을 핸들러보다 먼저 메모리에 담으므로
+  // (proxyClientMaxBodySize까지), 여기를 지나면 익명 엔드포인트가 본문을 읽으며 거는 작은 상한이 소용없어진다.
+  // proxy는 이 경로들에서 하는 일이 없고(보안 헤더는 next.config.ts가 붙인다), 그 밖의 `/api/…`는 계속 받아 404를 보장한다.
+  // `app/api`에 폴더를 더하면 이 목록에도 더한다(tests/proxy-public-routes.test.ts가 확인한다).
+  matcher: [
+    '/((?!_next/|api/(?:admin|auth|mcp|pulse)(?:/|$)).*)',
+    '/_next/:section(calendar|member|privacy-policy|project|session|terms-of-service)/:path*',
+  ],
 }

@@ -10,12 +10,13 @@ import {
   getMembers,
   type AdminMemberListItem,
 } from '@/lib/server/fetcher/admin/get-members'
+import { logger } from '@/lib/server/logger'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
+import { cleanupDeletedResource } from '@/lib/server/services/admin/deleted-resource-cleanup'
 import {
   authorize,
-  canChangeMemberEmail,
   canEditMember,
-  emailVerifiedAfterChange,
+  resolveEmailChange,
   sharesGenerationWith,
 } from '@/lib/server/services/admin/authorize'
 import { authorizeAccess } from '@/lib/server/services/admin/authorize-access'
@@ -23,6 +24,7 @@ import {
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
 } from '@/lib/server/services/admin/images/shared'
+import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
 import { resolveRequestedGenerationScope } from '@/lib/server/services/admin/generation-scope'
 import {
   fail,
@@ -153,6 +155,7 @@ export async function getMemberForEdit(
   return member ? ok(member) : fail('NOT_FOUND', NOT_FOUND)
 }
 
+// 이메일은 넣지 않는다. MCP 부분 수정이 읽어 둔 주소를 그대로 되돌려 쓰지 않게 한다.
 export function memberToInput(detail: MemberRecord): MemberInput {
   return {
     name: detail.name,
@@ -160,7 +163,6 @@ export function memberToInput(detail: MemberRecord): MemberInput {
     firstNameKo: detail.firstNameKo ?? '',
     lastName: detail.lastName ?? '',
     lastNameKo: detail.lastNameKo ?? '',
-    email: detail.email,
     githubId: detail.githubId,
     instagramId: detail.instagramId,
     linkedInId: detail.linkedInId,
@@ -213,11 +215,42 @@ export async function authorizeMemberEdit(
   return ok({ ...target, image: target.image ?? null })
 }
 
-/** 멤버 정보를 갱신한다. 역할 필드는 역할 변경 권한이 있을 때만 반영한다. */
+/**
+ * 프로필 사진을 바꾸거나 지운 뒤(계정 삭제 포함) 더는 쓰이지 않는 예전 사진을 R2에서 지운다.
+ * 사진은 공개 버킷에 있어, 지우지 않으면 주소를 아는 사람이 계속 내려받을 수 있다.
+ * 외부 아바타 URL과 다른 행이 아직 쓰는 객체는 `cleanupDeletedResource`가 남긴다.
+ * DB는 이미 커밋됐으므로 정리 실패는 로그만 남기고 호출한 작업을 실패로 만들지 않는다.
+ */
+export async function cleanupReplacedProfileImage(
+  userId: string,
+  previousImage: string | null | undefined,
+  nextImage: string | null | undefined
+): Promise<void> {
+  if (!previousImage || previousImage === nextImage) return
+
+  try {
+    await cleanupDeletedResource({
+      dataType: 'users',
+      dataId: userId,
+      images: [],
+      mainImage: previousImage,
+      // 캐시는 호출부가 이미 무효화했다.
+      invalidateCache: () => undefined,
+    })
+  } catch (error) {
+    logger.error('admin.members.profile-image-cleanup', error, { userId })
+  }
+}
+
+/**
+ * 멤버 정보를 갱신한다. 역할 필드는 역할 변경 권한이 있을 때만 반영한다.
+ * `renderedEmail`은 웹 폼이 그려질 때의 이메일이다. 이메일을 바꾸려면 저장된 값과 같아야 한다.
+ */
 export async function updateMember(
   actor: Actor,
   memberId: string,
-  input: unknown
+  input: unknown,
+  { renderedEmail }: { renderedEmail?: string | null } = {}
 ): Promise<ServiceResult<{ id: string }>> {
   const editable = await authorizeMemberEdit(actor, memberId)
   if (!editable.ok) return editable
@@ -226,11 +259,12 @@ export async function updateMember(
   const parsed = memberValidation.safeParse(input)
   if (!parsed.success) return fromZodError(parsed.error)
 
-  // 검증 스키마가 이메일을 소문자로 맞추므로 대소문자만 다른 값은 변경으로 보지 않는다.
-  const emailChanged = parsed.data.email !== target.email.toLowerCase()
-  if (emailChanged && !canChangeMemberEmail(actor, memberId)) {
-    return fail('FORBIDDEN', "Only a LEAD can change another member's email.")
-  }
+  const emailChange = resolveEmailChange(actor, memberId, {
+    stored: target.email,
+    submitted: parsed.data.email,
+    rendered: renderedEmail,
+  })
+  if (!emailChange.ok) return emailChange
   if (
     findUnacceptableImages([parsed.data.profileImage], [target.image], 'users')
       .length > 0
@@ -239,6 +273,12 @@ export async function updateMember(
       profileImage: [UNACCEPTABLE_IMAGE],
     })
   }
+  const stored = await verifyUploadedImages(
+    [parsed.data.profileImage],
+    [target.image],
+    'users'
+  )
+  if (!stored.ok) return stored
 
   const {
     name,
@@ -246,7 +286,6 @@ export async function updateMember(
     firstNameKo,
     lastName,
     lastNameKo,
-    email,
     githubId,
     instagramId,
     linkedInId,
@@ -274,15 +313,16 @@ export async function updateMember(
           lastName,
           lastNameKo,
           // 바뀐 주소는 소유를 확인하지 않았으므로 확인 상태를 다시 정한다.
-          ...(emailChanged
-            ? { email, emailVerified: emailVerifiedAfterChange(actor) }
-            : {}),
+          ...(emailChange.data ?? {}),
           githubId,
           instagramId,
           linkedInId,
           major,
           studentId: studentId ? Number(studentId) : null,
-          telephone: telephone?.replaceAll('-', '').replaceAll(' ', ''),
+          // 지운 번호는 null로 써야 한다. undefined는 UPDATE에서 빠져 예전 번호가 남는다.
+          telephone: telephone
+            ? telephone.replaceAll('-', '').replaceAll(' ', '')
+            : null,
           ...(canChangeRole && role ? { role } : {}),
           updatedAt: new Date(),
           isForeigner,
@@ -294,6 +334,7 @@ export async function updateMember(
         memberId,
         generationNames,
       })
+      await cleanupReplacedProfileImage(memberId, target.image, profileImage)
 
       return ok({ id: memberId })
     },
@@ -323,6 +364,12 @@ export async function updateMemberProfileImage(
       profileImage: [UNACCEPTABLE_IMAGE],
     })
   }
+  const stored = await verifyUploadedImages(
+    [profileImage],
+    [editable.data.image],
+    'users'
+  )
+  if (!stored.ok) return stored
 
   return withDbErrors(
     'api.admin.members.profile-image',
@@ -335,6 +382,11 @@ export async function updateMemberProfileImage(
         .where(eq(users.id, memberId))
 
       invalidateMemberPublicCache({ memberId, generationNames })
+      await cleanupReplacedProfileImage(
+        memberId,
+        editable.data.image,
+        profileImage
+      )
 
       return ok({ id: memberId })
     },
@@ -433,6 +485,10 @@ export async function deleteMember(
     'admin.members.delete-pending',
     async () => {
       const generationNames = await getGenerationNamesForUserId(userId)
+      const deleted = await db.query.users.findFirst({
+        where: eq(users.id, userId),
+        columns: { image: true },
+      })
 
       await db.delete(users).where(eq(users.id, userId))
 
@@ -440,6 +496,7 @@ export async function deleteMember(
         memberId: userId,
         generationNames,
       })
+      await cleanupReplacedProfileImage(userId, deleted?.image, null)
 
       return ok({ id: userId })
     },

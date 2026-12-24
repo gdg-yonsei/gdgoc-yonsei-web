@@ -30,6 +30,9 @@ vi.mock('@/db', () => ({
   db: mockDb,
 }))
 
+const mockConnection = vi.fn(async () => undefined)
+vi.mock('next/server', () => ({ connection: mockConnection }))
+
 vi.mock('@/lib/server/cache', async () => {
   const actual =
     await vi.importActual<typeof import('@/lib/server/cache')>(
@@ -53,6 +56,25 @@ function createSelectChainWithOrderByResult(result: unknown) {
   }
 
   return chain
+}
+
+/** `getProjectShowcase()`가 읽는 행. 상세 조회는 이 목록에 있는 id만 받는다. */
+function showcaseRow(id: string, generation = '25-26') {
+  return {
+    id,
+    name: `Project ${id}`,
+    nameKo: null,
+    description: 'desc',
+    descriptionKo: null,
+    mainImage: '/project-default.png',
+    repoUrl: null,
+    demoUrl: null,
+    createdAt: new Date('2025-03-01T00:00:00.000Z'),
+    updatedAt: new Date('2025-04-01T00:00:00.000Z'),
+    generation: { id: 1, name: generation, startDate: '2025-03-01' },
+    projectsToTags: [],
+    usersToProjects: [],
+  }
 }
 
 function createSelectChainWithJoinResult(result: unknown) {
@@ -95,6 +117,33 @@ describe('public queries', () => {
     expect(mockOrderBy).toHaveBeenCalledTimes(1)
   })
 
+  it('finds a generation that the cached list does not have yet by reading the database', async () => {
+    const stale = [{ id: 2, name: '2nd' }]
+    const fresh = [...stale, { id: 3, name: '3rd' }]
+    const { findGeneration } =
+      await import('@/lib/server/queries/public/generations')
+
+    // 목록에 있으면 캐시된 목록만 쓴다. prerender가 요청 시점 렌더링으로 바뀌지 않아야 한다.
+    mockSelect.mockReturnValueOnce(createSelectChainWithOrderByResult(stale))
+    await expect(findGeneration('2nd')).resolves.toEqual({
+      current: stale[0],
+      generations: stale,
+    })
+    expect(mockConnection).not.toHaveBeenCalled()
+
+    mockSelect
+      .mockReturnValueOnce(createSelectChainWithOrderByResult(stale))
+      .mockReturnValueOnce(createSelectChainWithOrderByResult(fresh))
+    await expect(findGeneration('3rd')).resolves.toEqual({
+      current: fresh[1],
+      generations: fresh,
+    })
+    expect(mockConnection).toHaveBeenCalledTimes(1)
+
+    mockSelect.mockReturnValue(createSelectChainWithOrderByResult(fresh))
+    await expect(findGeneration('4th')).resolves.toBeNull()
+  })
+
   it('fetches projects list with generation metadata only', async () => {
     const createdAt = new Date('2026-01-01T00:00:00.000Z')
     const updatedAt = new Date('2026-01-02T00:00:00.000Z')
@@ -131,6 +180,7 @@ describe('public queries', () => {
 
   it('fetches project detail with contributor relation', async () => {
     const projectId = '4ef0a326-52ec-4da5-b204-9a67c7332a0f'
+    mockProjectsFindMany.mockResolvedValue([showcaseRow(projectId)])
     mockProjectsFindFirst.mockResolvedValue({ id: projectId })
     const { getProjectById } =
       await import('@/lib/server/queries/public/projects')
@@ -195,8 +245,60 @@ describe('public queries', () => {
     expect(mockCacheQuery).not.toHaveBeenCalled()
   })
 
+  // 목록은 prerender 때의 값이 남아 있을 수 있다. 목록으로 거르면 방금 만든 글이 404가 된다.
+  it('reads a new project that the cached list does not have yet', async () => {
+    const projectId = '4ef0a326-52ec-4da5-b204-9a67c7332a0f'
+    mockProjectsFindMany.mockResolvedValue([])
+    mockProjectsFindFirst.mockResolvedValue({ id: projectId })
+    const { getProjectById } =
+      await import('@/lib/server/queries/public/projects')
+
+    await expect(getProjectById(projectId)).resolves.toEqual({ id: projectId })
+    expect(mockProjectsFindMany).not.toHaveBeenCalled()
+  })
+
+  it('reads an upper-case project id under the canonical lower-case key and tag', async () => {
+    const projectId = '4ef0a326-52ec-4da5-b204-9a67c7332a0f'
+    mockProjectsFindMany.mockResolvedValue([showcaseRow(projectId)])
+    mockProjectsFindFirst.mockResolvedValue({ id: projectId })
+    const { getProjectById } =
+      await import('@/lib/server/queries/public/projects')
+
+    await expect(getProjectById(projectId.toUpperCase())).resolves.toEqual({
+      id: projectId,
+    })
+    expect(mockCacheQuery).toHaveBeenCalledWith('projectDetail', [
+      `project:item:${projectId}:en`,
+      'project:items:en',
+      `project:item:${projectId}:ko`,
+      'project:items:ko',
+    ])
+  })
+
+  it('reads a new generation that the cached generation list does not have yet', async () => {
+    mockSelect.mockReturnValue(createSelectChainWithOrderByResult([]))
+    mockProjectsFindMany.mockResolvedValue([
+      showcaseRow('4ef0a326-52ec-4da5-b204-9a67c7332a0f'),
+    ])
+    const { getGenerationProjectShowcase } =
+      await import('@/lib/server/queries/public/projects')
+
+    await expect(
+      getGenerationProjectShowcase('new-generation')
+    ).resolves.toHaveLength(1)
+    expect(mockCacheQuery).not.toHaveBeenCalledWith(
+      'generationIndex',
+      expect.anything()
+    )
+  })
+
   it('shares visible session detail data across locales', async () => {
     const sessionId = '6bf4a326-52ec-4da5-b204-9a67c7332a0f'
+    mockSelect.mockReturnValue(
+      createSelectChainWithOrderByResult([
+        { id: sessionId, generationName: '25-26' },
+      ])
+    )
     mockSessionsFindFirst.mockResolvedValue({ id: sessionId })
     const { getSessionById } =
       await import('@/lib/server/queries/public/sessions')
@@ -232,6 +334,24 @@ describe('public queries', () => {
         },
       })
     )
+  })
+
+  it('reads a session the cached archive does not have yet, under its lower-case id', async () => {
+    const sessionId = '6bf4a326-52ec-4da5-b204-9a67c7332a0f'
+    mockSelect.mockReturnValue(createSelectChainWithOrderByResult([]))
+    mockSessionsFindFirst.mockResolvedValue({ id: sessionId })
+    const { getSessionById } =
+      await import('@/lib/server/queries/public/sessions')
+
+    await expect(
+      getSessionById(sessionId.toUpperCase(), '2026-03-07T00:00:00.000Z')
+    ).resolves.toEqual({ id: sessionId })
+    expect(mockCacheQuery).toHaveBeenCalledWith('sessionDetail', [
+      `session:item:${sessionId}:en`,
+      'session:items:en',
+      `session:item:${sessionId}:ko`,
+      'session:items:ko',
+    ])
   })
 
   it('rejects a malformed session id before querying Postgres', async () => {

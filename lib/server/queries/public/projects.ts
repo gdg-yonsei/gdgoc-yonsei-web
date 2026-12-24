@@ -200,11 +200,15 @@ async function getSharedProjectById(projectId: string) {
   })
 }
 
-/** 프로젝트 상세(본문·이미지 포함). UUID가 아니면 DB를 조회하지 않고 `undefined`. */
+/**
+ * 프로젝트 상세(본문·이미지 포함). UUID가 아니면 DB를 조회하지 않고 `undefined`.
+ * 없는 id의 URL은 `proxy.ts`가 DB로 확인해 막는다. 캐시된 목록으로 거르지 않는다. 목록은 prerender 때의 값이
+ * 남아 있을 수 있어 방금 만든 프로젝트가 404가 된다. id는 소문자로 맞춰 표기마다 캐시 키가 생기지 않게 한다.
+ */
 export function getProjectById(projectId: string) {
   if (!isUuid(projectId)) {
     return Promise.resolve(undefined)
   }
 
-  return getProjectByIdForRequest(projectId)
+  return getProjectByIdForRequest(projectId.toLowerCase())
 }

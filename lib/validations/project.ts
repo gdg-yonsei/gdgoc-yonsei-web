@@ -11,6 +11,10 @@ import {
   MAX_URL_LENGTH,
 } from '@/lib/validations/limits'
 import {
+  EMPHASIS_FLOOD_MESSAGE,
+  hasEmphasisFlood,
+} from '@/lib/validations/markdown'
+import {
   MAX_PROJECT_TAGS,
   MAX_TAG_LENGTH,
   dedupeTags,
@@ -61,12 +65,20 @@ export const projectValidation = z.object({
     .string()
     .trim()
     .nonempty('Content is required')
-    .max(MAX_BODY_LENGTH, 'Content is too long'),
+    .max(MAX_BODY_LENGTH, 'Content is too long')
+    .refine(
+      (value) => !hasEmphasisFlood(value),
+      `Content ${EMPHASIS_FLOOD_MESSAGE}`
+    ),
   contentKo: z
     .string()
     .trim()
     .nonempty('Korean Content is required')
-    .max(MAX_BODY_LENGTH, 'Korean Content is too long'),
+    .max(MAX_BODY_LENGTH, 'Korean Content is too long')
+    .refine(
+      (value) => !hasEmphasisFlood(value),
+      `Korean Content ${EMPHASIS_FLOOD_MESSAGE}`
+    ),
   mainImage: z
     .string()
     .trim()

@@ -43,6 +43,11 @@ vi.mock('@/lib/server/cache', () => ({
   invalidateMemberPublicCache: mockInvalidateMemberPublicCache,
 }))
 
+// 새 이미지의 R2 객체 확인은 services/image-verify.test.ts가 검증한다. 여기서는 통과시킨다.
+vi.mock('@/lib/server/services/admin/images/verify', () => ({
+  verifyUploadedImages: vi.fn(async () => ({ ok: true, data: undefined })),
+}))
+
 vi.mock('@/lib/server/services/admin/cache-context', () => ({
   getGenerationNamesForUserId: mockGetGenerationNamesForUserId,
 }))
@@ -136,6 +141,8 @@ describe('members CRUD server actions', () => {
       lastName: 'Member',
       lastNameKo: '멤버',
       email: 'updated-member@example.com',
+      // 폼이 그려질 때의 주소. 저장된 주소와 같아야 이메일을 바꿀 수 있다.
+      renderedEmail: 'pending-1@example.com',
       githubId: 'updated-gh',
       instagramId: 'updated-ig',
       linkedInId: 'https://linkedin.com/in/updated',
@@ -151,6 +158,8 @@ describe('members CRUD server actions', () => {
 
     expect(mockUpdateSet).toHaveBeenCalledWith(
       expect.objectContaining({
+        email: 'updated-member@example.com',
+        emailVerified: true,
         telephone: '01012345678',
         role: 'CORE',
       })
@@ -160,6 +169,36 @@ describe('members CRUD server actions', () => {
       generationNames: ['5th'],
     })
     expect(mockRedirect).toHaveBeenCalledWith('/admin/members/member-1')
+  })
+
+  it('shows a conflict instead of saving when the email changed after the form was rendered', async () => {
+    mockGetUserRole.mockResolvedValue('LEAD')
+    mockUserFindFirst.mockResolvedValue({
+      id: 'member-1',
+      role: 'MEMBER',
+      email: 'changed-by-member@example.com',
+      image: null,
+    })
+
+    const { updateMemberAction } =
+      await import('@/app/(admin)/admin/members/[memberId]/edit/actions')
+
+    const formData = createFormData({
+      name: 'member',
+      firstName: 'Mem',
+      firstNameKo: '멤',
+      lastName: 'Ber',
+      lastNameKo: '버',
+      email: 'victim@example.com',
+      renderedEmail: 'victim@example.com',
+      isForeigner: 'false',
+    })
+
+    await expect(
+      updateMemberAction('member-1', { error: '' }, formData)
+    ).resolves.toEqual({ error: expect.stringContaining('Reload') })
+    expect(mockUpdate).not.toHaveBeenCalled()
+    expect(mockRedirect).not.toHaveBeenCalled()
   })
 
   it('updates member profile without role field when role permission is denied', async () => {

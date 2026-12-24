@@ -1,6 +1,7 @@
 /** 비공개 세션이거나 URL의 기수가 실제 기수와 다르면 404다. */
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { connection } from 'next/server'
 import { Suspense } from 'react'
 import JsonLd from '@/app/components/json-ld'
 import PageTransition from '@/app/components/site/page-transition'
@@ -10,6 +11,7 @@ import {
   archiveCommonCopy,
   sessionArchiveCopy,
 } from '@/lib/contents/archive-copy'
+import { getSessionVisibilityBucket } from '@/lib/server/cache/policy'
 import { getCachedSessionVisibilityBucket } from '@/lib/server/cache/session-visibility'
 import {
   getSessionArchive,
@@ -22,7 +24,10 @@ import {
   getSiteUrl,
   summarizeForMetadata,
 } from '@/lib/seo/metadata'
-import { formatSessionShortDate } from '@/lib/format/datetime'
+import {
+  formatSessionShortDate,
+  sessionWallClockNow,
+} from '@/lib/format/datetime'
 import {
   breadcrumbList,
   sessionEvent,
@@ -42,17 +47,22 @@ import { generationPath, sessionPath } from '@/lib/site/routes'
 
 type Props = PageProps<'/[lang]/session/[generation]/[sessionId]'>
 
+// 캐시된 공개 기준 시각은 prerender 때의 값이 남아 있을 수 있다. 그 시각에 비공개면 요청 시점의 시각으로
+// 다시 확인한다. 그러지 않으면 배포 뒤에 끝난 세션을 처음 여는 사람이 404를 본다.
 async function loadSession(sessionId: string, generation: string) {
-  const visibilityBucket = await getCachedSessionVisibilityBucket()
-  const [session, archive] = await Promise.all([
-    getSessionById(sessionId, visibilityBucket),
-    getSessionArchive(visibilityBucket),
-  ])
+  let visibilityBucket = await getCachedSessionVisibilityBucket()
+  let session = await getSessionById(sessionId, visibilityBucket)
+
+  if (!session) {
+    await connection()
+    visibilityBucket = getSessionVisibilityBucket(sessionWallClockNow())
+    session = await getSessionById(sessionId, visibilityBucket)
+  }
 
   if (!session || session.part?.generation?.name !== generation) {
     return null
   }
-  return { session, archive }
+  return { session, archive: await getSessionArchive(visibilityBucket) }
 }
 
 function fallbackDescription(

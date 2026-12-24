@@ -50,14 +50,18 @@ export default async function AdminPage() {
     [
       resolveAdminGenerationScope(session.user.id),
       hasPermission(session.user.id, 'post', 'sessions'),
-      hasPermission(session.user.id, 'put', 'members'),
+      // 가입 승인은 멤버 수정(put members)이 아니라 역할 변경 권한이다. CORE에게는 없다.
+      hasPermission(session.user.id, 'put', 'membersRole'),
     ]
   )
   const scope = resolvedScope?.scope ?? null
+  // 범위가 null이면 접근할 수 있는 기수가 없는 것이다. "전체 기수"로 표시하지 않는다.
   const scopeLabel =
     scope?.kind === 'generation'
       ? (resolvedScope?.selectedGeneration?.name ?? null)
-      : t.allGenerations
+      : scope
+        ? t.allGenerations
+        : null
 
   return (
     <AdminDefaultLayout className={'gap-6'}>

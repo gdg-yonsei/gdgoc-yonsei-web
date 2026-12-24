@@ -151,6 +151,12 @@ export async function connectAs(
           .innerText()
         throw new Error(`consent refused: ${reason}`)
       }
+      // gyms:admin은 기본으로 꺼져 있다. 요청한 권한 중 화면에 나온 것은 직접 켠다.
+      for (const scope of scopes) {
+        const checkbox = page.getByRole('checkbox', { name: scope })
+        if ((await checkbox.count()) > 0) await checkbox.check()
+      }
+      // Allow는 화면이 보이고 포커스된 뒤 잠시 지나야 켜진다. click이 켜질 때까지 기다린다.
       await allow.click()
     }
     // 콜백은 route 가 가로채 기록한다. 탐색 완료 이벤트는 가로채기와 경합하므로 값만 기다린다.

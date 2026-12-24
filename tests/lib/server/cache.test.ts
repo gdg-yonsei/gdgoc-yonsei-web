@@ -62,6 +62,38 @@ describe('cache utilities', () => {
     expect(mockRevalidatePath).toHaveBeenCalledWith('/ko/project/6th/project-1')
   })
 
+  it('expires every project detail when a member changes', async () => {
+    const { invalidateMemberPublicCache } = await import('@/lib/server/cache')
+
+    invalidateMemberPublicCache({ memberId: 'u1', generationNames: ['5th'] })
+
+    // 프로젝트 상세 항목에는 참여자의 이름·사진·GitHub id가 들어 있다.
+    expect(mockUpdateTag).toHaveBeenCalledWith('project:items:en')
+    expect(mockUpdateTag).toHaveBeenCalledWith('project:items:ko')
+    expect(mockUpdateTag).toHaveBeenCalledWith('member:item:u1:en')
+  })
+
+  it('expires the details of a deleted generation along with its lists', async () => {
+    const { invalidateGenerationPublicCache } =
+      await import('@/lib/server/cache')
+
+    invalidateGenerationPublicCache({
+      previousGenerationName: '5th',
+      projectIds: ['p1', 'p2'],
+      sessionIds: ['s1'],
+    })
+
+    expect(mockUpdateTag).toHaveBeenCalledWith('project:generation:5th:en')
+    for (const tag of [
+      'project:item:p1:en',
+      'project:item:p2:ko',
+      'session:item:s1:en',
+      'session:item:s1:ko',
+    ]) {
+      expect(mockUpdateTag, tag).toHaveBeenCalledWith(tag)
+    }
+  })
+
   it('invalidates all public cache surfaces and sitemap path', async () => {
     const { invalidateAllPublicCache } = await import('@/lib/server/cache')
 

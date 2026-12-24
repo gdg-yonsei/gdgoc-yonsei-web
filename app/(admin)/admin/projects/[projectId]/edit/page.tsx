@@ -6,7 +6,7 @@ import { ChevronLeftIcon } from '@heroicons/react/24/outline'
 import { updateProjectAction } from '@/app/(admin)/admin/projects/[projectId]/edit/actions'
 import DataForm from '@/app/components/admin/data-form'
 import SubmitButton from '@/app/components/admin/submit-button'
-import { getMembers } from '@/lib/server/fetcher/admin/get-members'
+import { getProjectMemberOptions } from '@/lib/server/fetcher/admin/get-project-member-options'
 import { getTagNames } from '@/lib/server/services/admin/project-tags'
 import { Metadata } from 'next'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
@@ -16,7 +16,6 @@ import {
   canSwitchToGeneration,
 } from '@/lib/server/admin-generation-scope'
 import AdminGenerationScopeMismatchNotice from '@/app/components/admin/admin-generation-scope-mismatch-notice'
-import { dedupeById } from '@/lib/admin/member-options'
 import { savedVersionKey } from '@/lib/admin/form-version'
 import ProjectFormFields from '@/app/(admin)/admin/projects/_components/project-form-fields'
 import { connection } from 'next/server'
@@ -54,7 +53,7 @@ export default async function EditProjectPage({
     session?.user?.id
       ? resolveAdminGenerationScope(session.user.id)
       : Promise.resolve(null),
-    getMembers(null),
+    getProjectMemberOptions(),
     getTagNames(),
   ])
   const actualGeneration = projectData.generation
@@ -95,7 +94,7 @@ export default async function EditProjectPage({
             id: actualGeneration?.id ?? projectData.generationId,
             name: actualGeneration?.name,
           }}
-          members={dedupeById(membersList)}
+          members={membersList}
           tagNames={tagNames}
           project={projectData}
         />

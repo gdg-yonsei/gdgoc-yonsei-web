@@ -112,6 +112,38 @@ describe('withAudit', () => {
     )
   })
 
+  // jsonb는 짝 없는 서로게이트와 NUL을 거절한다. 그런 입력으로 변경은 하고 기록만 빠뜨릴 수 있었다.
+  it('still writes a row when the database rejects the recorded input', async () => {
+    insertValues.mockRejectedValueOnce(new Error('unsupported Unicode'))
+    await withAudit(
+      actor,
+      { tool: 'update_member' },
+      { memberId: 'm1', major: 'x' },
+      async () => ({ ok: true, data: null })
+    )
+    expect(insertValues).toHaveBeenCalledTimes(2)
+    expect(insertValues).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        tool: 'update_member',
+        outcome: 'ok',
+        targetId: 'm1',
+        input: { unrecorded: true },
+      })
+    )
+  })
+
+  it('bounds and cleans the target id taken from the input', async () => {
+    await withAudit(
+      actor,
+      { tool: 'remove_session_participant' },
+      { userId: `u\u0000${'x'.repeat(5_000)}` },
+      async () => ({ ok: false, code: 'NOT_FOUND', message: 'no' })
+    )
+    const { targetId } = insertValues.mock.calls[0]![0] as { targetId: string }
+    expect(targetId.startsWith('ux')).toBe(true)
+    expect(targetId.length).toBeLessThanOrEqual(128)
+  })
+
   it('returns the tool result even when the audit insert fails', async () => {
     insertValues.mockRejectedValue(new Error('db down'))
     await expect(
@@ -186,5 +218,62 @@ describe('sanitizeAuditInput embedded URLs', () => {
       description:
         'Slides: https://r2.example/a.pdf, see (https://example.com/p).',
     })
+  })
+})
+
+describe('sanitizeAuditInput limits', () => {
+  // 끝 문장부호를 찾는 정규식이 긴 URL 모양 문자열에서 길이의 제곱만큼 되짚었다.
+  it('handles a long run of punctuation after a URL quickly', () => {
+    const started = performance.now()
+    const sanitized = sanitizeAuditInput({
+      name: `https://${'.'.repeat(60_000)}x`,
+    }) as { name: string }
+    // 고치기 전에는 몇 초가 걸렸다. 바쁜 CI에서도 흔들리지 않게 넉넉히 잡는다.
+    expect(performance.now() - started).toBeLessThan(2_000)
+    expect(sanitized.name.length).toBeLessThan(2100)
+  })
+
+  it('keeps trailing punctuation outside a stripped URL', () => {
+    expect(sanitizeAuditInput('See https://example.com/p?token=t...')).toBe(
+      'See https://example.com/p...'
+    )
+  })
+
+  it('keeps only the first items of a long array and counts the rest', () => {
+    const sanitized = sanitizeAuditInput({
+      tags: Array.from({ length: 200_000 }, (_, index) => `tag-${index}`),
+    }) as { tags: string[] }
+    expect(sanitized.tags).toHaveLength(51)
+    expect(sanitized.tags[0]).toBe('tag-0')
+    expect(sanitized.tags.at(-1)).toBe('…[199950 more items]')
+  })
+
+  it('bounds the whole record, however the input is shaped', () => {
+    const wide = Object.fromEntries(
+      Array.from({ length: 5_000 }, (_, index) => [
+        `key-${index}`,
+        Array.from({ length: 50 }, () => 'x'.repeat(2_000)),
+      ])
+    )
+    let deep: unknown = 'leaf'
+    for (let level = 0; level < 5_000; level += 1) deep = [deep, { deep }]
+
+    for (const input of [wide, deep]) {
+      expect(JSON.stringify(sanitizeAuditInput(input)).length).toBeLessThan(
+        32 * 1024
+      )
+    }
+  })
+
+  it('repairs text that jsonb would reject', () => {
+    const sanitized = sanitizeAuditInput({
+      major: 'a\ud800b',
+      note: 'x\u0000y',
+      cut: `${'a'.repeat(2047)}😀tail`,
+      'key\u0000\udc00': 1,
+    })
+    const stored = JSON.stringify(sanitized)
+    expect(stored).not.toMatch(/\\u0000|\\ud[89a-f][0-9a-f]{2}/i)
+    expect(sanitized).toMatchObject({ major: 'a\ufffdb', note: 'xy' })
   })
 })

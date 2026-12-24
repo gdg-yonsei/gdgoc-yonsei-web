@@ -11,7 +11,7 @@ import {
   archiveCommonCopy,
   memberArchiveCopy,
 } from '@/lib/contents/archive-copy'
-import { getGenerationSummaries } from '@/lib/server/queries/public/generations'
+import { findGeneration } from '@/lib/server/queries/public/generations'
 import { getMembersByGeneration } from '@/lib/server/queries/public/members'
 import { getGenerationStaticParams } from '@/lib/server/queries/public/static-params'
 import { createLocalizedMetadata, getLocalizedUrl } from '@/lib/seo/metadata'
@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { generation } = await params
   const locale = await getLocale()
 
-  if (!(await getMembersByGeneration(generation))) {
+  if (!(await findGeneration(generation))) {
     notFound()
   }
 
@@ -47,13 +47,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function MemberGenerationPage({ params }: Props) {
   const { generation } = await params
   const locale = await getLocale()
-  const generations = await getGenerationSummaries()
-  const current = generations.find(({ name }) => name === generation)
+  const found = await findGeneration(generation)
 
-  if (!current) {
+  if (!found) {
     notFound()
   }
 
+  const { current, generations } = found
   const copy = memberArchiveCopy[locale]
   const common = archiveCommonCopy[locale]
 

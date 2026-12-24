@@ -61,6 +61,10 @@ export function getLanguageAlternates(path = ''): Record<string, string> {
   }
 }
 
+// 요약이 읽는 본문 앞부분의 길이. 아래 정규식은 짝이 없는 `[`·`<`가 이어지면 길이의 제곱만큼 걸리므로
+// 10만 자 본문을 그대로 넘기면 요청마다 몇 초씩 멈춘다. 마크업을 걷어 내도 요약 길이가 남는 넉넉한 값이다.
+const SUMMARY_SOURCE_LENGTH = 4_000
+
 // 본문이 비면 fallback을 쓰고, 설명을 줄일 때 가능하면 공백에서 끊어 단어를 보존한다.
 export function summarizeForMetadata(
   value: string | null | undefined,
@@ -68,6 +72,7 @@ export function summarizeForMetadata(
   maxLength = 160
 ): string {
   const normalized = (value || fallback)
+    .slice(0, SUMMARY_SOURCE_LENGTH)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]+>/g, ' ')

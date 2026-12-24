@@ -6,6 +6,7 @@ import { db } from '@/db'
 import { sessions } from '@/db/schema/sessions'
 import { userToSession } from '@/db/schema/user-to-session'
 import { runAfterResponse } from '@/lib/server/after-response'
+import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
 import { logger } from '@/lib/server/logger'
 import { isUuid } from '@/lib/server/queries/public/uuid'
 import {
@@ -26,6 +27,14 @@ import { NOT_FOUND } from '@/lib/server/services/admin/sessions/shared'
 
 class SessionFullError extends Error {}
 
+// 신청을 취소하면 곧바로 다시 신청할 수 있다. 같은 사람이 같은 세션에 신청과 취소를 되풀이해
+// 작성자 메일함을 채우지 못하도록, 작성자 알림은 사용자·세션 조합마다 하루에 한 번만 보낸다.
+// 운영이 단일 인스턴스라 메모리로 충분하다.
+const authorNotices = createMemoryRateLimiter({
+  limit: 1,
+  windowMs: 24 * 60 * 60 * 1000,
+})
+
 // 신청이 열려 있고 아직 끝나지 않은 세션이어야 한다.
 export async function registerForSession(
   actor: Actor,
@@ -43,7 +52,6 @@ export async function registerForSession(
   const sessionData = await db.query.sessions.findFirst({
     where: eq(sessions.id, sessionId),
     with: {
-      author: true,
       userToSession: true,
     },
   })
@@ -104,13 +112,14 @@ export async function registerForSession(
 
   // 알림 메일은 트랜잭션 커밋 뒤, 응답을 보낸 다음에 보낸다. 트랜잭션 안에서 외부
   // API를 호출하면 메일 지연이 잠금을 붙잡고, 실패 시 등록까지 롤백되기 때문이다.
-  const authorEmail = sessionData.author?.email
-  if (authorEmail) {
+  // 받는 사람(작성자의 주소와 현재 역할)은 보내기 직전에 알림 쪽에서 다시 읽는다.
+  const authorId = sessionData.authorId
+  if (authorId && authorNotices.consume(`${actor.userId}:${sessionId}`, 1)) {
     runAfterResponse(
       'admin.sessions.register.email',
       () =>
         sendNewParticipantEmail({
-          authorEmail,
+          authorId,
           participantId: actor.userId,
           session: sessionData,
         }),
