@@ -268,6 +268,57 @@ describe('importImageFromUrl', () => {
     expect(r2.streamImageToR2).not.toHaveBeenCalled()
   })
 
+  it('answers every failed download with one code and message', async () => {
+    const answers = []
+    for (const error of [
+      new UploadError('FETCH_FAILED', 'The host could not be resolved.'),
+      new UploadError(
+        'BLOCKED_URL',
+        'The URL resolves to a non-public address.'
+      ),
+      new UploadError('FETCH_FAILED', 'The remote server answered 500.'),
+      new UploadError('BLOCKED_URL', 'Only public https URLs are allowed.'),
+    ]) {
+      remote.fetchPublicImage.mockRejectedValueOnce(error)
+      answers.push(
+        await importImageFromUrl(core, {
+          target: 'projects',
+          url: 'https://redis/a.png',
+        })
+      )
+    }
+    expect(answers[0]).toMatchObject({ ok: false, code: 'VALIDATION' })
+    expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(
+      1
+    )
+  })
+
+  it('logs why a download failed without the query string of the URL', async () => {
+    const logged: unknown[][] = []
+    const spies = (['error', 'warn'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        logged.push(args)
+      })
+    )
+    const url = 'https://storage.example/a.png?X-Amz-Signature=secret'
+
+    remote.fetchPublicImage.mockRejectedValueOnce(
+      new UploadError(
+        'BLOCKED_URL',
+        'The URL resolves to a non-public address.'
+      )
+    )
+    await importImageFromUrl(core, { target: 'projects', url })
+    remote.fetchPublicImage.mockRejectedValueOnce(new Error('unexpected'))
+    await importImageFromUrl(core, { target: 'projects', url })
+
+    const text = JSON.stringify(logged)
+    expect(text).toContain('https://storage.example/a.png')
+    expect(text).toContain('non-public address')
+    expect(text).not.toContain('secret')
+    spies.forEach((spy) => spy.mockRestore())
+  })
+
   it('reports an oversized stream without leaving an object behind', async () => {
     remote.fetchPublicImage.mockResolvedValue({
       body: new ReadableStream(),
