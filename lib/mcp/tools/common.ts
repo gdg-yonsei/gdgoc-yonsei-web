@@ -3,6 +3,7 @@ import 'server-only'
 import { z } from 'zod'
 import { getImageEnv } from '@/lib/server/env'
 import { normalizeR2ImageObjectKey } from '@/lib/server/storage/object-key'
+import { MAX_ID_LENGTH, MAX_URL_LENGTH } from '@/lib/validations/limits'
 import {
   ok,
   type Actor,
@@ -27,6 +28,7 @@ export const listArgs = {
     .describe('Page size (1-200).'),
   cursor: z
     .string()
+    .max(16)
     .regex(/^\d+$/)
     .optional()
     .describe('nextCursor from the previous page.'),
@@ -83,11 +85,19 @@ export async function patchWith<Detail, Input extends object, Out>(
   return save(mergePatch(toInput(current.data), patch))
 }
 
+// 도구 스키마의 상한은 서비스 검증(lib/validations)과 같은 값이다. 스키마에 없으면 SDK가 큰 입력을
+// 항목마다 검사하고, 서비스가 거절한 입력이 감사 기록에 통째로 남는다.
+/** 사용자 ID 목록. 상한은 한 항목의 참가자·구성원 수다. */
+export function userIds(maxItems: number) {
+  return z.array(z.string().max(MAX_ID_LENGTH)).max(maxItems)
+}
+
 // 이미지 필드는 해당 접두사의 우리 R2 URL만 받는다. 외부 호스트는 공개 이미지가 깨질 수 있다.
 // 서비스도 같은 규칙을 다시 확인하며, 다른 항목이 아직 쓰는 객체는 정리 때 지우지 않는다.
 export function r2ImageUrl(prefix: 'sessions' | 'projects' | 'users') {
   return z
     .string()
+    .max(MAX_URL_LENGTH)
     .url()
     .refine(
       (value) => {

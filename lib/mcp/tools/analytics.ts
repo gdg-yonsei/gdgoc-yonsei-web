@@ -157,6 +157,7 @@ export const analyticsTools = [
         metrics: z
           .array(z.enum(SESSION_METRIC_KEYS))
           .min(1)
+          .max(SESSION_METRIC_KEYS.length)
           .optional()
           .describe('explore only.'),
         limit: z.number().int().min(1).max(100).default(50),
@@ -166,12 +167,16 @@ export const analyticsTools = [
       const filter = toFilter(input)
       const range = resolveDateRange(filter, new Date())
       const result = await getAnalyticsTable(actor, input.report, filter, {
-        dimensions: input.dimensions ?? ['channel'],
-        metrics: input.metrics ?? [
-          'users',
-          'sessions',
-          'engagementRate',
-          'avgEngagementSeconds',
+        dimensions: [...new Set(input.dimensions ?? ['channel'])],
+        metrics: [
+          ...new Set(
+            input.metrics ?? [
+              'users',
+              'sessions',
+              'engagementRate',
+              'avgEngagementSeconds',
+            ]
+          ),
         ],
         limit: input.limit,
       })

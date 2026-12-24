@@ -107,7 +107,16 @@ MCP 클라이언트 ──► POST /api/mcp (토큰 없음) ─► 401 + WWW-Aut
 - 접근할 수 없는 `generationId`를 명시하면 `FORBIDDEN`이다(생략하면 기본 기수).
 - `list_sessions`에 `openForRegistration`을 주면 끝난 세션과 정원이 찬 세션을 뺀다. 각 행에 `participantCount`가 있다.
 - 날짜가 없는 오래된 세션을 `update_session`할 때는 `startAt`과 `endAt`을 함께 넣어야 한다.
+- 입력 스키마의 문자열 길이와 목록 크기는 서비스 검증(`lib/validations`)과 같은 상한을 쓴다. 새 필드에도 `.max()`를 붙인다.
 - 분석 도구의 필터 인자는 웹 분석 화면의 URL 쿼리와 같은 파서로 검증한다. Search Console이 연결되지 않았으면 검색 도구는 `NOT_FOUND`와 연결 방법을 돌려준다.
+
+### 요청 한도
+
+웹 사이트와 같은 프로세스에서 돌기 때문에 `lib/mcp/server.ts`가 요청 크기를 묶는다.
+
+- 요청 본문 2MiB(넘으면 413), 한 호출의 배열 항목·객체 키 합계 2,000개.
+- 사용자당 분당 120회 호출(배치는 호출마다 센다). 넘으면 `RATE_LIMITED`이고 감사 기록에는 남지 않는다.
+- 도구 목록 변경 알림은 내지 않는다(`listChanged: false`). `subscriptions/listen` 요청은 확인 응답만 받고 바로 끝난다.
 
 ### 이미지 (최대 200MB, Cloudflare R2)
 
@@ -130,6 +139,8 @@ MCP 클라이언트 ──► POST /api/mcp (토큰 없음) ─► 401 + WWW-Aut
 쓰기·관리 도구 호출은 성공 여부와 관계없이 `mcp_audit_log`에 남는다: 사용자, 역할, OAuth 클라이언트 id와 이름,
 도구, 정리된 입력, 결과, 대상 id(실패했으면 입력에서 추출). 정리 과정에서 비밀처럼 보이는 키와 이메일·전화·학번
 값을 가리고, URL 쿼리 문자열(서명 URL)을 지우고, 긴 문자열을 자른다. 1년 지난 행은 자동으로 지운다.
+문자열은 2,048자, 목록과 객체는 앞 50개, 입력 전체는 16KB까지만 남긴다. DB가 입력을 받지 못하면 입력 없이
+(`{"unrecorded": true}`) 행을 남긴다. 스키마 검증에서 거절된 호출은 도구가 실행되지 않으므로 기록하지 않는다.
 
 ```sql
 select "createdAt", tool, outcome, "errorCode", "targetId", "clientId"
