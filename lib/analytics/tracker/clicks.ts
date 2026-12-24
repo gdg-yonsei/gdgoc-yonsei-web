@@ -1,4 +1,4 @@
-/** 클릭한 링크를 핵심 이벤트(CTA), 연락처, 다운로드, 외부 링크로 나눈다. 쿼리는 개인정보가 섞일 수 있어 보내지 않는다. */
+/** 클릭한 링크를 핵심 이벤트(CTA), 연락처, 다운로드, 외부 링크로 나눈다. 쿼리와 메일 주소·전화번호는 개인정보라 보내지 않는다. */
 import type { ClickKind } from '@/lib/analytics/events'
 
 export type ClassifiedClick = {
@@ -19,8 +19,7 @@ function parse(href: string, base: string) {
 }
 
 function describeTarget(url: URL, pageOrigin: string) {
-  if (url.protocol === 'mailto:' || url.protocol === 'tel:')
-    return url.href.split('?')[0]
+  if (url.protocol === 'mailto:' || url.protocol === 'tel:') return url.protocol
   if (url.origin === pageOrigin) return url.pathname
   return `${url.protocol === 'webcal:' ? 'webcal://' + url.host : url.origin}${url.pathname}`
 }

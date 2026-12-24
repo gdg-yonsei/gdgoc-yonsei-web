@@ -77,7 +77,13 @@ const clickSchema = z.object({
   path,
   kind: z.enum(['outbound', 'download', 'contact', 'cta']),
   label: text(100).optional(),
-  targetUrl: text(1024).optional(),
+  // 메일 주소와 전화번호는 개인정보라 받지 않는다. 어떤 종류의 연락처를 눌렀는지만 남긴다.
+  targetUrl: text(1024)
+    .overwrite((value) => {
+      const scheme = /^(mailto|tel):/i.exec(value)
+      return scheme ? `${scheme[1]!.toLowerCase()}:` : value
+    })
+    .optional(),
 })
 
 const webVitalSchema = z.object({

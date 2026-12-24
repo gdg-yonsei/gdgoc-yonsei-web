@@ -143,4 +143,27 @@ describe('analyticsBatchSchema', () => {
       }).success
     ).toBe(false)
   })
+
+  it('keeps only the scheme of mailto and tel click targets', () => {
+    const click = {
+      type: 'click',
+      ageMs: 0,
+      pageViewId: PAGE_VIEW_ID,
+      sessionId: SESSION_ID,
+      path: '/ko/member/25-26',
+      kind: 'contact',
+    }
+    const targets = [
+      'mailto:minji@example.com',
+      ' MAILTO:minji@example.com',
+      'tel:+82-10-1234-5678',
+    ].map((targetUrl) => {
+      const result = analyticsBatchSchema.safeParse({
+        events: [{ ...click, targetUrl }],
+      })
+      const event = result.data!.events[0]!
+      return event.type === 'click' ? event.targetUrl : null
+    })
+    expect(targets).toEqual(['mailto:', 'mailto:', 'tel:'])
+  })
 })
