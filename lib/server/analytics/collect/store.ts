@@ -1,11 +1,12 @@
 /**
  * 검증된 배치를 한 트랜잭션으로 저장한다. 조회를 먼저 넣고, 나머지 이벤트는 DB에 있는 조회에만 붙인다.
  * 비콘은 유실·중복될 수 있으므로 없는 조회의 이벤트는 건너뛰고, 같은 조회는 한 번만 넣는다.
+ * 행은 id 순서로 한 번씩만 쓴다. 배치가 적은 순서대로 잠그면 엇갈린 배치끼리 교착한다.
  */
 import 'server-only'
 
 import { eq, inArray, sql } from 'drizzle-orm'
-import { db, type Transaction } from '@/db'
+import { db } from '@/db'
 import {
   analyticsEvents,
   analyticsPageViews,
@@ -25,13 +26,18 @@ import type {
 import { countryFromTimezone } from '@/lib/server/analytics/collect/timezone-country'
 import type { ParsedUserAgent } from '@/lib/server/analytics/collect/user-agent'
 
-/** 요청 단위 값. `resolveIsInternal`은 새 세션을 만들 때만 불러 로그인 확인 쿼리를 아낀다. */
+/** 요청 단위 값. `resolveIsInternal`은 조회가 있는 배치에서만 부른다(세션을 만들 수 있는 것은 조회뿐이다). */
 export type CollectContext = {
   now: Date
   siteHost: string
   userAgent: ParsedUserAgent
   resolveIsInternal: () => Promise<boolean>
 }
+
+/** 한 세션에 저장하는 조회 수의 상한. 실제 방문은 수십 개를 넘지 않는다. 넘는 조회와 그 이벤트는 버린다. */
+export const MAX_PAGE_VIEWS_PER_SESSION = 500
+
+type SessionWrite = { firstView?: ParsedPageView; lastSeenAt: Date }
 
 function occurredAt(now: Date, ageMs: number) {
   return new Date(now.getTime() - Math.min(ageMs, MAX_EVENT_AGE_MS))
@@ -42,85 +48,45 @@ function timestampParam(date: Date) {
   return sql`${date.toISOString()}::timestamp`
 }
 
-async function storePageView(
-  tx: Transaction,
-  event: ParsedPageView,
+function sessionValues(
+  view: ParsedPageView,
+  lastSeenAt: Date,
+  isInternal: boolean,
   context: CollectContext
 ) {
-  const at = occurredAt(context.now, event.ageMs)
-  const path = normalizePath(event.path)
-
-  const [existing] = await tx
-    .select({ id: analyticsSessions.id })
-    .from(analyticsSessions)
-    .where(eq(analyticsSessions.id, event.sessionId))
-    .limit(1)
-
-  if (existing) {
-    await tx
-      .update(analyticsSessions)
-      .set({
-        lastSeenAt: sql`GREATEST(${analyticsSessions.lastSeenAt}, ${timestampParam(at)})`,
-      })
-      .where(eq(analyticsSessions.id, event.sessionId))
-  } else {
-    const referrer = parseReferrer(event.referrer, context.siteHost)
-    const utm = event.utm ?? {}
-    await tx
-      .insert(analyticsSessions)
-      .values({
-        id: event.sessionId,
-        visitorId: event.visitorId,
-        startedAt: at,
-        lastSeenAt: at,
-        isNewVisitor: event.isNewVisitor,
-        isInternal: await context.resolveIsInternal(),
-        landingPath: path,
-        referrerHost: referrer?.host ?? null,
-        referrerPath: referrer?.path ?? null,
-        utmSource: utm.source ?? null,
-        utmMedium: utm.medium ?? null,
-        utmCampaign: utm.campaign ?? null,
-        utmTerm: utm.term ?? null,
-        utmContent: utm.content ?? null,
-        channel: classifyChannel({
-          referrerHost: referrer?.host ?? null,
-          utmSource: utm.source,
-          utmMedium: utm.medium,
-          hasUtm: Object.keys(utm).length > 0,
-        }),
-        deviceType: context.userAgent.deviceType,
-        browser: context.userAgent.browser,
-        os: context.userAgent.os,
-        screenWidth: event.screenWidth ?? null,
-        screenHeight: event.screenHeight ?? null,
-        language: event.language ?? null,
-        timezone: event.timezone ?? null,
-        country: countryFromTimezone(event.timezone),
-      })
-      // 같은 세션의 첫 비콘 두 개가 동시에 오면 나중 것은 마지막 활동 시각만 갱신한다.
-      .onConflictDoUpdate({
-        target: analyticsSessions.id,
-        set: {
-          lastSeenAt: sql`GREATEST(${analyticsSessions.lastSeenAt}, excluded."lastSeenAt")`,
-        },
-      })
+  const referrer = parseReferrer(view.referrer, context.siteHost)
+  const utm = view.utm ?? {}
+  const path = normalizePath(view.path)
+  return {
+    id: view.sessionId,
+    visitorId: view.visitorId,
+    startedAt: occurredAt(context.now, view.ageMs),
+    lastSeenAt,
+    isNewVisitor: view.isNewVisitor,
+    isInternal,
+    landingPath: path,
+    referrerHost: referrer?.host ?? null,
+    referrerPath: referrer?.path ?? null,
+    utmSource: utm.source ?? null,
+    utmMedium: utm.medium ?? null,
+    utmCampaign: utm.campaign ?? null,
+    utmTerm: utm.term ?? null,
+    utmContent: utm.content ?? null,
+    channel: classifyChannel({
+      referrerHost: referrer?.host ?? null,
+      utmSource: utm.source,
+      utmMedium: utm.medium,
+      hasUtm: Object.keys(utm).length > 0,
+    }),
+    deviceType: context.userAgent.deviceType,
+    browser: context.userAgent.browser,
+    os: context.userAgent.os,
+    screenWidth: view.screenWidth ?? null,
+    screenHeight: view.screenHeight ?? null,
+    language: view.language ?? null,
+    timezone: view.timezone ?? null,
+    country: countryFromTimezone(view.timezone),
   }
-
-  await tx
-    .insert(analyticsPageViews)
-    .values({
-      id: event.pageViewId,
-      sessionId: event.sessionId,
-      visitorId: event.visitorId,
-      occurredAt: at,
-      sequence: event.sequence,
-      path,
-      locale: localeFromPath(path),
-      title: event.title ?? null,
-      isNotFound: event.isNotFound,
-    })
-    .onConflictDoNothing({ target: analyticsPageViews.id })
 }
 
 /** 저장 실패는 호출자(수집 핸들러)가 로그로 남긴다. 부분 저장 없이 배치 전체가 롤백된다. */
@@ -128,78 +94,201 @@ export async function storeAnalyticsBatch(
   events: ParsedAnalyticsEvent[],
   context: CollectContext
 ): Promise<void> {
+  // 같은 조회가 두 번 오면 처음 것만 쓴다.
+  const views = [
+    ...new Map(
+      events
+        .filter((event) => event.type === 'page_view')
+        .reverse()
+        .map((event) => [event.pageViewId, event])
+    ).values(),
+  ].sort((a, b) => (a.pageViewId < b.pageViewId ? -1 : 1))
+  const others = events.filter((event) => event.type !== 'page_view')
+
+  // 로그인 확인은 전역 풀에서 쿼리한다. 트랜잭션이 연결을 쥔 채 이 쿼리를 기다리면
+  // 동시 요청 몇 개로 풀 전체가 멈추므로 트랜잭션을 열기 전에 끝낸다.
+  const isInternal = views.length > 0 && (await context.resolveIsInternal())
+
   await db.transaction(async (tx) => {
-    for (const event of events) {
-      if (event.type === 'page_view') await storePageView(tx, event, context)
+    // 잠금을 오래 기다리거나 느린 문장은 버린다. 수집이 풀의 연결을 붙잡지 않게 한다.
+    await tx.execute(
+      sql`SELECT set_config('lock_timeout', '500ms', true), set_config('statement_timeout', '5s', true)`
+    )
+
+    // 이벤트의 세션은 클라이언트 값 대신 DB의 조회 행에서 가져온다. 이 배치가 넣을 조회는 아직 DB에 없다.
+    const sessionByPageView = new Map(
+      views.map((view) => [view.pageViewId, view.sessionId])
+    )
+    const storedPageViews = new Set<string>()
+    if (others.length > 0) {
+      const known = await tx
+        .select({
+          id: analyticsPageViews.id,
+          sessionId: analyticsPageViews.sessionId,
+        })
+        .from(analyticsPageViews)
+        .where(
+          inArray(analyticsPageViews.id, [
+            ...new Set(others.map((event) => event.pageViewId)),
+          ])
+        )
+      for (const row of known) {
+        sessionByPageView.set(row.id, row.sessionId)
+        storedPageViews.add(row.id)
+      }
     }
 
-    const others = events.filter((event) => event.type !== 'page_view')
-    if (others.length === 0) return
-
-    // 세션은 클라이언트 값 대신 DB의 조회 행에서 가져온다.
-    const known = await tx
-      .select({
-        id: analyticsPageViews.id,
-        sessionId: analyticsPageViews.sessionId,
-      })
-      .from(analyticsPageViews)
-      .where(
-        inArray(analyticsPageViews.id, [
-          ...new Set(others.map((event) => event.pageViewId)),
-        ])
-      )
-    const sessionByPageView = new Map(
-      known.map((row) => [row.id, row.sessionId])
+    const viewCounts =
+      views.length > 0
+        ? await tx
+            .select({
+              sessionId: analyticsPageViews.sessionId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(analyticsPageViews)
+            .where(
+              inArray(analyticsPageViews.sessionId, [
+                ...new Set(views.map((view) => view.sessionId)),
+              ])
+            )
+            .groupBy(analyticsPageViews.sessionId)
+        : []
+    const viewCountBySession = new Map(
+      viewCounts.map((row) => [row.sessionId, row.count])
     )
-    const lastSeenBySession = new Map<string, Date>()
+    const acceptedViews = views.filter((view) => {
+      const count = viewCountBySession.get(view.sessionId) ?? 0
+      if (count >= MAX_PAGE_VIEWS_PER_SESSION) {
+        // 버린 조회에 딸린 이벤트도 버린다. 이미 저장된 조회의 중복 비콘이면 이벤트는 받는다.
+        if (!storedPageViews.has(view.pageViewId))
+          sessionByPageView.delete(view.pageViewId)
+        return false
+      }
+      viewCountBySession.set(view.sessionId, count + 1)
+      return true
+    })
 
+    // 세션마다 쓸 내용을 먼저 모은다: 세션을 만들 첫 조회와 가장 늦은 활동 시각.
+    const sessionWrites = new Map<string, SessionWrite>()
+    const touch = (sessionId: string, at: Date, view?: ParsedPageView) => {
+      const write = sessionWrites.get(sessionId)
+      if (!write) {
+        sessionWrites.set(sessionId, { firstView: view, lastSeenAt: at })
+        return
+      }
+      write.firstView ??= view
+      if (write.lastSeenAt < at) write.lastSeenAt = at
+    }
+    // 세션 속성은 배치에서 먼저 온 조회의 값이다. `views`는 id 순이라 원래 순서로 다시 훑는다.
+    const accepted = new Set(acceptedViews)
+    for (const event of events) {
+      if (event.type === 'page_view') {
+        if (accepted.has(event))
+          touch(event.sessionId, occurredAt(context.now, event.ageMs), event)
+        continue
+      }
+      const sessionId = sessionByPageView.get(event.pageViewId)
+      if (sessionId) touch(sessionId, occurredAt(context.now, event.ageMs))
+    }
+
+    for (const sessionId of [...sessionWrites.keys()].sort()) {
+      const { firstView, lastSeenAt } = sessionWrites.get(sessionId)!
+      if (firstView) {
+        await tx
+          .insert(analyticsSessions)
+          .values(sessionValues(firstView, lastSeenAt, isInternal, context))
+          // 이미 있는 세션이면 마지막 활동 시각만 갱신한다.
+          .onConflictDoUpdate({
+            target: analyticsSessions.id,
+            set: {
+              lastSeenAt: sql`GREATEST(${analyticsSessions.lastSeenAt}, excluded."lastSeenAt")`,
+            },
+          })
+      } else {
+        await tx
+          .update(analyticsSessions)
+          .set({
+            lastSeenAt: sql`GREATEST(${analyticsSessions.lastSeenAt}, ${timestampParam(lastSeenAt)})`,
+          })
+          .where(eq(analyticsSessions.id, sessionId))
+      }
+    }
+
+    if (acceptedViews.length > 0) {
+      await tx
+        .insert(analyticsPageViews)
+        .values(
+          acceptedViews.map((view) => {
+            const path = normalizePath(view.path)
+            return {
+              id: view.pageViewId,
+              sessionId: view.sessionId,
+              visitorId: view.visitorId,
+              occurredAt: occurredAt(context.now, view.ageMs),
+              sequence: view.sequence,
+              path,
+              locale: localeFromPath(path),
+              title: view.title ?? null,
+              isNotFound: view.isNotFound,
+            }
+          })
+        )
+        .onConflictDoNothing({ target: analyticsPageViews.id })
+    }
+
+    // 같은 조회의 체류 이벤트는 큰 값 하나로 합쳐 조회 행을 id 순서로 한 번씩만 갱신한다.
+    const engagementByPageView = new Map<
+      string,
+      { engagementMs: number; maxScrollPercent: number }
+    >()
+    const eventRows: Array<typeof analyticsEvents.$inferInsert> = []
     for (const event of others) {
       const sessionId = sessionByPageView.get(event.pageViewId)
       if (!sessionId) continue
-      const at = occurredAt(context.now, event.ageMs)
 
       if (event.type === 'engagement') {
-        await tx
-          .update(analyticsPageViews)
-          .set({
-            engagementMs: sql`GREATEST(${analyticsPageViews.engagementMs}, ${event.engagementMs})`,
-            maxScrollPercent: sql`GREATEST(${analyticsPageViews.maxScrollPercent}, ${event.maxScrollPercent})`,
-          })
-          .where(eq(analyticsPageViews.id, event.pageViewId))
-      } else if (event.type === 'click') {
-        await tx.insert(analyticsEvents).values({
-          sessionId,
-          pageViewId: event.pageViewId,
-          occurredAt: at,
-          name: event.kind,
-          path: normalizePath(event.path),
-          label: event.label ?? null,
-          targetUrl: event.targetUrl ?? null,
+        const previous = engagementByPageView.get(event.pageViewId)
+        engagementByPageView.set(event.pageViewId, {
+          engagementMs: Math.max(
+            previous?.engagementMs ?? 0,
+            event.engagementMs
+          ),
+          maxScrollPercent: Math.max(
+            previous?.maxScrollPercent ?? 0,
+            event.maxScrollPercent
+          ),
         })
-      } else {
-        await tx.insert(analyticsEvents).values({
-          sessionId,
-          pageViewId: event.pageViewId,
-          occurredAt: at,
-          name: 'web_vital',
-          path: normalizePath(event.path),
-          metric: event.metric,
-          rating: event.rating,
-          value: event.value,
-        })
+        continue
       }
 
-      const previous = lastSeenBySession.get(sessionId)
-      if (!previous || previous < at) lastSeenBySession.set(sessionId, at)
+      const click = event.type === 'click' ? event : null
+      const vital = event.type === 'web_vital' ? event : null
+      eventRows.push({
+        sessionId,
+        pageViewId: event.pageViewId,
+        occurredAt: occurredAt(context.now, event.ageMs),
+        name: click ? click.kind : 'web_vital',
+        path: normalizePath(event.path),
+        label: click?.label ?? null,
+        targetUrl: click?.targetUrl ?? null,
+        metric: vital?.metric ?? null,
+        rating: vital?.rating ?? null,
+        value: vital?.value ?? null,
+      })
     }
 
-    for (const [sessionId, at] of lastSeenBySession) {
+    for (const pageViewId of [...engagementByPageView.keys()].sort()) {
+      const { engagementMs, maxScrollPercent } =
+        engagementByPageView.get(pageViewId)!
       await tx
-        .update(analyticsSessions)
+        .update(analyticsPageViews)
         .set({
-          lastSeenAt: sql`GREATEST(${analyticsSessions.lastSeenAt}, ${timestampParam(at)})`,
+          engagementMs: sql`GREATEST(${analyticsPageViews.engagementMs}, ${engagementMs})`,
+          maxScrollPercent: sql`GREATEST(${analyticsPageViews.maxScrollPercent}, ${maxScrollPercent})`,
         })
-        .where(eq(analyticsSessions.id, sessionId))
+        .where(eq(analyticsPageViews.id, pageViewId))
     }
+
+    if (eventRows.length > 0) await tx.insert(analyticsEvents).values(eventRows)
   })
 }
