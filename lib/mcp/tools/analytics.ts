@@ -16,9 +16,15 @@ import {
   parseAnalyticsFilter,
   type AnalyticsFilter,
 } from '@/lib/analytics/filters'
-import { SESSION_METRIC_KEYS } from '@/lib/analytics/metrics'
+import {
+  SESSION_METRIC_KEYS,
+  type SessionMetricKey,
+} from '@/lib/analytics/metrics'
 import { defineTool } from '@/lib/mcp/registry'
-import { SESSION_DIMENSIONS } from '@/lib/server/analytics/queries/sessions'
+import {
+  SESSION_DIMENSIONS,
+  type SessionDimension,
+} from '@/lib/server/analytics/queries/sessions'
 import {
   ANALYTICS_TABLE_REPORTS,
   getAnalyticsOverview,
@@ -174,9 +180,11 @@ export const analyticsTools = [
       const filter = toFilter(input)
       const range = resolveDateRange(filter, new Date())
       const result = await getAnalyticsTable(actor, input.report, filter, {
-        dimensions: [...new Set(input.dimensions ?? ['channel'])],
+        dimensions: [
+          ...new Set<SessionDimension>(input.dimensions ?? ['channel']),
+        ],
         metrics: [
-          ...new Set(
+          ...new Set<SessionMetricKey>(
             input.metrics ?? [
               'users',
               'sessions',
