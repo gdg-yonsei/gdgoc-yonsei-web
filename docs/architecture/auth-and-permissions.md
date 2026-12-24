@@ -11,7 +11,7 @@
 
 - 로그인 세션은 DB(`session` 테이블, Drizzle `authSessions`) + 쿠키. 동아리 "세션"(`sessions` 테이블)과 헷갈리지 않도록 코드에서는 `authSessions`로 부른다. 서버 코드는 `getAuthSession()`(React `cache()`로 요청당 한 번)으로 읽는다.
 - DB 테이블 이름은 Auth.js 시절 이름을 유지한다. 그래서 `drizzleAdapter`의 `schema`에서 Better Auth 모델과 Drizzle 테이블을 직접 연결한다.
-- 로그인 화면: `/auth/sign-in`. 관리자 페이지에 로그인 없이 오면 여기로 보낸다. `error` 쿼리는 알려진 코드만 고정 문구로 보인다. 소셜 로그인 시작(Server Action)에는 `/api/auth/sign-in/social`과 같은 호출 제한(주소당 10초에 3번)이 걸린다.
+- 로그인 화면: `/auth/sign-in`. 관리자 페이지에 로그인 없이 오면 여기로 보낸다. `error` 쿼리는 알려진 코드만 고정 문구로 보인다. 소셜 로그인 시작(Server Action)에는 호출 제한(주소당 10초에 20번)이 걸린다.
 - 앱이 쓰지 않는 Better Auth 쓰기 엔드포인트(`/update-user`, 계정 연결·해제, OAuth 클라이언트·동의 관리)는 `auth.ts`의 `disabledPaths`로 닫았다. 프로필과 MCP 연결 해제는 자체 서비스로만 바꾼다. `/api/auth`의 요청 본문은 64KiB를 넘을 수 없다.
 - `pnpm build`(배포의 `pnpm build:production`도)는 `next build` 전에 `pnpm auth:prepare`(`scripts/prepare-auth.ts`)로 Better Auth를 한 번 초기화한다.
   MCP 리소스 행을 여러 빌드 워커가 동시에 넣으려다 unique 제약에 걸리는 문제를 막기 위해서다.

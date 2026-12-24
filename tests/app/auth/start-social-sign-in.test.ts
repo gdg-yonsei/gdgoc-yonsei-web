@@ -51,9 +51,9 @@ describe('startSocialSignIn', () => {
     )
   })
 
-  it('applies the same limit as /api/auth/sign-in/social: 3 starts per 10 seconds per address', async () => {
+  it('limits one address to 20 starts per 10 seconds, enough for a shared campus address', async () => {
     from('203.0.113.2')
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 20; attempt++) {
       await expect(startSocialSignIn('google', '/admin')).rejects.toThrow(
         'redirect:https://github.com/login/oauth'
       )
@@ -62,7 +62,7 @@ describe('startSocialSignIn', () => {
       'redirect:/auth/sign-in?error=too_many_requests'
     )
     // 막힌 호출은 verification 행을 만드는 signInSocial까지 가지 않는다.
-    expect(signInSocial).toHaveBeenCalledTimes(3)
+    expect(signInSocial).toHaveBeenCalledTimes(20)
 
     from('203.0.113.3')
     await expect(startSocialSignIn('google', '/admin')).rejects.toThrow(
@@ -80,7 +80,7 @@ describe('startSocialSignIn', () => {
 
   it('uses one roomy shared limit when the client address cannot be resolved', async () => {
     options.advanced = { ipAddress: { disableIpTracking: true } }
-    for (let attempt = 0; attempt < 30; attempt++) {
+    for (let attempt = 0; attempt < 100; attempt++) {
       await expect(startSocialSignIn('github', '/admin')).rejects.toThrow(
         'redirect:https://github.com/login/oauth'
       )
