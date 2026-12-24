@@ -50,7 +50,8 @@ export default async function AdminPage() {
     [
       resolveAdminGenerationScope(session.user.id),
       hasPermission(session.user.id, 'post', 'sessions'),
-      hasPermission(session.user.id, 'put', 'members'),
+      // 가입 승인은 멤버 수정(put members)이 아니라 역할 변경 권한이다. CORE에게는 없다.
+      hasPermission(session.user.id, 'put', 'membersRole'),
     ]
   )
   const scope = resolvedScope?.scope ?? null
