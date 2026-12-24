@@ -19,36 +19,5 @@ overrides:
   fflate: 0.7.5
   fast-uri: ^3.1.9
   postcss-selector-parser@6: 6.1.6
-minimumReleaseAgeExclude:
-  - '@aws-sdk/checksums@3.1000.26'
-  - '@aws-sdk/client-s3@3.1103.0'
-  - '@aws-sdk/core@3.977.6'
-  - '@aws-sdk/credential-provider-env@3.972.67'
-  - '@aws-sdk/credential-provider-http@3.972.69'
-  - '@aws-sdk/credential-provider-ini@3.973.12'
-  - '@aws-sdk/credential-provider-login@3.972.74'
-  - '@aws-sdk/credential-provider-node@3.972.78'
-  - '@aws-sdk/credential-provider-process@3.972.67'
-  - '@aws-sdk/credential-provider-sso@3.973.11'
-  - '@aws-sdk/credential-provider-web-identity@3.972.73'
-  - '@aws-sdk/middleware-sdk-s3@3.972.72'
-  - '@aws-sdk/nested-clients@3.997.41'
-  - '@aws-sdk/s3-request-presigner@3.1103.0'
-  - '@aws-sdk/token-providers@3.1103.0'
-  - '@next/env@16.3.6 || 16.4.1'
-  - '@next/eslint-plugin-next@16.3.6'
-  - '@next/playwright@16.3.6'
-  - '@next/swc-darwin-arm64@16.3.6 || 16.4.1'
-  - '@next/swc-darwin-x64@16.3.6 || 16.4.1'
-  - '@next/swc-linux-arm64-gnu@16.3.6 || 16.4.1'
-  - '@next/swc-linux-arm64-musl@16.3.6 || 16.4.1'
-  - '@next/swc-linux-x64-gnu@16.3.6 || 16.4.1'
-  - '@next/swc-linux-x64-musl@16.3.6 || 16.4.1'
-  - '@next/swc-win32-arm64-msvc@16.3.6 || 16.4.1'
-  - '@next/swc-win32-x64-msvc@16.3.6 || 16.4.1'
-  - eslint-config-next@16.3.6
-  - next@16.3.6 || 16.4.1
-  - resend@6.29.0
-  - '@redis/time-series@6.3.0'
-  - react-dom@19.3.1
-  - react@19.3.1
+# 갓 올라온 악성 버전이 들어오지 않게 배포된 지 하루가 지난 버전만 설치한다(값을 적어야 강제된다).
+minimumReleaseAge: 1440
