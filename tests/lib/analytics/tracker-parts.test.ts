@@ -59,8 +59,9 @@ describe('classifyClick', () => {
     ],
     [
       link('mailto:gdsc.yonsei.univ@gmail.com?subject=hi'),
-      { kind: 'contact', targetUrl: 'mailto:gdsc.yonsei.univ@gmail.com' },
+      { kind: 'contact', targetUrl: 'mailto:' },
     ],
+    [link('tel:+82-10-1234-5678'), { kind: 'contact', targetUrl: 'tel:' }],
     [
       link(`${ORIGIN}/files/intro.pdf`),
       { kind: 'download', targetUrl: '/files/intro.pdf' },

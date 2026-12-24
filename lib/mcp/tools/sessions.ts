@@ -8,6 +8,7 @@ import {
   listArgs,
   listPage,
   mergePatch,
+  userIds,
 } from '@/lib/mcp/tools/common'
 import { parseSessionDateTime } from '@/lib/mcp/tools/datetime'
 import {
@@ -23,24 +24,38 @@ import {
 } from '@/lib/server/services/admin/sessions'
 import { fail, ok } from '@/lib/server/services/admin/types'
 import { sessionWallClockNow } from '@/lib/format/datetime'
+import {
+  MAX_BODY_LENGTH,
+  MAX_ID_LENGTH,
+  MAX_IMAGES,
+  MAX_PEOPLE,
+  MAX_TITLE_LENGTH,
+} from '@/lib/validations/limits'
 
 const sessionId = z.string().uuid().describe('Session id.')
 const dateTime = z
   .string()
+  .max(64)
   .describe(
     'Date-time. Without an offset ("2026-10-01T19:00") it is Seoul local time; with an offset ("2026-10-01T10:00:00Z") it is converted to Seoul time.'
   )
 
 const sessionFields = {
-  name: z.string().describe('Session title in English.'),
-  nameKo: z.string().describe('Session title in Korean.'),
-  description: z.string().describe('Description in English (plain text).'),
-  descriptionKo: z.string().describe('Description in Korean (plain text).'),
-  location: z.string().describe('Location in English.'),
-  locationKo: z.string().describe('Location in Korean.'),
+  name: z.string().max(MAX_TITLE_LENGTH).describe('Session title in English.'),
+  nameKo: z.string().max(MAX_TITLE_LENGTH).describe('Session title in Korean.'),
+  description: z
+    .string()
+    .max(MAX_BODY_LENGTH)
+    .describe('Description in English (plain text).'),
+  descriptionKo: z
+    .string()
+    .max(MAX_BODY_LENGTH)
+    .describe('Description in Korean (plain text).'),
+  location: z.string().max(MAX_TITLE_LENGTH).describe('Location in English.'),
+  locationKo: z.string().max(MAX_TITLE_LENGTH).describe('Location in Korean.'),
   startAt: dateTime,
   endAt: dateTime,
-  maxCapacity: z.number().int().min(1),
+  maxCapacity: z.number().int().min(1).max(100_000),
   partId: z
     .number()
     .int()
@@ -62,10 +77,10 @@ const sessionFields = {
     'devrel',
   ]),
   mainImage: r2ImageUrl('sessions').nullable(),
-  contentImages: z.array(r2ImageUrl('sessions')),
-  participantIds: z
-    .array(z.string())
-    .describe('User ids already registered for the session.'),
+  contentImages: z.array(r2ImageUrl('sessions')).max(MAX_IMAGES),
+  participantIds: userIds(MAX_PEOPLE).describe(
+    'User ids already registered for the session.'
+  ),
 }
 
 function toServiceFields(input: Record<string, unknown>) {
@@ -230,7 +245,7 @@ export const sessionTools = [
     description: 'Removes a participant from a session you wrote or manage.',
     scope: 'gyms:write',
     gate: [{ action: 'put', resource: 'sessions' }],
-    input: z.object({ sessionId, userId: z.string() }),
+    input: z.object({ sessionId, userId: z.string().max(MAX_ID_LENGTH) }),
     run: (actor, input) =>
       removeSessionParticipant(actor, input.sessionId, input.userId),
     targetId: (data) => (data as { sessionId?: string } | null)?.sessionId,

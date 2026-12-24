@@ -79,6 +79,20 @@ function filteredViews(input: RangeInput, extra: SQL[] = []): SQL {
     )`
 }
 
+/**
+ * 같은 세션에서 순번이 `sequence`인 조회 하나(별칭 `alias`, 없으면 NULL). 순번은 브라우저가 매긴 값이라
+ * 한 세션에 같은 순번이 여러 번 저장될 수 있다. 그대로 조인하면 행이 곱으로 늘어나므로 하나만 고른다.
+ */
+function neighbourView(alias: string, sequence: SQL): SQL {
+  const n = sql.raw(`"${alias}"`)
+  return sql`
+    LEFT JOIN LATERAL (
+      SELECT nv.path FROM analytics_page_views nv
+      WHERE nv."sessionId" = fv."sessionId" AND nv.sequence = ${sequence}
+      LIMIT 1
+    ) ${n} ON TRUE`
+}
+
 type PageAggregate = {
   views: number
   users: number
@@ -176,8 +190,7 @@ export async function getPageDetail(
         WITH ${filteredViews(input, onPath)}
         SELECT coalesce(n.path, ${marker}) AS path, count(*)::int AS views
         FROM fv
-        LEFT JOIN analytics_page_views n
-          ON n."sessionId" = fv."sessionId" AND n.sequence = fv.sequence + ${offset}
+        ${neighbourView('n', sql`fv.sequence + ${offset}`)}
         GROUP BY 1 ORDER BY views DESC, 1 LIMIT 10
       `
     )
@@ -260,7 +273,7 @@ export async function getNotFound(
         CASE WHEN fv.sequence = 1 THEN coalesce(fv."referrerHost", '(direct)') ELSE coalesce(p.path, '(unknown)') END AS referrer,
         count(*)::int AS views
       FROM fv
-      LEFT JOIN analytics_page_views p ON p."sessionId" = fv."sessionId" AND p.sequence = fv.sequence - 1
+      ${neighbourView('p', sql`fv.sequence - 1`)}
       GROUP BY 1, 2
       ORDER BY views DESC, 1, 2
       LIMIT ${input.limit ?? 100}

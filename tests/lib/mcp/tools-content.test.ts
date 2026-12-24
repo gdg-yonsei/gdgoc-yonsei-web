@@ -281,3 +281,124 @@ describe('image fields', () => {
     ).toBe(true)
   })
 })
+
+// 서비스에만 있던 상한을 도구 스키마에도 둔다. 스키마가 큰 입력을 항목마다 검사하기 전에 거절한다.
+describe('content tool input limits', () => {
+  const image = (name: string) => `https://cdn.example/projects/${name}.png`
+  const project = {
+    generationId: 1,
+    name: 'P',
+    nameKo: '피',
+    description: 'd',
+    descriptionKo: 'ㄷ',
+    content: 'c',
+    contentKo: 'ㅊ',
+    mainImage: image('main'),
+    contentImages: [image('a')],
+    participantIds: ['u1'],
+  }
+  const session = {
+    name: 'S',
+    nameKo: '세',
+    description: 'd',
+    descriptionKo: 'ㄷ',
+    location: 'Room',
+    locationKo: '방',
+    startAt: '2027-01-01T19:00',
+    endAt: '2027-01-01T21:00',
+    maxCapacity: 20,
+    partId: 3,
+  }
+  const many = (length: number, value: (index: number) => string) =>
+    Array.from({ length }, (_, index) => value(index))
+
+  it('accepts inputs at the service limits', () => {
+    expect(
+      tool('create_project').input.safeParse({
+        ...project,
+        name: 'n'.repeat(200),
+        content: 'c'.repeat(100_000),
+        contentImages: many(100, (index) => image(`i${index}`)),
+        participantIds: many(1_000, (index) => `u${index}`),
+        tags: many(12, (index) => `tag${index}`),
+      }).success
+    ).toBe(true)
+    expect(
+      tool('create_session').input.safeParse({
+        ...session,
+        description: 'd'.repeat(100_000),
+        participantIds: many(1_000, (index) => `u${index}`),
+      }).success
+    ).toBe(true)
+  })
+
+  it.each([
+    ['create_project', project, { name: 'n'.repeat(201) }],
+    ['create_project', project, { description: 'd'.repeat(2_001) }],
+    ['create_project', project, { content: 'c'.repeat(100_001) }],
+    [
+      'create_project',
+      project,
+      { contentImages: many(101, (index) => image(`i${index}`)) },
+    ],
+    [
+      'create_project',
+      project,
+      { participantIds: many(1_001, (index) => `u${index}`) },
+    ],
+    ['create_project', project, { participantIds: ['u'.repeat(129)] }],
+    ['create_project', project, { tags: many(13, (index) => `t${index}`) }],
+    ['create_project', project, { tags: ['t'.repeat(33)] }],
+    [
+      'create_project',
+      project,
+      { repoUrl: `https://example.com/${'a'.repeat(2_048)}` },
+    ],
+    ['create_project', project, { mainImage: image('m'.repeat(2_048)) }],
+    ['create_session', session, { name: 'n'.repeat(201) }],
+    ['create_session', session, { description: 'd'.repeat(100_001) }],
+    [
+      'create_session',
+      session,
+      { startAt: `2027-01-01T19:00${' '.repeat(80)}` },
+    ],
+    ['create_session', session, { maxCapacity: 100_001 }],
+    [
+      'create_session',
+      session,
+      { participantIds: many(1_001, (index) => `u${index}`) },
+    ],
+    [
+      'update_session',
+      { sessionId: SID },
+      { contentImages: many(101, () => 'https://cdn.example/sessions/a.png') },
+    ],
+    [
+      'remove_session_participant',
+      { sessionId: SID },
+      { userId: 'u'.repeat(129) },
+    ],
+    [
+      'create_generation',
+      { startDate: '2026-09-01' },
+      { name: 'g'.repeat(51) },
+    ],
+    [
+      'create_image_upload',
+      { target: 'projects', mimeType: 'image/png', sizeBytes: 10 },
+      { fileName: `${'f'.repeat(256)}.png` },
+    ],
+    [
+      'complete_image_upload',
+      { objectKey: 'projects/a.png' },
+      { uploadToken: 't'.repeat(513) },
+    ],
+    [
+      'import_image_from_url',
+      { target: 'projects' },
+      { url: `https://example.com/${'a'.repeat(2_048)}` },
+    ],
+  ])('%s rejects %#', (name, base, over) => {
+    expect(tool(name).input.safeParse({ ...base, ...over }).success).toBe(false)
+  })
+})

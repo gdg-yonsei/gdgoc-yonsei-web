@@ -107,4 +107,63 @@ describe('analyticsBatchSchema', () => {
       }).success
     ).toBe(false)
   })
+
+  // Postgres는 대소문자가 다른 UUID를 같은 행으로 본다. 정렬 순서가 요청마다 달라지지 않게 소문자로 맞춘다.
+  it('lower-cases identifiers', () => {
+    const result = analyticsBatchSchema.safeParse({
+      events: [{ ...pageView, sessionId: SESSION_ID.toUpperCase() }],
+    })
+    expect(result.data?.events[0]!.sessionId).toBe(SESSION_ID)
+  })
+
+  it('removes control characters from text and rejects them in paths', () => {
+    const result = analyticsBatchSchema.safeParse({
+      events: [
+        {
+          ...pageView,
+          title: 'a\u0000b\r\n[auth] forged\u001b[31m\u2028line',
+        },
+      ],
+    })
+    expect(result.success).toBe(true)
+    const event = result.data!.events[0]!
+    expect(event.type === 'page_view' && event.title).toBe(
+      'a b [auth] forged [31m line'
+    )
+
+    // 제어 문자뿐인 값은 빈 값과 같이 거절한다.
+    expect(
+      analyticsBatchSchema.safeParse({
+        events: [{ ...pageView, utm: { source: ' \n ' } }],
+      }).success
+    ).toBe(false)
+    expect(
+      analyticsBatchSchema.safeParse({
+        events: [{ ...pageView, path: '/ko\nforged' }],
+      }).success
+    ).toBe(false)
+  })
+
+  it('keeps only the scheme of mailto and tel click targets', () => {
+    const click = {
+      type: 'click',
+      ageMs: 0,
+      pageViewId: PAGE_VIEW_ID,
+      sessionId: SESSION_ID,
+      path: '/ko/member/25-26',
+      kind: 'contact',
+    }
+    const targets = [
+      'mailto:minji@example.com',
+      ' MAILTO:minji@example.com',
+      'tel:+82-10-1234-5678',
+    ].map((targetUrl) => {
+      const result = analyticsBatchSchema.safeParse({
+        events: [{ ...click, targetUrl }],
+      })
+      const event = result.data!.events[0]!
+      return event.type === 'click' ? event.targetUrl : null
+    })
+    expect(targets).toEqual(['mailto:', 'mailto:', 'tel:'])
+  })
 })

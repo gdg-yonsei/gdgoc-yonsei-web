@@ -15,10 +15,12 @@ import {
 const generationId = z.number().int().positive().describe('Generation id.')
 const date = z
   .string()
+  .max(10)
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .describe('Date as YYYY-MM-DD.')
 const name = z
   .string()
+  .max(50)
   .describe(
     'URL-safe generation name, e.g. "25-26" (letters, numbers, single hyphens).'
   )

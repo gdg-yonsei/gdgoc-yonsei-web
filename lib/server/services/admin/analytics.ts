@@ -1,6 +1,6 @@
 /**
  * 분석 화면·CSV·MCP가 공유하는 읽기 서비스. 권한(get analyticsPage)을 확인하고 한 트랜잭션 안에서 쿼리를 묶는다.
- * 시간 초과(57014)는 기간을 줄이라는 실패로, 그 밖의 예외는 로그를 남기고 INTERNAL로 바꾼다.
+ * 시간 초과(57014)는 기간을 줄이라는 실패로, 읽기가 밀려 있으면 RATE_LIMITED로, 그 밖의 예외는 로그를 남기고 INTERNAL로 바꾼다.
  */
 import 'server-only'
 
@@ -46,6 +46,7 @@ import {
   type SessionMetricRow,
 } from '@/lib/server/analytics/queries/sessions'
 import {
+  AnalyticsBusyError,
   isQueryTimeout,
   withAnalyticsTimeout,
   type QueryExecutor,
@@ -62,7 +63,10 @@ import {
   type Actor,
   type ServiceResult,
 } from '@/lib/server/services/admin/types'
-import { ANALYTICS_TIMEOUT_MESSAGE } from '@/lib/analytics/messages'
+import {
+  ANALYTICS_BUSY_MESSAGE,
+  ANALYTICS_TIMEOUT_MESSAGE,
+} from '@/lib/analytics/messages'
 
 export type SeriesPoint = { bucket: string } & DerivedSessionMetrics
 type Named = { name: string } & DerivedSessionMetrics
@@ -77,6 +81,9 @@ async function runAnalyticsRead<T>(
   try {
     return ok(await withAnalyticsTimeout(work))
   } catch (error) {
+    if (error instanceof AnalyticsBusyError) {
+      return fail('RATE_LIMITED', ANALYTICS_BUSY_MESSAGE)
+    }
     logger.error(scope, error)
     return fail(
       'INTERNAL',

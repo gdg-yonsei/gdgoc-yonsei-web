@@ -8,6 +8,7 @@ import {
   listArgs,
   listPage,
   patchWith,
+  userIds,
 } from '@/lib/mcp/tools/common'
 import {
   createProject,
@@ -17,25 +18,51 @@ import {
   projectToInput,
   updateProject,
 } from '@/lib/server/services/admin/projects'
+import {
+  MAX_BODY_LENGTH,
+  MAX_IMAGES,
+  MAX_PEOPLE,
+  MAX_SUMMARY_LENGTH,
+  MAX_TITLE_LENGTH,
+  MAX_URL_LENGTH,
+} from '@/lib/validations/limits'
+import {
+  MAX_PROJECT_TAGS,
+  MAX_TAG_LENGTH,
+} from '@/lib/validations/project-tags'
 
 const projectId = z.string().uuid().describe('Project id.')
 
 const projectFields = {
-  name: z.string().describe('Project name in English.'),
-  nameKo: z.string().describe('Project name in Korean.'),
-  description: z.string().describe('One-line description in English.'),
-  descriptionKo: z.string().describe('One-line description in Korean.'),
-  content: z.string().describe('Body in English (Markdown).'),
-  contentKo: z.string().describe('Body in Korean (Markdown).'),
+  name: z.string().max(MAX_TITLE_LENGTH).describe('Project name in English.'),
+  nameKo: z.string().max(MAX_TITLE_LENGTH).describe('Project name in Korean.'),
+  description: z
+    .string()
+    .max(MAX_SUMMARY_LENGTH)
+    .describe('One-line description in English.'),
+  descriptionKo: z
+    .string()
+    .max(MAX_SUMMARY_LENGTH)
+    .describe('One-line description in Korean.'),
+  content: z
+    .string()
+    .max(MAX_BODY_LENGTH)
+    .describe('Body in English (Markdown).'),
+  contentKo: z
+    .string()
+    .max(MAX_BODY_LENGTH)
+    .describe('Body in Korean (Markdown).'),
   mainImage: r2ImageUrl('projects'),
-  contentImages: z.array(r2ImageUrl('projects')).min(1),
-  participantIds: z
-    .array(z.string())
+  contentImages: z.array(r2ImageUrl('projects')).min(1).max(MAX_IMAGES),
+  participantIds: userIds(MAX_PEOPLE)
     .min(1)
     .describe('User ids of the project members.'),
-  repoUrl: z.string().url().nullable(),
-  demoUrl: z.string().url().nullable(),
-  tags: z.array(z.string()).describe('Tech tags, e.g. ["Next.js"].'),
+  repoUrl: z.string().max(MAX_URL_LENGTH).url().nullable(),
+  demoUrl: z.string().max(MAX_URL_LENGTH).url().nullable(),
+  tags: z
+    .array(z.string().max(MAX_TAG_LENGTH))
+    .max(MAX_PROJECT_TAGS)
+    .describe('Tech tags, e.g. ["Next.js"].'),
 }
 
 export const projectTools = [

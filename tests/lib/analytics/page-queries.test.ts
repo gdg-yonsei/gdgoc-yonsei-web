@@ -163,3 +163,45 @@ describe('getNotFound', () => {
     ])
   })
 })
+
+// 수집 API는 한 세션에 같은 순번의 조회를 여러 개 받을 수 있다. 앞뒤 조회를 조인하면 행이 곱으로 늘었다.
+describe('page flow with repeated sequence numbers', () => {
+  const SESSION = '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e09'
+  const REPEATS = 30
+
+  beforeEach(async () => {
+    const client = testDb.current!.client
+    await insertSession(client, {
+      id: SESSION,
+      visitorId: '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d09',
+      startedAt: '2026-10-05 01:00:00',
+      views: [{ path: '/ko/flood', at: '2026-10-05 01:00:00' }],
+    })
+    await client.exec(`
+      insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale, "isNotFound")
+      select gen_random_uuid(), '${SESSION}', '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d09',
+        '2026-10-05 01:00:00', sequence, case sequence when 1 then '/ko/flood' else '/ko/missing' end, 'ko', sequence = 2
+      from generate_series(1, ${REPEATS}), (values (1), (2)) as numbers(sequence)
+      offset 1
+    `)
+  })
+
+  it('counts each 404 view once', async () => {
+    const rows = await withAnalyticsTimeout((tx) => getNotFound(tx, range))
+    expect(rows).toContainEqual({
+      path: '/ko/missing',
+      views: REPEATS,
+      referrer: '/ko/flood',
+    })
+  })
+
+  it('counts each view once in the previous and next pages', async () => {
+    const detail = await withAnalyticsTimeout((tx) =>
+      getPageDetail(tx, { ...range, bucket: 'day', path: '/ko/flood' })
+    )
+    expect(detail.nextPages).toEqual([{ path: '/ko/missing', views: REPEATS }])
+    expect(detail.previousPages).toEqual([
+      { path: '(entrance)', views: REPEATS },
+    ])
+  })
+})
