@@ -14,9 +14,14 @@ const { withAudit } = vi.hoisted(() => ({
 vi.mock('@/lib/mcp/audit', () => ({ withAudit }))
 vi.mock('@/db', () => ({ db: {} }))
 
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  CLIENT_INFO_META_KEY,
+  PROTOCOL_VERSION_META_KEY,
+} from '@modelcontextprotocol/server'
 import { defineTool } from '@/lib/mcp/registry'
 import { ALL_TOOLS } from '@/lib/mcp/tools'
-import { createGymsMcpHandler } from '@/lib/mcp/server'
+import { TOOL_CALLS_PER_MINUTE, createGymsMcpHandler } from '@/lib/mcp/server'
 import { fail, ok, type Actor } from '@/lib/server/services/admin/types'
 
 const readTool = defineTool({
@@ -162,6 +167,112 @@ describe('GYMS MCP server', () => {
     })
     expect(response.error ?? response.result?.isError).toBeTruthy()
     expect(withAudit).not.toHaveBeenCalled()
+  })
+
+  const authInfo = {
+    token: 't',
+    clientId: 'c',
+    scopes: ['gyms:read', 'gyms:write'],
+    expiresAt: Math.floor(Date.now() / 1000) + 60,
+    extra: { actor: member },
+  }
+
+  // 서버는 목록 변경 알림을 내지 않는다. 예전에는 listen 스트림이 끝없이 열려 있었고 1024개까지 쌓였다.
+  it('answers subscriptions/listen at once instead of holding a stream open', async () => {
+    const response = await handler.fetch(
+      new Request('http://localhost/api/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'mcp-protocol-version': '2026-07-28',
+          'mcp-method': 'subscriptions/listen',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 'listen-1',
+          method: 'subscriptions/listen',
+          params: {
+            notifications: { toolsListChanged: true },
+            _meta: {
+              [PROTOCOL_VERSION_META_KEY]: '2026-07-28',
+              [CLIENT_CAPABILITIES_META_KEY]: {},
+              [CLIENT_INFO_META_KEY]: { name: 'test', version: '1' },
+            },
+          },
+        }),
+      }),
+      { authInfo }
+    )
+    expect(response.status).toBe(200)
+    const body = await Promise.race([
+      response.text(),
+      new Promise<string>((resolve) =>
+        setTimeout(() => resolve('still open'), 1_000)
+      ),
+    ])
+    expect(body).not.toBe('still open')
+    expect(body).toContain('notifications/subscriptions/acknowledged')
+    expect(body).not.toContain('toolsListChanged')
+  })
+
+  it('does not advertise tool list change notifications', async () => {
+    const response = await rpc(member, 'initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1' },
+    })
+    expect(response.result.capabilities.tools).toEqual({ listChanged: false })
+  })
+
+  it('rejects a request body over 2 MiB before parsing it', async () => {
+    const response = await handler.fetch(
+      new Request('http://localhost/api/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'mcp-protocol-version': '2025-06-18',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'read_thing',
+            arguments: { id: 'x'.repeat(2 * 1024 * 1024) },
+          },
+        }),
+      }),
+      { authInfo }
+    )
+    expect(response.status).toBe(413)
+  })
+
+  it('refuses tool arguments with thousands of elements before validating them', async () => {
+    const response = await rpc(member, 'tools/call', {
+      name: 'read_thing',
+      arguments: { id: 'x', extra: Array.from({ length: 3_000 }, () => 0) },
+    })
+    expect(JSON.stringify(response)).toContain('maximum of 2000 elements')
+  })
+
+  it('limits how many tools one user may call in a minute', async () => {
+    const busy: Actor = { ...member, userId: 'busy' }
+    const call = () =>
+      rpc(busy, 'tools/call', { name: 'read_thing', arguments: { id: 'x' } })
+    for (let index = 0; index < TOOL_CALLS_PER_MINUTE; index += 1) {
+      await call()
+    }
+    const refused = await call()
+    expect(refused.result.isError).toBe(true)
+    expect(refused.result.structuredContent.error.code).toBe('RATE_LIMITED')
+
+    const other = await rpc(member, 'tools/call', {
+      name: 'read_thing',
+      arguments: { id: 'x' },
+    })
+    expect(other.result.structuredContent).toEqual({ result: { id: 'x' } })
   })
 
   it('serves JSON schemas for every real tool', async () => {
