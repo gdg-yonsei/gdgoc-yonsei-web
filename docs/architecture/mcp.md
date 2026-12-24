@@ -103,7 +103,9 @@ MCP 클라이언트 ──► POST /api/mcp (토큰 없음) ─► 401 + WWW-Aut
 
 - 수정 도구는 부분 수정이다. 빠진 필드는 현재 값을 유지한다.
 - 오프셋 없는 세션 시각은 서울 벽시계 시각으로 본다. 오프셋이 있으면 서울 시각으로 바꾼다.
-- `internalOpen`으로 `create_session`을 하면 웹과 마찬가지로 그 기수 멤버에게 메일을 보낸다.
+- `internalOpen`으로 `create_session`을 하면 웹과 마찬가지로 그 기수 멤버에게 메일을 보낸다. 역할이 `UNVERIFIED`로 되돌려진 사람은 받지 않는다.
+- `register_session`은 세션 작성자에게 메일로 알린다. 같은 사용자·세션 조합은 하루에 한 번만 알리고(신청과 취소를 되풀이해도),
+  작성자의 역할이 `UNVERIFIED`면 보내지 않는다.
 - 접근할 수 없는 `generationId`를 명시하면 `FORBIDDEN`이다(생략하면 기본 기수).
 - `list_sessions`에 `openForRegistration`을 주면 끝난 세션과 정원이 찬 세션을 뺀다. 각 행에 `participantCount`가 있다.
 - 날짜가 없는 오래된 세션을 `update_session`할 때는 `startAt`과 `endAt`을 함께 넣어야 한다.

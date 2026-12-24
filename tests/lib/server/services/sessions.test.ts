@@ -1,13 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { findSession, findPart, canAccessGeneration, dbDelete, dbUpdate } =
-  vi.hoisted(() => ({
-    findSession: vi.fn(),
-    findPart: vi.fn(),
-    canAccessGeneration: vi.fn(),
-    dbDelete: vi.fn(),
-    dbUpdate: vi.fn(),
-  }))
+const {
+  findSession,
+  findPart,
+  canAccessGeneration,
+  dbDelete,
+  dbUpdate,
+  dbTransaction,
+  runAfterResponse,
+} = vi.hoisted(() => ({
+  findSession: vi.fn(),
+  findPart: vi.fn(),
+  canAccessGeneration: vi.fn(),
+  dbDelete: vi.fn(),
+  dbUpdate: vi.fn(),
+  dbTransaction: vi.fn(),
+  runAfterResponse: vi.fn(),
+}))
 
 vi.mock('@/db', () => ({
   db: {
@@ -17,8 +26,10 @@ vi.mock('@/db', () => ({
     },
     delete: dbDelete,
     update: dbUpdate,
+    transaction: dbTransaction,
   },
 }))
+vi.mock('@/lib/server/after-response', () => ({ runAfterResponse }))
 
 vi.mock('@/lib/server/services/admin/authorize', async (importOriginal) => ({
   ...(await importOriginal<
@@ -126,6 +137,36 @@ describe('sessions service', () => {
       code: 'CONFLICT',
       message: 'Already registered',
     })
+  })
+
+  it('notifies the author once when the same user registers again and again', async () => {
+    // 신청과 취소를 되풀이해 작성자에게 메일을 계속 보내게 만들 수 없어야 한다.
+    findSession.mockResolvedValue({
+      id: SID,
+      authorId: 'author',
+      internalOpen: true,
+      publicOpen: false,
+      endAt: new Date('2999-01-01T00:00:00Z'),
+      userToSession: [],
+    })
+    dbTransaction.mockResolvedValue(undefined)
+    dbDelete.mockReturnValue({ where: vi.fn(async () => undefined) })
+    const member: Actor = { ...core, userId: 'repeater', role: 'MEMBER' }
+
+    for (let round = 0; round < 3; round++) {
+      await expect(registerForSession(member, SID)).resolves.toMatchObject({
+        ok: true,
+      })
+      await expect(unregisterFromSession(member, SID)).resolves.toMatchObject({
+        ok: true,
+      })
+    }
+    expect(dbTransaction).toHaveBeenCalledTimes(3)
+    expect(runAfterResponse).toHaveBeenCalledTimes(1)
+
+    // 다른 사람의 신청은 따로 알린다.
+    await registerForSession({ ...member, userId: 'someone-else' }, SID)
+    expect(runAfterResponse).toHaveBeenCalledTimes(2)
   })
 
   it('lets the author edit their own session outside their current generations', async () => {
