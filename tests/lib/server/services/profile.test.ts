@@ -1,20 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { dbUpdate, updateSet, findUser, cleanupDeletedResource } = vi.hoisted(
-  () => {
-    const updateWhere = vi.fn(async () => undefined)
-    const updateSet = vi.fn((values: Record<string, unknown>) => {
-      void values
-      return { where: updateWhere }
-    })
-    return {
-      updateSet,
-      dbUpdate: vi.fn(() => ({ set: updateSet })),
-      findUser: vi.fn(),
-      cleanupDeletedResource: vi.fn(async () => undefined),
-    }
+const {
+  dbUpdate,
+  updateSet,
+  findUser,
+  cleanupDeletedResource,
+  verifyUploadedImages,
+} = vi.hoisted(() => {
+  const updateWhere = vi.fn(async () => undefined)
+  const updateSet = vi.fn((values: Record<string, unknown>) => {
+    void values
+    return { where: updateWhere }
+  })
+  return {
+    updateSet,
+    dbUpdate: vi.fn(() => ({ set: updateSet })),
+    findUser: vi.fn(),
+    cleanupDeletedResource: vi.fn(async () => undefined),
+    verifyUploadedImages: vi.fn(),
   }
-)
+})
 
 vi.mock('@/db', () => ({
   db: { update: dbUpdate, query: { users: { findFirst: findUser } } },
@@ -24,6 +29,9 @@ vi.mock('@/lib/server/cache', () => ({
 }))
 vi.mock('@/lib/server/services/admin/deleted-resource-cleanup', () => ({
   cleanupDeletedResource,
+}))
+vi.mock('@/lib/server/services/admin/images/verify', () => ({
+  verifyUploadedImages,
 }))
 vi.mock('@/lib/server/services/admin/cache-context', () => ({
   getGenerationNamesForUserId: vi.fn(async () => []),
@@ -69,6 +77,7 @@ const profileInput = {
 beforeEach(() => {
   vi.clearAllMocks()
   findUser.mockResolvedValue({ email: 'me@example.com', image: null })
+  verifyUploadedImages.mockResolvedValue({ ok: true, data: undefined })
 })
 
 describe('profile service', () => {
@@ -224,6 +233,27 @@ describe('profile service', () => {
     await updateMyProfile(alumnus, { ...profileInput, profileImage: photo })
 
     expect(cleanupDeletedResource).not.toHaveBeenCalled()
+  })
+
+  it('refuses a new photo whose stored object is not an image', async () => {
+    const oldPhoto = 'https://cdn.example/users/old.png'
+    const newPhoto = 'https://cdn.example/users/new.png'
+    findUser.mockResolvedValue({ email: 'me@example.com', image: oldPhoto })
+    verifyUploadedImages.mockResolvedValue({
+      ok: false,
+      code: 'VALIDATION',
+      message: 'not an image',
+    })
+
+    await expect(
+      updateMyProfile(alumnus, { ...profileInput, profileImage: newPhoto })
+    ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
+    expect(verifyUploadedImages).toHaveBeenCalledWith(
+      [newPhoto],
+      [oldPhoto],
+      'users'
+    )
+    expect(dbUpdate).not.toHaveBeenCalled()
   })
 
   it('sets the session notification email flag for the caller', async () => {

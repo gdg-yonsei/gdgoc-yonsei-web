@@ -79,6 +79,8 @@ export async function verifyUploadedImages(
     )
   }
   return fail('VALIDATION', INVALID_UPLOADED_IMAGE, {
-    mainImage: [INVALID_UPLOADED_IMAGE],
+    [target === 'users' ? 'profileImage' : 'mainImage']: [
+      INVALID_UPLOADED_IMAGE,
+    ],
   })
 }

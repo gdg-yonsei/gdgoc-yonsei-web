@@ -24,6 +24,7 @@ import {
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
 } from '@/lib/server/services/admin/images/shared'
+import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
 import { resolveRequestedGenerationScope } from '@/lib/server/services/admin/generation-scope'
 import {
   fail,
@@ -272,6 +273,12 @@ export async function updateMember(
       profileImage: [UNACCEPTABLE_IMAGE],
     })
   }
+  const stored = await verifyUploadedImages(
+    [parsed.data.profileImage],
+    [target.image],
+    'users'
+  )
+  if (!stored.ok) return stored
 
   const {
     name,
@@ -357,6 +364,12 @@ export async function updateMemberProfileImage(
       profileImage: [UNACCEPTABLE_IMAGE],
     })
   }
+  const stored = await verifyUploadedImages(
+    [profileImage],
+    [editable.data.image],
+    'users'
+  )
+  if (!stored.ok) return stored
 
   return withDbErrors(
     'api.admin.members.profile-image',

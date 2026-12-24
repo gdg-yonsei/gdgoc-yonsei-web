@@ -14,6 +14,7 @@ import {
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
 } from '@/lib/server/services/admin/images/shared'
+import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
 import {
   cleanupReplacedProfileImage,
   type MemberRecord,
@@ -92,6 +93,12 @@ export async function updateMyProfile(
     rendered: renderedEmail,
   })
   if (!emailChange.ok) return emailChange
+  const stored = await verifyUploadedImages(
+    [profileImage],
+    [current.image],
+    'users'
+  )
+  if (!stored.ok) return stored
 
   return withDbErrors(
     'admin.profile.update',

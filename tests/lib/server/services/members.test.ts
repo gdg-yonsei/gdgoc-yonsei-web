@@ -10,7 +10,9 @@ const {
   getMembers,
   loadAccessibleGenerations,
   cleanupDeletedResource,
+  verifyUploadedImages,
 } = vi.hoisted(() => ({
+  verifyUploadedImages: vi.fn(),
   cleanupDeletedResource: vi.fn(async () => undefined),
   sharesGenerationWith: vi.fn(),
   getMember: vi.fn(),
@@ -43,6 +45,9 @@ vi.mock('@/lib/server/services/admin/deleted-resource-cleanup', () => ({
 }))
 vi.mock('@/lib/server/cache', () => ({
   invalidateMemberPublicCache: vi.fn(),
+}))
+vi.mock('@/lib/server/services/admin/images/verify', () => ({
+  verifyUploadedImages,
 }))
 vi.mock('@/lib/server/services/admin/cache-context', () => ({
   getGenerationNamesForUserId: vi.fn(async () => []),
@@ -98,6 +103,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   loadAccessibleGenerations.mockResolvedValue([{ id: 1, name: '1st' }])
   sharesGenerationWith.mockResolvedValue(true)
+  verifyUploadedImages.mockResolvedValue({ ok: true, data: undefined })
 })
 
 describe('members service', () => {
@@ -597,6 +603,46 @@ describe('members service', () => {
         expect.objectContaining({ dataType: 'users', mainImage: oldPhoto })
       )
     })
+
+    it.each([
+      [
+        'the member form',
+        () =>
+          updateMember(actor('LEAD'), 'm1', {
+            ...validMember,
+            profileImage: newPhoto,
+          }),
+      ],
+      [
+        'the upload route',
+        () =>
+          updateMemberProfileImage(actor('LEAD'), 'm1', {
+            profileImage: newPhoto,
+          }),
+      ],
+    ])(
+      'refuses a new photo whose stored object is not an image from %s',
+      async (_label, save) => {
+        findUser.mockResolvedValue(stored(oldPhoto))
+        verifyUploadedImages.mockResolvedValue({
+          ok: false,
+          code: 'VALIDATION',
+          message: 'not an image',
+        })
+
+        await expect(save()).resolves.toMatchObject({
+          ok: false,
+          code: 'VALIDATION',
+        })
+        expect(verifyUploadedImages).toHaveBeenCalledWith(
+          [newPhoto],
+          [oldPhoto],
+          'users'
+        )
+        expect(dbUpdate).not.toHaveBeenCalled()
+        expect(cleanupDeletedResource).not.toHaveBeenCalled()
+      }
+    )
 
     it('deletes the photo of a deleted account', async () => {
       findUser.mockResolvedValue({ image: oldPhoto })

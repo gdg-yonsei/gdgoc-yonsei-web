@@ -43,6 +43,11 @@ vi.mock('@/lib/server/cache', () => ({
   invalidateMemberPublicCache: mockInvalidateMemberPublicCache,
 }))
 
+// 새 이미지의 R2 객체 확인은 services/image-verify.test.ts가 검증한다. 여기서는 통과시킨다.
+vi.mock('@/lib/server/services/admin/images/verify', () => ({
+  verifyUploadedImages: vi.fn(async () => ({ ok: true, data: undefined })),
+}))
+
 vi.mock('@/lib/server/services/admin/cache-context', () => ({
   getGenerationNamesForUserId: mockGetGenerationNamesForUserId,
 }))
