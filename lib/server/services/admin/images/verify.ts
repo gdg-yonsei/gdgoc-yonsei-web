@@ -1,7 +1,7 @@
 // 저장하려는 새 이미지 URL이 가리키는 R2 객체를 확인한다.
 // 웹 업로드는 브라우저가 R2로 바로 올리므로 발급 때는 선언한 이름·형식·크기만 볼 수 있고, 올라간
 // 내용은 아무 바이트나 될 수 있다. URL 모양만 맞으면 저장되던 것을, 저장 시점에 객체가 실제로 있고
-// 한도 안이며 확장자와 같은 형식의 이미지인지 확인해 이미지가 아닌 객체나 지어낸 URL이 사이트에
+// 한도 안이며 허용하는 형식의 이미지인지 확인해 이미지가 아닌 객체나 지어낸 URL이 사이트에
 // 실리지 않게 한다. 저장하지 않고 버킷에만 올려 둔 객체는 이 확인으로 막을 수 없다.
 import 'server-only'
 
@@ -15,7 +15,6 @@ import { fail, ok, type ServiceResult } from '@/lib/server/services/admin/types'
 import { detectImageType } from '@/lib/server/uploads/image-signature'
 import {
   MAX_IMAGE_UPLOAD_BYTES,
-  TYPE_BY_EXTENSION,
   type ImageTarget,
 } from '@/lib/server/services/admin/images/shared'
 
@@ -24,23 +23,30 @@ export const INVALID_UPLOADED_IMAGE =
 
 const MISSING = new Set(['NotFound', 'NoSuchKey'])
 
-/** 객체가 한도 안의, 키의 확장자와 같은 형식의 이미지인지. R2를 읽지 못하면 예외를 던진다. */
-async function isStoredImage(key: string): Promise<boolean> {
-  const expectedType = TYPE_BY_EXTENSION.get(key.split('.').pop() ?? '')
-  if (!expectedType) return false
+// `aws-chunked`는 SDK가 스트림을 보낼 때 쓰는 전송 표시다. 저장소가 객체에 남겨도 내용은 그대로다.
+function isEncoded(contentEncoding: string | undefined): boolean {
+  return (contentEncoding ?? '')
+    .split(',')
+    .some((encoding) => !['', 'aws-chunked'].includes(encoding.trim()))
+}
 
+/**
+ * 객체가 한도 안의 이미지인지. R2를 읽지 못하면 예외를 던진다.
+ * 확장자와 실제 형식이 달라도 받는다. 이름만 .jpg인 PNG·WebP는 흔하고 브라우저가 정상으로 그린다.
+ */
+async function isStoredImage(key: string): Promise<boolean> {
   try {
     const head = await headImage(key)
     const sizeBytes = head.ContentLength ?? 0
     if (sizeBytes < 1 || sizeBytes > MAX_IMAGE_UPLOAD_BYTES) return false
     // 서명하지 않은 헤더로 내려받기 이름이나 인코딩을 붙여 올린 객체는 이미지로 쓰지 않는다.
     if (
-      head.ContentEncoding ||
+      isEncoded(head.ContentEncoding) ||
       (head.ContentDisposition && !/^inline\b/i.test(head.ContentDisposition))
     ) {
       return false
     }
-    return detectImageType(await readImageHead(key)) === expectedType
+    return detectImageType(await readImageHead(key)) !== null
   } catch (error) {
     if (MISSING.has((error as { name?: string }).name ?? '')) return false
     throw error

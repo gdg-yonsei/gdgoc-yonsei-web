@@ -73,7 +73,7 @@ sequenceDiagram
 
 프로젝트·세션 서비스는 **새로 들어온** 업로드 URL의 실제 객체도 확인한다(`verifyUploadedImages`,
 `lib/server/services/admin/images/verify.ts`). 브라우저가 R2로 바로 올리는 웹 업로드는 발급 때 선언한 값만 볼 수 있어서,
-저장 시점에 객체가 있고, 1바이트~200MB이며, 매직 바이트가 키의 확장자와 같은 형식이고, 내려받기용
+저장 시점에 객체가 있고, 1바이트~200MB이며, 매직 바이트가 허용하는 이미지 형식이고(확장자와 달라도 된다), 내려받기용
 `Content-Disposition`이나 `Content-Encoding`이 붙어 있지 않은지 본다. 맞지 않으면 `VALIDATION`, R2를 읽지 못하면
 `INTERNAL`로 저장을 거절한다. 그 행에 이미 있던 값과 정적 이미지는 확인하지 않는다. 저장하지 않고 버킷에만 올려 둔
 객체는 이 확인으로 막지 못한다.

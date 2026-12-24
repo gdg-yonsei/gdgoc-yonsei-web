@@ -24,7 +24,7 @@ beforeEach(() => {
 })
 
 describe('verifyUploadedImages', () => {
-  it('accepts a new URL whose object is an image of the type its key says', async () => {
+  it('accepts a new URL whose object is an image', async () => {
     await expect(
       verifyUploadedImages([url('projects/a.png')], [], 'projects')
     ).resolves.toEqual({ ok: true, data: undefined })
@@ -41,18 +41,30 @@ describe('verifyUploadedImages', () => {
     ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
   })
 
-  it('refuses an object whose bytes are not the image its key says', async () => {
+  it('refuses an object whose bytes are not an image', async () => {
     // 브라우저 업로드는 선언한 형식만 서명에 묶이고 내용은 아무 바이트나 올릴 수 있다.
     r2.readImageHead.mockResolvedValue(EXE)
     await expect(
       verifyUploadedImages([url('projects/installer.png')], [], 'projects')
     ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
+  })
 
-    // 다른 이미지 형식도 확장자와 다르면 받지 않는다.
-    r2.readImageHead.mockResolvedValue(PNG)
+  // 웹에서 받은 사진은 이름이 .jpg여도 내용이 PNG나 WebP인 경우가 흔하다. 브라우저는 정상으로 그린다.
+  it('accepts a real image whose extension names another image type', async () => {
     await expect(
       verifyUploadedImages([url('projects/photo.jpg')], [], 'projects')
-    ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
+    ).resolves.toMatchObject({ ok: true })
+  })
+
+  // 일부 S3 호환 저장소는 SDK의 전송 방식 표시(aws-chunked)를 객체에 그대로 남긴다.
+  it('ignores the transfer marker that the SDK leaves in Content-Encoding', async () => {
+    r2.headImage.mockResolvedValue({
+      ContentLength: 100,
+      ContentEncoding: 'aws-chunked',
+    })
+    await expect(
+      verifyUploadedImages([url('projects/a.png')], [], 'projects')
+    ).resolves.toMatchObject({ ok: true })
   })
 
   it.each([
