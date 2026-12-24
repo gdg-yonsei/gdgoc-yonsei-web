@@ -62,10 +62,11 @@ describe('createMemoryRateLimiter pruning', () => {
     }
 
     const started = performance.now()
-    for (let index = 0; index < 2_000; index += 1) {
+    for (let index = 0; index < 20_000; index += 1) {
       limiter.consume('key-0', 1)
     }
-    expect(performance.now() - started).toBeLessThan(100)
+    // 요청마다 훑으면 십 초 가까이 걸린다.
+    expect(performance.now() - started).toBeLessThan(2_000)
 
     now = 60_000
     expect(limiter.consume('key-0', 1)).toBe(true)

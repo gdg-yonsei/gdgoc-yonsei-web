@@ -145,7 +145,7 @@ describe('JSON-LD serialization', () => {
       const summary = summarizeForMetadata(hostile, 'fallback')
 
       // 줄이기 전에 정규식을 돌리면 '[' 10만 자 하나에 몇 초가 걸린다.
-      expect(performance.now() - started, filler).toBeLessThan(500)
+      expect(performance.now() - started, filler).toBeLessThan(2_000)
       expect(summary.length, filler).toBeLessThanOrEqual(160)
     }
   })

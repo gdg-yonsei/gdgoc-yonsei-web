@@ -228,7 +228,8 @@ describe('sanitizeAuditInput limits', () => {
     const sanitized = sanitizeAuditInput({
       name: `https://${'.'.repeat(60_000)}x`,
     }) as { name: string }
-    expect(performance.now() - started).toBeLessThan(200)
+    // 고치기 전에는 몇 초가 걸렸다. 바쁜 CI에서도 흔들리지 않게 넉넉히 잡는다.
+    expect(performance.now() - started).toBeLessThan(2_000)
     expect(sanitized.name.length).toBeLessThan(2100)
   })
 

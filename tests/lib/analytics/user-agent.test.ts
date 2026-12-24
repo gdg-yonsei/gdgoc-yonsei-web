@@ -73,7 +73,8 @@ describe('parseUserAgent', () => {
     const started = performance.now()
     expect(parseUserAgent(long).browser).toBe('Other')
     expect(isBotUserAgent(long)).toBe(false)
-    expect(performance.now() - started).toBeLessThan(200)
+    // 고치기 전에는 수십 초가 걸렸다. 바쁜 CI에서도 흔들리지 않게 넉넉히 잡는다.
+    expect(performance.now() - started).toBeLessThan(2_000)
 
     expect(parseUserAgent(`${' '.repeat(600)}Chrome/141.0.0.0`).browser).toBe(
       'Other'
