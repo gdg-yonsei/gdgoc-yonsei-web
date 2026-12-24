@@ -26,6 +26,7 @@ vi.mock('@/lib/server/analytics/queries/sessions', async (importOriginal) => ({
 }))
 
 import { DEFAULT_ANALYTICS_FILTER } from '@/lib/analytics/filters'
+import { withAnalyticsTimeout } from '@/lib/server/analytics/queries/sql'
 import { SearchConsoleError } from '@/lib/server/analytics/search-console/client'
 import {
   SEARCH_READS_PER_MINUTE,
@@ -258,5 +259,37 @@ describe('Search Console read limit', () => {
     await expect(read(member, '/other-user')).resolves.toMatchObject({
       ok: true,
     })
+  })
+})
+
+describe('getSeoOpportunities while analytics reads are queued', () => {
+  it('answers RATE_LIMITED without logging an error', async () => {
+    mocks.fetchSearchAnalytics.mockResolvedValue([])
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let open!: () => void
+    const gate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const held = Array.from({ length: 23 }, () =>
+      withAnalyticsTimeout(() => gate)
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    await expect(
+      getSeoOpportunities(
+        { ...member, userId: 'waiting' },
+        DEFAULT_ANALYTICS_FILTER,
+        NOW
+      )
+    ).resolves.toEqual({
+      ok: false,
+      code: 'RATE_LIMITED',
+      message: 'Analytics is busy. Try again in a moment.',
+    })
+    expect(consoleError).not.toHaveBeenCalled()
+
+    open()
+    await Promise.all(held)
+    consoleError.mockRestore()
   })
 })

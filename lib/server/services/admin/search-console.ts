@@ -6,6 +6,7 @@ import 'server-only'
 
 import { resolveDateRange, seoulDateString } from '@/lib/analytics/date-range'
 import type { AnalyticsFilter } from '@/lib/analytics/filters'
+import { ANALYTICS_BUSY_MESSAGE } from '@/lib/analytics/messages'
 import { deriveSessionMetrics } from '@/lib/analytics/metrics'
 import {
   findLowCtr,
@@ -18,7 +19,10 @@ import {
 } from '@/lib/analytics/seo'
 import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
 import { aggregateSessions } from '@/lib/server/analytics/queries/sessions'
-import { withAnalyticsTimeout } from '@/lib/server/analytics/queries/sql'
+import {
+  AnalyticsBusyError,
+  withAnalyticsTimeout,
+} from '@/lib/server/analytics/queries/sql'
 import {
   SearchConsoleError,
   type SearchAnalyticsRequest,
@@ -161,6 +165,9 @@ async function runSearchRead<T>(
   try {
     return ok(await work())
   } catch (error) {
+    if (error instanceof AnalyticsBusyError) {
+      return fail('RATE_LIMITED', ANALYTICS_BUSY_MESSAGE)
+    }
     logger.error(scope, error)
     return fail('INTERNAL', friendlyError(error))
   }
