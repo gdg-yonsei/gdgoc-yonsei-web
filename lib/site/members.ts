@@ -34,7 +34,7 @@ export function memberName(user: MemberProfile, lang: Locale): string {
   )
 }
 
-export type MemberLinkKind = 'email' | 'linkedin' | 'instagram' | 'github'
+export type MemberLinkKind = 'linkedin' | 'instagram' | 'github'
 
 export type MemberLink = { kind: MemberLinkKind; href: string }
 
@@ -49,7 +49,7 @@ function handle(value: string, profilePath: RegExp): string {
 }
 
 const PROFILES: ReadonlyArray<{
-  kind: Exclude<MemberLinkKind, 'email'>
+  kind: MemberLinkKind
   field: 'linkedInId' | 'instagramId' | 'githubId'
   path: RegExp
   base: string

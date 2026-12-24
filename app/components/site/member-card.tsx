@@ -1,4 +1,3 @@
-import EnvelopeIcon from '@heroicons/react/24/outline/EnvelopeIcon'
 import type { Locale } from '@/lib/i18n'
 import {
   GithubIcon,
@@ -18,8 +17,6 @@ import {
 
 function LinkIcon({ kind }: { kind: MemberLinkKind }) {
   switch (kind) {
-    case 'email':
-      return <EnvelopeIcon aria-hidden="true" className="size-4" />
     case 'linkedin':
       return <LinkedInIcon className="size-4" />
     case 'instagram':
@@ -72,9 +69,8 @@ export default function MemberCard({
                   href={href}
                   aria-label={`${copy[kind]} · ${name}`}
                   className="member-link"
-                  {...(kind === 'email'
-                    ? {}
-                    : { target: '_blank', rel: 'noreferrer noopener' })}
+                  target="_blank"
+                  rel="noreferrer noopener"
                 >
                   <LinkIcon kind={kind} />
                 </a>

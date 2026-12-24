@@ -301,7 +301,6 @@ export type MemberArchiveCopy = {
   emptyTitle: string
   emptyBody: string
   present: string
-  email: string
   linkedin: string
   instagram: string
   github: string
@@ -322,7 +321,6 @@ export const memberArchiveCopy: Record<Locale, MemberArchiveCopy> = {
     emptyTitle: 'No members published yet',
     emptyBody: 'Members appear here once the generation is published.',
     present: 'Present',
-    email: 'Email',
     linkedin: 'LinkedIn',
     instagram: 'Instagram',
     github: 'GitHub',
@@ -341,7 +339,6 @@ export const memberArchiveCopy: Record<Locale, MemberArchiveCopy> = {
     emptyTitle: '아직 공개된 구성원이 없어요',
     emptyBody: '기수가 공개되면 구성원이 여기에 표시돼요.',
     present: '현재',
-    email: '이메일',
     linkedin: 'LinkedIn',
     instagram: 'Instagram',
     github: 'GitHub',
