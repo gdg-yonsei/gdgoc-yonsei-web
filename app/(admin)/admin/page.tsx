@@ -54,10 +54,13 @@ export default async function AdminPage() {
     ]
   )
   const scope = resolvedScope?.scope ?? null
+  // 범위가 null이면 접근할 수 있는 기수가 없는 것이다. "전체 기수"로 표시하지 않는다.
   const scopeLabel =
     scope?.kind === 'generation'
       ? (resolvedScope?.selectedGeneration?.name ?? null)
-      : t.allGenerations
+      : scope
+        ? t.allGenerations
+        : null
 
   return (
     <AdminDefaultLayout className={'gap-6'}>

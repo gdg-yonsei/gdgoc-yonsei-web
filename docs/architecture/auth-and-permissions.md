@@ -121,6 +121,9 @@ type Actor = {
 
 - LEAD만 "전체 기수(`all`)"를 고를 수 있다. 그 외는 자신이 속한 기수 중 하나.
 - 쿠키 값이 없거나 권한 밖이면 접근 가능한 가장 최근 기수로 대신한다.
+- 접근할 수 있는 기수가 없으면(승인만 되고 아직 파트에 들어가지 않은 사람 등) 범위는 `null`이다. `null`은 "접근 없음"이라
+  목록 조회(`getMembers`·`getParts`·`getProjects`·`getSessions`)는 빈 목록을 돌려준다. 걸러지지 않은 전체 조회는
+  `{ kind: 'all' }`을 명시해야만 된다. 전체 멤버가 필요한 선택기는 `getProjectMemberOptions`처럼 이름이 분명한 조회를 쓴다.
 - 이 규칙은 `resolveScopeFromOptions`(`lib/server/admin-generation-scope.ts`) 하나에 있고, 웹(쿠키)과 MCP(도구 인자)가 함께 쓴다.
 - 목록 화면은 범위로 걸러서 보여 주고, 생성 화면은 특정 기수를 골라야 열린다(`requireCreationScope`).
 - 상세·수정 화면에서 항목의 기수와 선택한 범위가 다르면 경고(`AdminGenerationScopeMismatchNotice`)를 띄운다.

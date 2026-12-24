@@ -19,7 +19,10 @@ export type AdminPartListItem = {
   generationName: string | null
 }
 
-export const getParts = cache(async (scope?: AdminGenerationScope | null) => {
+// 범위가 null이면 접근할 수 있는 기수가 없다는 뜻이라 빈 목록이다. 전체 조회는 { kind: 'all' }을 명시해야 한다.
+export const getParts = cache(async (scope: AdminGenerationScope | null) => {
+  if (!scope) return []
+
   return db
     .select({
       id: parts.id,
@@ -34,7 +37,7 @@ export const getParts = cache(async (scope?: AdminGenerationScope | null) => {
     .leftJoin(generations, eq(parts.generationsId, generations.id))
     .leftJoin(usersToParts, eq(usersToParts.partId, parts.id))
     .where(
-      scope?.kind === 'generation'
+      scope.kind === 'generation'
         ? eq(parts.generationsId, scope.generationId)
         : undefined
     )

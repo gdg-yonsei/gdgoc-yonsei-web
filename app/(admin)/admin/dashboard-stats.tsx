@@ -12,7 +12,7 @@ import { localizeAdminHref, type AdminMessages } from '@/lib/admin-i18n'
 import { Locale } from '@/lib/i18n'
 import { requirePermission } from '@/lib/server/permission/require-permission'
 
-/** scope가 null이면 전체 기수 통계이며, 가입 대기 수는 승인 권한이 있는 관리자에게만 표시한다. */
+/** scope가 null이면 접근할 수 있는 기수가 없어 통계가 0이다. 가입 대기 수는 승인 권한이 있는 관리자에게만 표시한다. */
 export default async function DashboardStats({
   scope,
   locale,
