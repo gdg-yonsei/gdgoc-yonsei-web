@@ -33,8 +33,6 @@ const RESIZABLE_IMAGE_HOSTS = new Set([
   'dev.image.gdgyonsei.moveto.kr',
 ])
 const SOCIAL_IMAGE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
-const FALLBACK_SOCIAL_IMAGE_CACHE_CONTROL =
-  'public, max-age=300, stale-while-revalidate=3600'
 
 // Satori가 woff2를 읽지 못해 Pretendard woff 서브셋을 보관한다(라이선스: lib/seo/fonts/LICENSE.txt).
 async function loadPretendardBold(): Promise<ArrayBuffer> {
@@ -443,7 +441,7 @@ async function renderSocialImageJpeg(
   return new Uint8Array(jpeg)
 }
 
-// 실제 콘텐츠는 버전 URL로 1년 캐시한다. 기본 카드는 새 데이터가 생길 수 있어 짧게 캐시한다.
+// 버전이 든 URL이라 1년 캐시한다. 없는 항목은 라우트가 404로 답해 여기까지 오지 않는다.
 export async function createSocialImageResponse(
   content: SocialImageContent
 ): Promise<Response> {
@@ -451,10 +449,7 @@ export async function createSocialImageResponse(
 
   return new Response(new Uint8Array(jpeg), {
     headers: {
-      'Cache-Control':
-        content.version === 'fallback'
-          ? FALLBACK_SOCIAL_IMAGE_CACHE_CONTROL
-          : SOCIAL_IMAGE_CACHE_CONTROL,
+      'Cache-Control': SOCIAL_IMAGE_CACHE_CONTROL,
       'Content-Length': String(jpeg.byteLength),
       'Content-Type': SOCIAL_IMAGE_CONTENT_TYPE,
     },

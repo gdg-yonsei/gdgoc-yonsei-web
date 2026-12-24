@@ -11,7 +11,10 @@ import {
   archiveCommonCopy,
   memberArchiveCopy,
 } from '@/lib/contents/archive-copy'
-import { getGenerationSummaries } from '@/lib/server/queries/public/generations'
+import {
+  getGenerationSummaries,
+  isKnownGeneration,
+} from '@/lib/server/queries/public/generations'
 import { getMembersByGeneration } from '@/lib/server/queries/public/members'
 import { getGenerationStaticParams } from '@/lib/server/queries/public/static-params'
 import { createLocalizedMetadata, getLocalizedUrl } from '@/lib/seo/metadata'
@@ -31,7 +34,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { generation } = await params
   const locale = await getLocale()
 
-  if (!(await getMembersByGeneration(generation))) {
+  // 기수별 캐시를 읽기 전에 이미 캐시된 기수 목록으로 확인한다. 없는 이름이 캐시 키가 되지 않게 한다.
+  if (!(await isKnownGeneration(generation))) {
     notFound()
   }
 

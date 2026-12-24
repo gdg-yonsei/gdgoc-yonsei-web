@@ -5,8 +5,9 @@ import {
   getProjectSocialImageContent,
   getSessionSocialImageContent,
   getSocialImageAlt,
+  type SocialImageContent,
 } from '@/lib/seo/social-image-data'
-import { toLocale } from '@/lib/i18n'
+import { isLocale } from '@/lib/i18n'
 import {
   SOCIAL_IMAGE_CONTENT_TYPE,
   SOCIAL_IMAGE_SIZE,
@@ -24,28 +25,47 @@ export type ProjectSocialImageParams = {
   projectId: string
 }
 
-/** 이미지 메타데이터. ID에 버전을 넣어 내용이 바뀌면 이미지 URL도 바뀌게 한다. */
-function imageMetadata(version: string, alt: string) {
-  return [
-    {
-      id: version,
-      alt,
-      size: SOCIAL_IMAGE_SIZE,
-      contentType: SOCIAL_IMAGE_CONTENT_TYPE,
-    },
-  ]
+/**
+ * 이미지 메타데이터. ID에 버전을 넣어 내용이 바뀌면 이미지 URL도 바뀌게 한다.
+ * 항목이 없으면 빈 목록이라 Next가 그 아래 모든 이미지 URL에 404로 답한다(기본 카드를 그리지 않는다).
+ */
+function imageMetadata(content: SocialImageContent | null) {
+  return content
+    ? [
+        {
+          id: content.version,
+          alt: getSocialImageAlt(content),
+          size: SOCIAL_IMAGE_SIZE,
+          contentType: SOCIAL_IMAGE_CONTENT_TYPE,
+        },
+      ]
+    : []
+}
+
+async function socialImageResponse(content: SocialImageContent | null) {
+  if (!content) {
+    return new Response('Not Found', { status: 404 })
+  }
+
+  const { createSocialImageResponse } = await import('@/lib/seo/social-image')
+  return createSocialImageResponse(content)
 }
 
 export async function generateSessionSocialImageMetadata(
   params: SessionSocialImageParams
 ) {
-  const content = await getSessionSocialImageContent({
-    locale: toLocale(params.lang),
-    generation: params.generation,
-    sessionId: params.sessionId,
-  })
+  // `[lang]`은 /api, /fonts 같은 접두사도 받으므로 지원 언어가 아니면 이미지가 없다.
+  if (!isLocale(params.lang)) {
+    return []
+  }
 
-  return imageMetadata(content.version, getSocialImageAlt(content))
+  return imageMetadata(
+    await getSessionSocialImageContent({
+      locale: params.lang,
+      generation: params.generation,
+      sessionId: params.sessionId,
+    })
+  )
 }
 
 export async function renderSessionSocialImage(
@@ -53,26 +73,32 @@ export async function renderSessionSocialImage(
   id: Promise<string | number>
 ) {
   const [{ lang, generation, sessionId }] = await Promise.all([params, id])
-  const content = await getSessionSocialImageContent({
-    locale: toLocale(lang),
-    generation,
-    sessionId,
-  })
-  const { createSocialImageResponse } = await import('@/lib/seo/social-image')
 
-  return createSocialImageResponse(content)
+  return socialImageResponse(
+    isLocale(lang)
+      ? await getSessionSocialImageContent({
+          locale: lang,
+          generation,
+          sessionId,
+        })
+      : null
+  )
 }
 
 export async function generateProjectSocialImageMetadata(
   params: ProjectSocialImageParams
 ) {
-  const content = await getProjectSocialImageContent({
-    locale: toLocale(params.lang),
-    generation: params.generation,
-    projectId: params.projectId,
-  })
+  if (!isLocale(params.lang)) {
+    return []
+  }
 
-  return imageMetadata(content.version, getSocialImageAlt(content))
+  return imageMetadata(
+    await getProjectSocialImageContent({
+      locale: params.lang,
+      generation: params.generation,
+      projectId: params.projectId,
+    })
+  )
 }
 
 export async function renderProjectSocialImage(
@@ -80,12 +106,14 @@ export async function renderProjectSocialImage(
   id: Promise<string | number>
 ) {
   const [{ lang, generation, projectId }] = await Promise.all([params, id])
-  const content = await getProjectSocialImageContent({
-    locale: toLocale(lang),
-    generation,
-    projectId,
-  })
-  const { createSocialImageResponse } = await import('@/lib/seo/social-image')
 
-  return createSocialImageResponse(content)
+  return socialImageResponse(
+    isLocale(lang)
+      ? await getProjectSocialImageContent({
+          locale: lang,
+          generation,
+          projectId,
+        })
+      : null
+  )
 }

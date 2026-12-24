@@ -28,37 +28,10 @@ function versionFor(date: Date): string {
   return date.getTime().toString(36)
 }
 
-export function createFallbackSocialImageContent(
-  locale: Locale,
-  kind: 'project' | 'session',
-  generation = ''
-): SocialImageContent {
-  return {
-    title:
-      kind === 'session'
-        ? locale === 'ko'
-          ? 'GDGoC Yonsei 세션'
-          : 'GDGoC Yonsei Session'
-        : locale === 'ko'
-          ? 'GDGoC Yonsei 프로젝트'
-          : 'GDGoC Yonsei Project',
-    generation,
-    category:
-      kind === 'session'
-        ? locale === 'ko'
-          ? '커뮤니티 행사'
-          : 'Community Event'
-        : locale === 'ko'
-          ? '프로젝트'
-          : 'Project',
-    date: '',
-    representativeImage: null,
-    version: 'fallback',
-    locale,
-  }
-}
-
-/** 세션 소셜 카드 내용. 공개되지 않았거나 기수가 맞지 않으면 기본 카드. */
+/**
+ * 세션 소셜 카드 내용. 공개되지 않았거나 기수가 맞지 않으면 `null`이고 이미지 URL은 404가 된다.
+ * 카드의 글자는 DB 값만 쓴다. URL의 기수 문자열을 그리면 아무 문장이나 공식 도메인의 이미지로 만들 수 있다.
+ */
 export async function getSessionSocialImageContent({
   locale,
   generation,
@@ -67,25 +40,23 @@ export async function getSessionSocialImageContent({
   locale: Locale
   generation: string
   sessionId: string
-}): Promise<SocialImageContent> {
-  const fallback = createFallbackSocialImageContent(
-    locale,
-    'session',
-    generation
-  )
+}): Promise<SocialImageContent | null> {
   const visibilityBucket = await getCachedSessionVisibilityBucket()
   const session = await getSessionById(sessionId, visibilityBucket)
+  const generationName = session?.part?.generation?.name
 
-  if (!session || session.part?.generation?.name !== generation) {
-    return fallback
+  if (!session || !generationName || generationName !== generation) {
+    return null
   }
 
   return {
     title: sessionTitle(session, locale),
-    generation,
+    generation: generationName,
     category: isSessionCategory(session.category)
       ? categoryLabel(session.category, locale)
-      : fallback.category,
+      : locale === 'ko'
+        ? '커뮤니티 행사'
+        : 'Community Event',
     date: session.startAt
       ? formatSessionShortDate(session.startAt, locale)
       : '',
@@ -97,7 +68,7 @@ export async function getSessionSocialImageContent({
   }
 }
 
-/** 프로젝트 소셜 카드 내용. 없거나 기수가 맞지 않으면 기본 카드. */
+/** 프로젝트 소셜 카드 내용. 없거나 기수가 맞지 않으면 `null`(세션 카드와 같은 규칙). */
 export async function getProjectSocialImageContent({
   locale,
   generation,
@@ -106,21 +77,16 @@ export async function getProjectSocialImageContent({
   locale: Locale
   generation: string
   projectId: string
-}): Promise<SocialImageContent> {
-  const fallback = createFallbackSocialImageContent(
-    locale,
-    'project',
-    generation
-  )
+}): Promise<SocialImageContent | null> {
   const project = await getProjectById(projectId)
 
   if (!project || project.generation.name !== generation) {
-    return fallback
+    return null
   }
 
   return {
     title: projectTitle(project, locale),
-    generation,
+    generation: project.generation.name,
     category: locale === 'ko' ? '프로젝트' : 'Project',
     date: formatInstantDate(project.updatedAt, locale),
     representativeImage: isPlaceholderImage(project.mainImage)

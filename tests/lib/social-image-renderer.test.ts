@@ -30,22 +30,6 @@ describe('social image renderer', () => {
     })
   })
 
-  it('keeps invalid-route fallback cards on a short cache lifetime', async () => {
-    const response = await createSocialImageResponse({
-      title: 'GDGoC Yonsei Session',
-      generation: '',
-      category: 'Community Event',
-      date: '',
-      representativeImage: null,
-      version: 'fallback',
-      locale: 'en',
-    })
-
-    expect(response.headers.get('cache-control')).toBe(
-      'public, max-age=300, stale-while-revalidate=3600'
-    )
-  })
-
   it('draws fallback cards on the GDG stage with halftone brackets', async () => {
     const response = await createSocialImageResponse({
       title: 'Stage card',

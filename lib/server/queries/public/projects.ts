@@ -22,6 +22,7 @@ import {
   type ShowcaseProject,
 } from '@/lib/site/project-showcase'
 import { publicCachePolicy } from '@/lib/server/cache/policy'
+import { isKnownGeneration } from '@/lib/server/queries/public/generations'
 import { isUuid } from '@/lib/server/queries/public/uuid'
 import { desc, eq, inArray } from 'drizzle-orm'
 
@@ -168,8 +169,12 @@ const getGenerationProjectShowcaseForRequest = cache((generationName: string) =>
   getSharedGenerationProjectShowcase(generationName)
 )
 
-/** 한 기수의 프로젝트 카드. 기수 목록 페이지가 읽는다. */
-export function getGenerationProjectShowcase(generationName: string) {
+/** 한 기수의 프로젝트 카드. 기수 목록 페이지가 읽는다. 없는 기수는 기수별 캐시를 만들지 않고 빈 목록. */
+export async function getGenerationProjectShowcase(generationName: string) {
+  if (!(await isKnownGeneration(generationName))) {
+    return []
+  }
+
   return getGenerationProjectShowcaseForRequest(generationName)
 }
 
@@ -200,11 +205,20 @@ async function getSharedProjectById(projectId: string) {
   })
 }
 
-/** 프로젝트 상세(본문·이미지 포함). UUID가 아니면 DB를 조회하지 않고 `undefined`. */
-export function getProjectById(projectId: string) {
+/**
+ * 프로젝트 상세(본문·이미지 포함). UUID가 아니거나 이미 캐시된 전체 목록에 없는 id면 `undefined`.
+ * id별 캐시는 실제 프로젝트의 소문자 id로만 만든다. 임의 UUID나 대소문자만 바꾼 id가 캐시 키·태그가 되지 않게 한다.
+ */
+export async function getProjectById(projectId: string) {
   if (!isUuid(projectId)) {
-    return Promise.resolve(undefined)
+    return undefined
   }
 
-  return getProjectByIdForRequest(projectId)
+  const id = projectId.toLowerCase()
+  const showcase = await getProjectShowcase()
+  if (!showcase.some((project) => project.id === id)) {
+    return undefined
+  }
+
+  return getProjectByIdForRequest(id)
 }

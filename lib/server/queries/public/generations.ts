@@ -38,3 +38,9 @@ const getGenerationSummariesForRequest = cache(() =>
 export function getGenerationSummaries() {
   return getGenerationSummariesForRequest()
 }
+
+/** 기수 이름이 실제로 있는지. 기수별 캐시를 부르기 전에 확인해, URL의 임의 문자열이 캐시 키가 되지 않게 한다. */
+export async function isKnownGeneration(generationName: string) {
+  const generations = await getGenerationSummaries()
+  return generations.some(({ name }) => name === generationName)
+}
