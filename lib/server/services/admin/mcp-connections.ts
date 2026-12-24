@@ -2,8 +2,7 @@
 // 감사 로그는 본인 기록만 공개하며 LEAD는 모든 사용자의 기록을 볼 수 있다.
 import 'server-only'
 
-import { z } from 'zod'
-import { and, desc, eq, inArray, isNull, max } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, max, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
 import {
@@ -25,12 +24,8 @@ import {
 
 export const AUDIT_LOG_PAGE_SIZE = 50
 
-// @better-auth/oauth-provider의 authorization_code verification 값에서 소유자만 읽는다.
-const authorizationCodeOwner = z.object({
-  type: z.literal('authorization_code'),
-  userId: z.string(),
-  query: z.object({ client_id: z.string() }),
-})
+// @better-auth/oauth-provider가 인가 코드를 verification에 JSON.stringify로 저장할 때 들어가는 표시.
+const AUTHORIZATION_CODE_MARK = '"type":"authorization_code"'
 
 export type McpConnection = {
   clientId: string
@@ -167,27 +162,18 @@ export async function revokeMcpConnection(
           return fail('NOT_FOUND', 'This MCP connection no longer exists.')
         }
 
-        // 인가 코드는 verification의 JSON이다. 비 JSON 값은 보존하고 코드 본문의 사용자·클라이언트로 범위를 확인한다.
-        const values = await tx
-          .select({ id: verification.id, value: verification.value })
-          .from(verification)
-        const codeIds = values
-          .filter(({ value }) => {
-            try {
-              const parsed = authorizationCodeOwner.safeParse(JSON.parse(value))
-              return (
-                parsed.success &&
-                parsed.data.userId === actor.userId &&
-                parsed.data.query.client_id === clientId
-              )
-            } catch {
-              return false
-            }
-          })
-          .map(({ id }) => id)
-        if (codeIds.length > 0) {
-          await tx.delete(verification).where(inArray(verification.id, codeIds))
-        }
+        // 인가 코드는 verification의 JSON 문자열이다. 값에는 요청자가 정한 state 등이 그대로 들어 있어
+        // 크기를 알 수 없으므로 읽어 오지 않고 DB 안에서 문자열로 고른다. JSON 문자열 안의 따옴표는
+        // 이스케이프되므로 state에 같은 글자를 넣어도 다른 사용자의 코드와 일치하지 않는다.
+        await tx
+          .delete(verification)
+          .where(
+            and(
+              sql`strpos(${verification.value}, ${AUTHORIZATION_CODE_MARK}) > 0`,
+              sql`strpos(${verification.value}, ${`"userId":${JSON.stringify(actor.userId)}`}) > 0`,
+              sql`strpos(${verification.value}, ${`"client_id":${JSON.stringify(clientId)}`}) > 0`
+            )
+          )
 
         const now = new Date()
         await tx

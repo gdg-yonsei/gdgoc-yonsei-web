@@ -13,6 +13,9 @@ import * as verificationTokensSchema from '@/db/schema/verification-tokens'
 
 const MIGRATIONS_DIR = path.join(process.cwd(), 'drizzle')
 
+/** 실행된 SQL 문. 테스트가 비우고 읽어 어떤 조회가 나갔는지 확인한다. */
+export const queryLog: string[] = []
+
 async function startDb() {
   const client = new PGlite()
   const files = (await readdir(MIGRATIONS_DIR)).filter((file) =>
@@ -27,6 +30,7 @@ async function startDb() {
   return {
     client,
     db: drizzle(client, {
+      logger: { logQuery: (query) => queryLog.push(query) },
       schema: {
         ...accountsSchema,
         ...authSessionsSchema,
