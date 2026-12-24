@@ -51,11 +51,14 @@ const authEnv = getAuthEnv()
 const authOrigin = new URL(authEnv.BETTER_AUTH_URL).origin
 
 // redirect 대상이 여럿인 클라이언트는 저장된 동의를 조용히 재사용하지 않고 매번 동의 화면을 거친다.
-// GET은 쿼리, POST는 본문에서 인가 요청을 읽는다(라이브러리와 같다).
+// 인가 요청은 GET이면 쿼리, POST면 본문에 있다. 로그인 뒤 재개는 바깥 요청(패스키 확인 등)이 POST여도 쿼리에 있다.
+// 방금 동의 화면에서 승인한 재개(`accept: true`)는 다시 묻지 않는다. 묻으면 동의가 끝나지 않는다.
 async function authorizeWithConsentPrompt<
   T extends { method: string; query?: unknown; body?: unknown },
 >(ctx: T): Promise<T | null> {
-  const source = ctx.method === 'POST' ? 'body' : 'query'
+  const body = ctx.body as { accept?: unknown; client_id?: unknown } | undefined
+  if (ctx.method === 'POST' && body?.accept === true) return null
+  const source = ctx.method === 'POST' && body?.client_id ? 'body' : 'query'
   const params = ctx[source]
   if (!params || typeof params !== 'object') return null
   const clientId = (params as Record<string, unknown>).client_id

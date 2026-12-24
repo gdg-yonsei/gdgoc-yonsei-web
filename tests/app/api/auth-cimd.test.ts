@@ -1,6 +1,6 @@
 /** CIMD(Client ID Metadata Document) 클라이언트의 문서가 바뀔 때 동의·토큰이 어떻게 되는지 확인한다. */
 import { eq } from 'drizzle-orm'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { oauthConsent, oauthRefreshToken } from '@/db/schema/oauth'
 import { getAuthTestDb, signInTestUser } from '@/tests/helpers/auth-test-db'
 
@@ -26,6 +26,12 @@ const CLIENT_ID = 'https://client.example/oauth/metadata.json'
 const FIRST = 'https://client.example/callback'
 const SECOND = 'https://client.example/other-callback'
 const MOVED = 'https://moved.example/callback'
+
+// DB에 마이그레이션을 적용하고 인증 모듈을 읽는 데 몇 초가 걸린다. 첫 테스트의 제한 시간에 넣지 않는다.
+beforeAll(async () => {
+  await getAuthTestDb()
+  await import('@/app/api/auth/[...all]/route')
+}, 60_000)
 
 async function call(path: string, init?: RequestInit) {
   const { GET, POST } = await import('@/app/api/auth/[...all]/route')
@@ -125,6 +131,28 @@ describe('client metadata document changes', () => {
       consents: 0,
       tokens: [{ revoked: expect.any(Date) }],
     })
+  })
+
+  // 로그인·계속 진행 뒤의 재개는 POST로 온다. 서명 쿼리는 동의 취소 전에 받아 둔 것일 수 있다.
+  it('asks again when a sign-in resumes an older request for another target', async () => {
+    const { cookie } = await signInTestUser('LEAD')
+    await allow(cookie, await authorize(cookie, FIRST))
+
+    publish([FIRST, MOVED])
+    const signIn = await authorize('', MOVED)
+    expect(signIn.pathname).toBe('/auth/sign-in')
+    await allow(cookie, await authorize(cookie, FIRST))
+
+    const response = await call('/oauth2/continue', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN, cookie },
+      body: JSON.stringify({
+        postLogin: true,
+        oauth_query: signIn.search.slice(1),
+      }),
+    })
+    const { url } = (await response.json()) as { url: string }
+    expect(new URL(url, ORIGIN).pathname).toBe('/auth/mcp-consent')
   })
 
   it('keeps consent while the redirect URIs stay the same', async () => {

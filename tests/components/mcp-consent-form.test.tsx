@@ -12,7 +12,6 @@ vi.mock('@/lib/auth-client', () => ({
 import ConsentForm from '@/app/(admin)/auth/mcp-consent/consent-form'
 
 const assign = vi.fn()
-const hasFocus = vi.spyOn(document, 'hasFocus')
 
 function renderForm(props: Partial<ComponentProps<typeof ConsentForm>> = {}) {
   return render(
@@ -40,7 +39,6 @@ describe('MCP consent form', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     consent.mockReset()
     assign.mockReset()
-    hasFocus.mockReturnValue(true)
     Object.defineProperty(window, 'location', {
       configurable: true,
       value: { ...window.location, assign },
@@ -160,18 +158,29 @@ describe('MCP consent form', () => {
     waitUntilArmed()
     expect(allow).toHaveAttribute('aria-disabled', 'false')
 
-    hasFocus.mockReturnValue(false)
     fireEvent.blur(window)
     expect(allow).toHaveAttribute('aria-disabled', 'true')
     waitUntilArmed()
-    expect(allow).toHaveAttribute('aria-disabled', 'true')
 
-    hasFocus.mockReturnValue(true)
+    // 위를 덮은 창이 닫히며 떨어지는 클릭은 포커스를 먼저 옮기므로 기다림이 다시 시작된다.
     fireEvent.focus(window)
+    expect(allow).toHaveAttribute('aria-disabled', 'true')
     await user().click(allow)
     expect(consent).not.toHaveBeenCalled()
     waitUntilArmed()
     expect(allow).toHaveAttribute('aria-disabled', 'false')
+  })
+
+  // 앱 안의 브라우저에는 포커스를 알리지 않는 것이 있다. 그래도 Allow가 켜져야 한다.
+  it('arms even when the browser never reports focus', () => {
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    renderForm()
+    waitUntilArmed()
+    expect(screen.getByRole('button', { name: 'Allow' })).toHaveAttribute(
+      'aria-disabled',
+      'false'
+    )
+    hasFocus.mockRestore()
   })
 
   it('approves the selected scopes with the keyboard and keeps offline_access', async () => {

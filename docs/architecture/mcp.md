@@ -27,7 +27,7 @@ MCP 클라이언트(Claude.ai·Claude Desktop 커넥터, Claude Code, Codex, Cha
 
 동의 화면은 클라이언트가 정한 이름을 확인되지 않은 자기 소개로만 보이고, 실제로 인가 코드를 받는 곳(스킴 포함.
 루프백과 커스텀 스킴은 "이 기기의 앱")과 CIMD 클라이언트의 client_id 호스트를 같은 비중으로 보인다.
-`gyms:admin`은 꺼진 채로 시작하고, Allow는 화면이 보이고 포커스된 뒤 1초가 지나야 동작한다(더블클릭재킹 방지).
+`gyms:admin`은 꺼진 채로 시작하고, Allow는 화면이 보이고 포커스가 바뀌지 않은 채 1초가 지나야 동작한다(더블클릭재킹 방지).
 
 등록과 동의에 거는 제한(`lib/mcp/registration.ts`, `lib/mcp/consent.ts`, `auth.ts`의 before 훅):
 
