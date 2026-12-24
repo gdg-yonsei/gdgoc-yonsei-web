@@ -2,8 +2,11 @@ import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
 import Image from 'next/image'
 import Link from 'next/link'
 import { getAuthSession } from '@/auth'
-import { notFound } from 'next/navigation'
-import { getSession } from '@/lib/server/fetcher/admin/get-session'
+import { redirect } from 'next/navigation'
+import {
+  loadViewableSession,
+  requireViewableSession,
+} from '@/app/(admin)/admin/sessions/_lib/viewable-session'
 import AdminNavigationButton from '@/app/components/admin/admin-navigation-button'
 import DataEditLink from '@/app/components/admin/data-edit-link'
 import { ChevronLeftIcon } from '@heroicons/react/24/outline'
@@ -31,10 +34,11 @@ export async function generateMetadata({
 }: PageProps<'/admin/sessions/[sessionId]'>): Promise<Metadata> {
   await requirePermission('get', 'sessionsPage')
   const { sessionId } = await params
-  const sessionData = await getSession(sessionId)
+  // 볼 수 없는 세션의 이름이 제목으로 새지 않게 본문과 같은 판정을 쓴다.
+  const viewable = await loadViewableSession(sessionId)
 
   return {
-    title: `Session: ${sessionData?.name}`,
+    title: viewable?.ok ? `Session: ${viewable.data.session.name}` : 'Session',
   }
 }
 
@@ -45,11 +49,13 @@ export default async function SessionPage({
   const locale = await getAdminLocale()
   const t = getAdminMessages(locale)
   const { sessionId } = await params
-  const sessionData = await getSession(sessionId)
-
-  if (!sessionData) {
-    notFound()
+  // 작성자, 참가자, 그 기수에 접근할 수 있는 사람만 상세(명단 포함)를 본다.
+  // 다른 기수의 열린 세션은 신청 화면에서 신청에 필요한 정보만 보여 준다.
+  const viewable = await requireViewableSession(sessionId)
+  if (viewable.access !== 'full') {
+    redirect(localizeAdminHref(`/admin/sessions/${sessionId}/register`, locale))
   }
+  const sessionData = viewable.session
 
   const session = await getAuthSession()
 

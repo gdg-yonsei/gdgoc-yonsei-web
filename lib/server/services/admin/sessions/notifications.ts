@@ -7,6 +7,14 @@ import { generations } from '@/db/schema/generations'
 import { parts } from '@/db/schema/parts'
 import { users } from '@/db/schema/users'
 import { sendEmails } from '@/lib/server/email'
+import { roleAllows } from '@/lib/server/services/admin/authorize'
+import type { Role } from '@/lib/server/services/admin/types'
+
+// 접근을 거둔 사람(역할 UNVERIFIED)도 파트 소속과 작성자 표시는 남는다. 세션을 볼 수 없는 사람에게
+// 세션 정보나 신청자 이름을 메일로 보내지 않도록, 보내기 전에 현재 역할을 확인한다.
+function maySeeSessions(user: { id: string; role: Role }): boolean {
+  return roleAllows({ userId: user.id, role: user.role }, 'get', 'sessionsPage')
+}
 
 /** 새 세션이 열렸음을 같은 기수의 수신 동의 멤버에게 알린다(이미 참가자로 지정된 사람 제외). */
 export async function sendNewSessionEmails({
@@ -47,7 +55,9 @@ export async function sendNewSessionEmails({
           usersToParts: {
             columns: { userId: true },
             with: {
-              user: { columns: { email: true, sessionNotiEmail: true } },
+              user: {
+                columns: { email: true, sessionNotiEmail: true, role: true },
+              },
             },
           },
         },
@@ -59,7 +69,12 @@ export async function sendNewSessionEmails({
   const recipientEmails = new Set<string>()
   for (const part of generationUsers?.parts ?? []) {
     for (const { userId, user } of part.usersToParts) {
-      if (!participantIds.has(userId) && user.email && user.sessionNotiEmail) {
+      if (
+        !participantIds.has(userId) &&
+        user.email &&
+        user.sessionNotiEmail &&
+        maySeeSessions({ id: userId, role: user.role })
+      ) {
         recipientEmails.add(user.email)
       }
     }
@@ -92,12 +107,13 @@ export async function sendNewSessionEmails({
 }
 
 // 신청 직전 세션을 받으므로 남은 자리는 이번 신청자를 빼고 계산한다.
+// 작성자의 주소와 역할은 여기서(응답 뒤, 보내기 직전에) 읽어 그사이 접근을 거둔 작성자에게 보내지 않는다.
 export async function sendNewParticipantEmail({
-  authorEmail,
+  authorId,
   participantId,
   session,
 }: {
-  authorEmail: string
+  authorId: string
   participantId: string
   session: {
     nameKo: string
@@ -108,14 +124,23 @@ export async function sendNewParticipantEmail({
     userToSession: readonly unknown[]
   }
 }) {
+  const author = await db.query.users.findFirst({
+    where: eq(users.id, authorId),
+    columns: { email: true, role: true },
+  })
+  if (!author?.email || !maySeeSessions({ id: authorId, role: author.role })) {
+    return
+  }
+
   const { default: NewParticipant } = await import('@/emails/new-participant')
   const participant = await db.query.users.findFirst({
     where: eq(users.id, participantId),
+    columns: { name: true },
   })
 
   await sendEmails([
     {
-      to: authorEmail,
+      to: author.email,
       subject: `[GDGoC Yonsei] 새로운 참가자가 등록했습니다.`,
       react: NewParticipant({
         session: {

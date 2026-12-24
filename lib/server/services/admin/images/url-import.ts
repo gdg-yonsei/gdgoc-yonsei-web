@@ -16,6 +16,10 @@ import {
   fetchPublicImage,
 } from '@/lib/server/uploads/remote-fetch'
 import {
+  TRANSFERS_BUSY,
+  acquireTransferSlot,
+} from '@/lib/server/uploads/transfer-slots'
+import {
   assignUploadKey,
   markUploadCompleted,
 } from '@/lib/server/uploads/upload-records'
@@ -35,6 +39,21 @@ import {
 /** URL 가져오기 기록의 만료. 전체 전송 한도(10분)보다 조금 길게. */
 const IMPORT_RECORD_TTL_MS = 15 * 60 * 1000
 
+// 이름을 찾지 못함, 내부 주소로 차단됨, 연결 실패를 구분해 답하면 서버의 DNS로 내부 호스트 이름을
+// 알아낼 수 있다. 응답을 받기 전의 실패는 모두 이 문구로 답하고 사유는 서버 로그에만 남긴다.
+const DOWNLOAD_FAILED =
+  'The image could not be downloaded from this URL. Use a public https URL that returns the image directly.'
+
+/** 로그용 URL. 서명 URL의 쿼리에는 비밀값이 있을 수 있어 origin과 경로만 남긴다. */
+function withoutQuery(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl)
+    return `${url.origin}${url.pathname}`
+  } catch {
+    return '(invalid URL)'
+  }
+}
+
 export async function importImageFromUrl(
   actor: Actor,
   input: { target: ImageTarget; url: string }
@@ -42,6 +61,20 @@ export async function importImageFromUrl(
   const authorization = authorizeTarget(actor, input.target)
   if (!authorization.ok) return authorization
 
+  // 시간당 한도만으로는 한 요청에 담긴 수십 개가 동시에 실행되는 것을 막지 못한다.
+  const release = acquireTransferSlot(actor.userId)
+  if (!release) return fail('RATE_LIMITED', TRANSFERS_BUSY)
+  try {
+    return await runImport(actor, input)
+  } finally {
+    release()
+  }
+}
+
+async function runImport(
+  actor: Actor,
+  input: { target: ImageTarget; url: string }
+): Promise<ServiceResult<UploadedImage>> {
   // 받기 전에 예약한다: 실패한 가져오기도 한도에 포함돼야 한다.
   const started = await beginUpload(actor, {
     kind: 'import',
@@ -58,14 +91,19 @@ export async function importImageFromUrl(
     })
   } catch (error) {
     await rejectUpload({ id: uploadId })
-    if (error instanceof UploadError) {
-      return fail(
-        error.code === 'FETCH_FAILED' ? 'INTERNAL' : 'VALIDATION',
-        error.message
-      )
+    const url = withoutQuery(input.url)
+    if (!(error instanceof UploadError)) {
+      logger.error('mcp.images.import.fetch', error, { url })
+      return fail('INTERNAL', 'The image could not be downloaded.')
     }
-    logger.error('mcp.images.import.fetch', error, { url: input.url })
-    return fail('INTERNAL', 'The image could not be downloaded.')
+    if (error.code === 'NOT_IMAGE' || error.code === 'TOO_LARGE') {
+      return fail('VALIDATION', error.message)
+    }
+    logger.warn('mcp.images.import.fetch', error.message, {
+      code: error.code,
+      url,
+    })
+    return fail('VALIDATION', DOWNLOAD_FAILED)
   }
 
   // 여기부터 응답 본문은 이 함수의 책임이다. 스트리밍에 넘기지 못하고 끝나면 닫는다.

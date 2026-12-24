@@ -1,13 +1,13 @@
 import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
-import { notFound } from 'next/navigation'
+import { forbidden } from 'next/navigation'
 import AdminNavigationButton from '@/app/components/admin/admin-navigation-button'
 import { ChevronLeftIcon } from '@heroicons/react/24/outline'
 import DataForm from '@/app/components/admin/data-form'
 import SubmitButton from '@/app/components/admin/submit-button'
 import { updateSessionAction } from '@/app/(admin)/admin/sessions/[sessionId]/edit/actions'
-import { getSession } from '@/lib/server/fetcher/admin/get-session'
+import { requireViewableSession } from '@/app/(admin)/admin/sessions/_lib/viewable-session'
 import { Metadata } from 'next'
-import { getMembers } from '@/lib/server/fetcher/admin/get-members'
+import { getSessionMemberOptions } from '@/app/(admin)/admin/sessions/_lib/session-member-options'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 import { requirePermission } from '@/lib/server/permission/require-permission'
 import {
@@ -16,7 +16,6 @@ import {
 } from '@/lib/server/admin-generation-scope'
 import AdminGenerationScopeMismatchNotice from '@/app/components/admin/admin-generation-scope-mismatch-notice'
 import { getGeneration } from '@/lib/server/fetcher/admin/get-generation'
-import { groupMemberships } from '@/lib/admin/member-options'
 import { savedVersionKey } from '@/lib/admin/form-version'
 import SessionFormFields, {
   toSessionPartOptions,
@@ -35,11 +34,12 @@ export default async function EditSessionPage({
   await requirePermission('put', 'sessions')
   const [{ sessionId }, locale] = await Promise.all([params, getAdminLocale()])
   const t = getAdminMessages(locale)
-  const sessionData = await getSession(sessionId)
-
-  if (!sessionData) {
-    notFound()
+  // 수정 폼은 명단까지 모두 보여 주므로 상세를 볼 수 있는 사람에게만 연다.
+  const viewable = await requireViewableSession(sessionId)
+  if (viewable.access !== 'full') {
+    forbidden()
   }
+  const sessionData = viewable.session
 
   const session = await requirePermission(
     'put',
@@ -65,7 +65,7 @@ export default async function EditSessionPage({
     actualGeneration
       ? getGeneration(actualGeneration.id)
       : Promise.resolve(null),
-    getMembers(null),
+    getSessionMemberOptions(),
   ])
 
   return (
@@ -96,7 +96,7 @@ export default async function EditSessionPage({
         <SessionFormFields
           t={t}
           generationName={actualGeneration?.name}
-          members={groupMemberships(membersData)}
+          members={membersData}
           parts={toSessionPartOptions(generationData)}
           session={sessionData}
         />

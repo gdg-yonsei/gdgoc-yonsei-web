@@ -28,8 +28,14 @@ vi.mock('@/lib/server/services/admin/authorize', async (importOriginal) => ({
 vi.mock('@/lib/server/cache', () => ({
   invalidateProjectPublicCache: vi.fn(),
 }))
+const r2 = vi.hoisted(() => ({ headImage: vi.fn(), readImageHead: vi.fn() }))
+vi.mock('@/lib/server/storage/r2', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/storage/r2')>()),
+  ...r2,
+}))
 
 import {
+  PROJECT_WRITES_PER_HOUR,
   createProject,
   deleteProject,
   updateProject,
@@ -60,9 +66,13 @@ const validProject = {
   tags: [],
 }
 
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 beforeEach(() => {
   vi.clearAllMocks()
   canAccessGeneration.mockResolvedValue(true)
+  r2.headImage.mockResolvedValue({ ContentLength: 100 })
+  r2.readImageHead.mockResolvedValue(PNG)
 })
 
 describe('projects service', () => {
@@ -132,6 +142,40 @@ describe('projects service', () => {
     expect(dbInsert).not.toHaveBeenCalled()
   })
 
+  it('refuses to store an upload URL whose object is not an image', async () => {
+    // 브라우저가 R2로 바로 올리므로 URL 모양이 맞아도 내용은 이미지가 아닐 수 있다.
+    r2.readImageHead.mockResolvedValue(new Uint8Array([0x4d, 0x5a, 0x90, 0x00]))
+    await expect(createProject(member, validProject)).resolves.toMatchObject({
+      ok: false,
+      code: 'VALIDATION',
+    })
+
+    findProject.mockResolvedValue({
+      id: PID,
+      authorId: 'me',
+      generationId: 7,
+      mainImage: '/project-default.png',
+      images: [],
+    })
+    await expect(
+      updateProject(member, PID, validProject)
+    ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
+
+    expect(dbInsert).not.toHaveBeenCalled()
+    expect(dbUpdate).not.toHaveBeenCalled()
+  })
+
+  it('refuses to store a made-up upload URL with no object behind it', async () => {
+    r2.headImage.mockRejectedValue(
+      Object.assign(new Error('NotFound'), { name: 'NotFound' })
+    )
+    await expect(createProject(member, validProject)).resolves.toMatchObject({
+      ok: false,
+      code: 'VALIDATION',
+    })
+    expect(dbInsert).not.toHaveBeenCalled()
+  })
+
   it('lets an update keep images already on the row but not add foreign ones', async () => {
     findProject.mockResolvedValue({
       id: PID,
@@ -159,5 +203,40 @@ describe('projects service', () => {
       updateProject(alumnus, PID, validProject)
     ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
     expect(findProject).not.toHaveBeenCalled()
+  })
+
+  it('limits how many projects one user writes per hour', async () => {
+    // 스크립트로 프로젝트를 끝없이 만들거나 고쳐 공개 목록과 DB를 채울 수 없어야 한다.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const scripted: Actor = { ...member, userId: 'scripted' }
+    findProject.mockResolvedValue({
+      id: PID,
+      authorId: 'scripted',
+      generationId: 7,
+      mainImage: validProject.mainImage,
+      images: validProject.contentImages,
+    })
+
+    // 이 테스트의 DB는 쓰기를 받지 않아 저장은 실패하지만, 시도한 횟수는 센다.
+    for (let attempt = 0; attempt < PROJECT_WRITES_PER_HOUR; attempt++) {
+      const result =
+        attempt % 2 === 0
+          ? await createProject(scripted, validProject)
+          : await updateProject(scripted, PID, validProject)
+      expect(result).not.toMatchObject({ code: 'RATE_LIMITED' })
+    }
+
+    await expect(createProject(scripted, validProject)).resolves.toMatchObject({
+      ok: false,
+      code: 'RATE_LIMITED',
+    })
+    await expect(
+      updateProject(scripted, PID, validProject)
+    ).resolves.toMatchObject({ ok: false, code: 'RATE_LIMITED' })
+
+    // 다른 사용자의 한도는 따로다.
+    await expect(
+      createProject(member, validProject)
+    ).resolves.not.toMatchObject({ code: 'RATE_LIMITED' })
   })
 })

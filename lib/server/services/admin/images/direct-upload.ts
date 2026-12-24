@@ -1,6 +1,7 @@
 // 직접 업로드는 크기·형식을 서명하고 완료 시 매직 바이트로 검증한다. 파일은 서버를 거치지 않는다.
 import 'server-only'
 
+import { METADATA_STRIPPED_MIME_TYPES } from '@/lib/image-metadata'
 import { logger } from '@/lib/server/logger'
 import {
   getSafeImageExtension,
@@ -12,6 +13,7 @@ import {
   headImage,
   presignSizedImageUpload,
   readImageHead,
+  stripStoredImageMetadata,
 } from '@/lib/server/storage/r2'
 import {
   fail,
@@ -28,6 +30,10 @@ import {
   issueUploadToken,
   verifyUploadToken,
 } from '@/lib/server/uploads/upload-token'
+import {
+  TRANSFERS_BUSY,
+  acquireTransferSlot,
+} from '@/lib/server/uploads/transfer-slots'
 import { markUploadCompleted } from '@/lib/server/uploads/upload-records'
 import {
   IMAGE_TARGETS,
@@ -109,7 +115,10 @@ export async function createImageUpload(
   })
 }
 
-/** 직접 업로드 2단계: 올라온 객체가 한도 안의 진짜 이미지인지 확인하고 URL 을 돌려준다. */
+/**
+ * 직접 업로드 2단계: 올라온 객체가 한도 안의 진짜 이미지인지 확인하고 URL 을 돌려준다.
+ * JPEG·PNG·WebP는 EXIF 같은 메타데이터를 뺀 내용으로 다시 쓴 뒤에 URL 을 준다.
+ */
 export async function completeImageUpload(
   actor: Actor,
   input: { objectKey: string; uploadToken: string }
@@ -166,17 +175,53 @@ export async function completeImageUpload(
     )
   }
 
-  // 만료돼 정리 작업이 가져간 업로드는 곧 지워지므로 URL 을 주지 않는다.
-  if (!(await markUploadCompleted(key))) {
-    return fail(
-      'NOT_FOUND',
-      'This upload expired and is being cleaned up. Start a new upload.'
-    )
+  // 다시 쓰기는 객체를 서버로 읽어 와 올리므로 동시 전송 수 제한을 함께 쓴다.
+  // 자리가 없으면 기록을 건드리지 않고 돌려보내 같은 토큰으로 다시 시도할 수 있게 한다.
+  const contentType = IMAGE_TYPE_MIME[detected]
+  const rewrite = METADATA_STRIPPED_MIME_TYPES.has(contentType)
+  const release = rewrite ? acquireTransferSlot(actor.userId) : null
+  if (rewrite && !release) return fail('RATE_LIMITED', TRANSFERS_BUSY)
+
+  try {
+    // 만료돼 정리 작업이 가져간 업로드는 곧 지워지므로 URL 을 주지 않는다.
+    // 완료 표시를 먼저 해, 이미 완료한 업로드로 다시 쓰기를 되풀이시킬 수 없게 한다.
+    if (!(await markUploadCompleted(key))) {
+      return fail(
+        'NOT_FOUND',
+        'This upload expired and is being cleaned up. Start a new upload.'
+      )
+    }
+
+    if (rewrite) {
+      try {
+        const stored = await stripStoredImageMetadata(
+          key,
+          contentType,
+          MAX_IMAGE_UPLOAD_BYTES
+        )
+        // 확인한 뒤에 같은 URL로 다른 파일을 다시 올렸을 수 있다. 실제로 읽은 내용을 다시 본다.
+        if (detectImageType(stored.head) !== expectedType) {
+          throw new Error('The object changed while it was being completed.')
+        }
+        sizeBytes = stored.sizeBytes
+      } catch (error) {
+        // 메타데이터가 남은 원본을 공개 주소에 두지 않는다.
+        logger.error('mcp.images.complete.strip', error, { key })
+        await rejectUpload({ objectKey: key }, key)
+        return fail(
+          'INTERNAL',
+          'The uploaded image could not be processed and was deleted. Start a new upload.'
+        )
+      }
+    }
+  } finally {
+    release?.()
   }
+
   return ok({
     url: publicImageUrl(key),
     objectKey: key,
     sizeBytes,
-    contentType: IMAGE_TYPE_MIME[detected],
+    contentType,
   })
 }
