@@ -330,6 +330,28 @@ describe('consent is bound to the redirect target', () => {
     )
     expect(approved.origin).toBe('https://claude.ai')
 
+    // 폼 POST로 보낸 인가 요청도 같다.
+    const posted = await call('/oauth2/authorize', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        origin: ORIGIN,
+        cookie,
+      },
+      body: new URLSearchParams({
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: other,
+        scope: 'gyms:read offline_access',
+        code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+        code_challenge_method: 'S256',
+        resource: RESOURCE,
+      }).toString(),
+    })
+    expect(new URL(posted.headers.get('location') ?? '', ORIGIN).pathname).toBe(
+      '/auth/mcp-consent'
+    )
+
     for (const prompt of [undefined, 'none']) {
       const next = await authorize(cookie, {
         client_id: clientId,

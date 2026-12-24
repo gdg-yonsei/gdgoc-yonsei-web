@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { signInSocial, requestHeaders } = vi.hoisted(() => ({
-  signInSocial: vi.fn(),
-  requestHeaders: { value: new Headers() },
-}))
+const { signInSocial, requestHeaders, options } = vi.hoisted(() => {
+  const options: { advanced?: { ipAddress: { disableIpTracking: boolean } } } =
+    {}
+  return {
+    signInSocial: vi.fn(),
+    requestHeaders: { value: new Headers() },
+    options,
+  }
+})
 
 vi.mock('@/auth', () => ({
-  auth: { api: { signInSocial }, options: {} },
+  auth: { api: { signInSocial }, options },
 }))
 vi.mock('next/headers', () => ({
   headers: () => Promise.resolve(requestHeaders.value),
@@ -27,6 +32,7 @@ describe('startSocialSignIn', () => {
   beforeEach(() => {
     signInSocial.mockReset()
     signInSocial.mockResolvedValue({ url: 'https://github.com/login/oauth' })
+    delete options.advanced
   })
 
   it('starts the provider login and redirects to it', async () => {
@@ -69,6 +75,18 @@ describe('startSocialSignIn', () => {
     signInSocial.mockResolvedValue({ url: undefined })
     await expect(startSocialSignIn('github', '/admin')).rejects.toThrow(
       'redirect:/auth/sign-in?error=github_start_failed'
+    )
+  })
+
+  it('uses one roomy shared limit when the client address cannot be resolved', async () => {
+    options.advanced = { ipAddress: { disableIpTracking: true } }
+    for (let attempt = 0; attempt < 30; attempt++) {
+      await expect(startSocialSignIn('github', '/admin')).rejects.toThrow(
+        'redirect:https://github.com/login/oauth'
+      )
+    }
+    await expect(startSocialSignIn('github', '/admin')).rejects.toThrow(
+      'redirect:/auth/sign-in?error=too_many_requests'
     )
   })
 })
