@@ -408,6 +408,7 @@ describe('storeAnalyticsBatch', () => {
     await storeAnalyticsBatch([pageView()], context())
     expect(queries[0]!.query).toMatch(/lock_timeout/)
     expect(queries[0]!.query).toMatch(/statement_timeout/)
+    expect(queries[0]!.query).toMatch(/idle_in_transaction_session_timeout/)
   })
 
   it('stops adding page views to a session that already holds the maximum', async () => {

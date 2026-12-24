@@ -11,7 +11,7 @@
    - 저장은 동시에 4개까지만 돈다. 200개까지 기다리고 그 이상은 버린다.
    - 텍스트의 제어 문자는 공백으로 바꾼다. `mailto:`·`tel:` 클릭은 주소 없이 종류만 저장한다. User-Agent는 앞 512자만 본다.
 4. `store.ts`가 로그인 여부를 먼저 확인한 뒤, 한 트랜잭션으로 세션 upsert → 조회 insert → 참여 시간 `GREATEST` → 이벤트 insert를 한다.
-   행은 id 순서로 한 번씩만 쓰고(`lock_timeout` 500ms, `statement_timeout` 5초), 한 세션의 조회는 500개까지만 저장한다.
+   행은 id 순서로 한 번씩만 쓰고(`lock_timeout` 500ms, `statement_timeout`·`idle_in_transaction_session_timeout` 5초), 한 세션의 조회는 500개까지만 저장한다.
    트랜잭션 안에서는 `tx`만 쓴다. 전역 `db` 쿼리를 기다리면 연결 풀이 멈춘다.
 5. 응답 뒤 하루 한 번(인스턴스별) 26개월 지난 세션을 지운다(`retention.ts`).
 
@@ -47,7 +47,8 @@ e2e에서 수집을 확인하려면 `tests/e2e/analytics-collection.spec.ts`처�
 - 기간은 서울 날짜 경계다(`lib/analytics/date-range.ts`). 저장된 timestamp는 UTC이고 SQL은 `+ interval '9 hours'`로 서울 구간을 만든다.
 - 세션 지표는 `aggregateSessions`(`lib/server/analytics/queries/sessions.ts`) 하나가 차원만 바꿔 만든다. 새 차원은 `SESSION_DIMENSIONS`와 `dimensionSql`에 추가한다.
 - 지표 정의·임계값: `lib/analytics/metrics.ts`. 참여 세션 = 10초 이상 또는 2회 이상 조회 또는 CTA.
-- 분석 쿼리는 10초 제한 트랜잭션에서 돈다. 넘으면 화면에 "기간을 줄여 보세요"가 뜬다. 자주 넘으면 일 단위 롤업 테이블을 추가한다.
+- 분석 쿼리는 문장 10초, 보고서 전체 20초 제한 트랜잭션에서 돈다(`queries/sql.ts`). 넘으면 화면에 "기간을 줄여 보세요"가 뜬다. 자주 넘으면 일 단위 롤업 테이블을 추가한다.
+- 분석 읽기는 동시에 3개까지만 돈다. 20개까지 기다리고 그 이상은 `RATE_LIMITED`("Analytics is busy")로 바로 끝난다. 로그인·관리자 화면이 쓰는 DB 연결을 남겨 두기 위해서다.
 - CSV: `GET /api/admin/analytics/export?report=…`(`ANALYTICS_TABLE_REPORTS`). 실시간: `GET /api/admin/analytics/realtime`.
 - 차트 색은 `app/admin.css`의 `--chart-*`(dataviz 스킬로 검증). 범주 색은 고정 순서, 8개를 넘으면 "Other"로 접는다.
 - 개발 데이터: `pnpm db:seed`가 90일치 가상 방문을 넣는다(방문자 ID 접두사 `de5eed00`).

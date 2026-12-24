@@ -111,8 +111,9 @@ export async function storeAnalyticsBatch(
 
   await db.transaction(async (tx) => {
     // 잠금을 오래 기다리거나 느린 문장은 버린다. 수집이 풀의 연결을 붙잡지 않게 한다.
+    // 트랜잭션이 쿼리 없이 멈춰 있으면 Postgres가 연결을 끊어 풀로 돌려준다.
     await tx.execute(
-      sql`SELECT set_config('lock_timeout', '500ms', true), set_config('statement_timeout', '5s', true)`
+      sql`SELECT set_config('lock_timeout', '500ms', true), set_config('statement_timeout', '5s', true), set_config('idle_in_transaction_session_timeout', '5s', true)`
     )
 
     // 이벤트의 세션은 클라이언트 값 대신 DB의 조회 행에서 가져온다. 이 배치가 넣을 조회는 아직 DB에 없다.

@@ -21,6 +21,12 @@ import {
   parseExploreInput,
 } from '@/lib/server/services/admin/analytics'
 import type { Actor } from '@/lib/server/services/admin/types'
+import { sql } from 'drizzle-orm'
+import {
+  isQueryTimeout,
+  selectRows,
+  withAnalyticsTimeout,
+} from '@/lib/server/analytics/queries/sql'
 import { insertSession } from '@/tests/helpers/analytics-fixtures'
 import { createAnalyticsTestDb } from '@/tests/helpers/analytics-test-db'
 
@@ -191,5 +197,64 @@ describe('parseExploreInput', () => {
       metrics: ['users', 'sessions', 'engagementRate', 'avgEngagementSeconds'],
       limit: 100,
     })
+  })
+})
+
+// 문장마다 10초를 새로 주면 문장이 여럿인 보고서 하나가 연결을 90초까지 쥘 수 있었다.
+describe('withAnalyticsTimeout', () => {
+  it('gives each statement only what is left of the whole read', async () => {
+    let now = NOW.getTime()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const timeoutSetting = (tx: Parameters<typeof selectRows>[0]) =>
+      selectRows<{ value: string }>(
+        tx,
+        sql`select current_setting('statement_timeout') as value`
+      ).then((rows) => rows[0]!.value)
+
+    try {
+      const outcome = await withAnalyticsTimeout(async (tx) => {
+        const first = await timeoutSetting(tx)
+        now += 15_000
+        const later = await timeoutSetting(tx)
+        now += 6_000
+        const afterDeadline = await timeoutSetting(tx).catch(
+          (error: unknown) => error
+        )
+        return { first, later, afterDeadline }
+      })
+      expect(outcome.first).toBe('10s')
+      expect(outcome.later).toBe('5s')
+      expect(isQueryTimeout(outcome.afterDeadline)).toBe(true)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('runs a few reads at a time and turns away the overflow', async () => {
+    let open!: () => void
+    const gate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const held = Array.from({ length: 23 }, () =>
+      withAnalyticsTimeout(async () => {
+        await gate
+        return 'done'
+      })
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    await expect(
+      getAnalyticsOverview(actor('MEMBER'), DEFAULT_ANALYTICS_FILTER, NOW)
+    ).resolves.toEqual({
+      ok: false,
+      code: 'RATE_LIMITED',
+      message: 'Analytics is busy. Try again in a moment.',
+    })
+
+    open()
+    await expect(Promise.all(held)).resolves.toHaveLength(23)
+    await expect(
+      getAnalyticsOverview(actor('MEMBER'), DEFAULT_ANALYTICS_FILTER, NOW)
+    ).resolves.toMatchObject({ ok: true })
   })
 })
