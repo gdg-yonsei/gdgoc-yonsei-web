@@ -1,4 +1,4 @@
-// 비밀값·연락처·URL 쿼리는 가리고 긴 입력은 자른다. 1년 지난 감사 기록은 시간마다 정리한다.
+// 비밀값·연락처·URL 쿼리는 가리고 긴 입력은 자른다(문자열, 목록, 전체 크기). 1년 지난 감사 기록은 시간마다 정리한다.
 import 'server-only'
 
 import { eq, lt } from 'drizzle-orm'
@@ -9,6 +9,13 @@ import { logger } from '@/lib/server/logger'
 import type { Actor, ServiceResult } from '@/lib/server/services/admin/types'
 
 const MAX_STRING = 2048
+/** 배열 항목과 객체 키는 앞에서부터 이만큼만 남긴다. */
+const MAX_ITEMS = 50
+const MAX_DEPTH = 8
+/** 한 행에 남기는 입력 전체의 글자 수. 넘는 부분은 남기지 않는다. */
+const MAX_TOTAL = 16 * 1024
+const MAX_KEY = 64
+const MAX_TARGET_ID = 128
 const SECRET_KEY = /token|secret|password|authorization|signature/i
 /** 연락처는 감사 목적에 필요 없고 기록이 오래 남으므로 값을 남기지 않는다. */
 const PII_KEY = /^(email|telephone|studentId)$/
@@ -39,30 +46,77 @@ function stripQuery(value: string): string {
 // 서명 URL의 쿼리 비밀값은 긴 텍스트 안에서도 제거한다. origin·path와 뒤 문장부호는 남긴다.
 function withoutQuery(value: string): string {
   return value.replace(URL_IN_TEXT, (match) => {
-    const trailing = match.match(/[.,;:!?]+$/)?.[0] ?? ''
-    return stripQuery(match.slice(0, match.length - trailing.length)) + trailing
+    let end = match.length
+    while (end > 0 && '.,;:!?'.includes(match[end - 1]!)) end -= 1
+    return stripQuery(match.slice(0, end)) + match.slice(end)
   })
 }
 
-/** 감사 로그에 넣을 입력: 비밀성 키는 가리고 긴 문자열은 자른다. */
-export function sanitizeAuditInput(value: unknown, key = ''): unknown {
+// jsonb와 text 컬럼은 NUL을, jsonb는 짝 없는 서로게이트를 거절한다. 자르다 갈라진 이모지도 여기서 고친다.
+function storable(value: string, max: number): string {
+  return value.slice(0, max).toWellFormed().replaceAll('\u0000', '')
+}
+
+type Budget = { left: number }
+
+function sanitize(
+  value: unknown,
+  key: string,
+  budget: Budget,
+  depth: number
+): unknown {
   if (SECRET_KEY.test(key) || PII_KEY.test(key)) return '[redacted]'
   if (typeof value === 'string') {
-    const cleaned = withoutQuery(value)
-    return cleaned.length > MAX_STRING
-      ? `${cleaned.slice(0, MAX_STRING)}…[truncated]`
-      : cleaned
+    // 정규식보다 먼저 자른다. 입력 길이에 상한이 없어도 처리 시간이 늘지 않는다.
+    const max = Math.min(MAX_STRING, budget.left)
+    const cleaned = withoutQuery(storable(value, max))
+    budget.left -= cleaned.length
+    return value.length > max ? `${cleaned}…[truncated]` : cleaned
   }
-  if (Array.isArray(value)) return value.map((item) => sanitizeAuditInput(item))
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value).map(([entryKey, entryValue]) => [
+  if (value === null || typeof value !== 'object') {
+    budget.left -= 8
+    return value ?? null
+  }
+  if (depth >= MAX_DEPTH) return '…[nested]'
+
+  if (Array.isArray(value)) {
+    const items: unknown[] = []
+    for (const item of value) {
+      if (items.length >= MAX_ITEMS || budget.left <= 0) break
+      items.push(sanitize(item, '', budget, depth + 1))
+    }
+    if (items.length < value.length) {
+      items.push(`…[${value.length - items.length} more items]`)
+    }
+    return items
+  }
+
+  const entries: Array<[string, unknown]> = []
+  let skipped = 0
+  for (const entryKey in value) {
+    if (!Object.hasOwn(value, entryKey)) continue
+    if (entries.length >= MAX_ITEMS || budget.left <= 0) {
+      skipped += 1
+      continue
+    }
+    budget.left -= Math.min(entryKey.length, MAX_KEY)
+    entries.push([
+      storable(entryKey, MAX_KEY),
+      sanitize(
+        (value as Record<string, unknown>)[entryKey],
         entryKey,
-        sanitizeAuditInput(entryValue, entryKey),
-      ])
-    )
+        budget,
+        depth + 1
+      ),
+    ])
   }
-  return value ?? null
+  if (skipped > 0) entries.push(['…', `[${skipped} more keys]`])
+  return Object.fromEntries(entries)
+}
+
+/** 감사 로그에 넣을 입력: 비밀성 키는 가리고, 긴 문자열·목록은 자르고, 전체 크기를 제한한다. */
+export function sanitizeAuditInput(value: unknown, key = ''): unknown {
+  return sanitize(value, key, { left: MAX_TOTAL }, 0)
 }
 
 function targetFromInput(input: unknown): string | undefined {
@@ -71,7 +125,7 @@ function targetFromInput(input: unknown): string | undefined {
   for (const key of TARGET_KEYS) {
     const value = record[key]
     if (typeof value === 'string' || typeof value === 'number') {
-      return String(value)
+      return storable(String(value), MAX_TARGET_ID)
     }
   }
   return undefined
@@ -112,21 +166,33 @@ export async function withAudit(
   const result = await run()
 
   try {
-    await db.insert(mcpAuditLog).values({
+    const row = {
       userId: actor.userId,
       role: actor.role,
       clientId: actor.clientId ?? null,
       clientName: meta.clientName ?? (await clientNameOf(actor.clientId)),
       tool: meta.tool,
       input: sanitizeAuditInput(input ?? {}),
-      outcome: result.ok ? 'ok' : 'error',
+      outcome: result.ok ? ('ok' as const) : ('error' as const),
       errorCode: result.ok ? null : result.code,
       targetId:
         (result.ok ? meta.targetId?.(result.data) : undefined) ??
         targetFromInput(input) ??
         null,
       durationMs: Date.now() - started,
-    })
+    }
+    try {
+      await db.insert(mcpAuditLog).values(row)
+    } catch (error) {
+      // 입력을 저장할 수 없어도 호출 사실은 남긴다. 입력으로 자기 기록을 지울 수 없게 한다.
+      logger.error('mcp.audit', error, {
+        tool: meta.tool,
+        userId: actor.userId,
+      })
+      await db
+        .insert(mcpAuditLog)
+        .values({ ...row, input: { unrecorded: true } })
+    }
     await pruneAuditLog()
   } catch (error) {
     logger.error('mcp.audit', error, {
