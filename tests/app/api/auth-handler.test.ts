@@ -10,9 +10,21 @@ vi.mock('@/db', async () => ({ db: (await getAuthTestDb()).db }))
 
 const ORIGIN = 'http://localhost:3000'
 
+// Next는 라우트 핸들러에 Request가 아니라 그것을 감싼 Proxy를 넘긴다. `new Request(proxy)`는 실패한다.
+function likeNext(request: Request): Request {
+  return new Proxy(request, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property, target)
+      return typeof value === 'function'
+        ? (value.bind(target) as unknown)
+        : value
+    },
+  })
+}
+
 async function call(path: string, init?: RequestInit) {
   const { GET, POST } = await import('@/app/api/auth/[...all]/route')
-  const request = new Request(`${ORIGIN}/api/auth${path}`, init)
+  const request = likeNext(new Request(`${ORIGIN}/api/auth${path}`, init))
   return request.method === 'GET' ? GET(request) : POST(request)
 }
 

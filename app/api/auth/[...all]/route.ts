@@ -39,5 +39,13 @@ export async function POST(request: Request) {
     body.set(value, size)
     size += value.byteLength
   }
-  return handler.POST(new Request(request, { body: body.subarray(0, size) }))
+  // Next가 넘기는 request는 Proxy라 `new Request(request, …)`로 복사할 수 없다.
+  return handler.POST(
+    new Request(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: body.subarray(0, size),
+      signal: request.signal,
+    })
+  )
 }
