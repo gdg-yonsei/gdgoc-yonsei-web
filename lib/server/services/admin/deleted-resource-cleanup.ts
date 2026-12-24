@@ -14,7 +14,7 @@ export async function cleanupDeletedResource({
   mainImage,
   invalidateCache,
 }: {
-  dataType: 'projects' | 'sessions'
+  dataType: 'projects' | 'sessions' | 'users'
   dataId: string
   images: readonly string[]
   mainImage: string

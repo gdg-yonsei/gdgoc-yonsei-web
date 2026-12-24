@@ -9,7 +9,9 @@ const {
   dbDelete,
   getMembers,
   loadAccessibleGenerations,
+  cleanupDeletedResource,
 } = vi.hoisted(() => ({
+  cleanupDeletedResource: vi.fn(async () => undefined),
   sharesGenerationWith: vi.fn(),
   getMember: vi.fn(),
   findUser: vi.fn(),
@@ -36,6 +38,9 @@ vi.mock('@/lib/server/services/admin/authorize', async (importOriginal) => ({
   sharesGenerationWith,
 }))
 vi.mock('@/lib/server/fetcher/admin/get-member', () => ({ getMember }))
+vi.mock('@/lib/server/services/admin/deleted-resource-cleanup', () => ({
+  cleanupDeletedResource,
+}))
 vi.mock('@/lib/server/cache', () => ({
   invalidateMemberPublicCache: vi.fn(),
 }))
@@ -52,6 +57,7 @@ import {
   listPendingMembers,
   memberToInput,
   updateMember,
+  updateMemberProfileImage,
   updateMemberRole,
 } from '@/lib/server/services/admin/members'
 import type { Actor, Role } from '@/lib/server/services/admin/types'
@@ -526,6 +532,97 @@ describe('members service', () => {
           })
         ).ok
       ).toBe(true)
+    })
+  })
+
+  // 예전 사진은 공개 버킷에 있어 주소를 아는 사람은 계속 내려받을 수 있다.
+  describe('profile photo cleanup', () => {
+    const oldPhoto = 'https://cdn.example/users/old.png'
+    const newPhoto = 'https://cdn.example/users/new.png'
+    const stored = (image: string | null) => ({
+      id: 'm1',
+      role: 'MEMBER',
+      email: 'm@example.com',
+      image,
+    })
+
+    beforeEach(() => {
+      dbUpdate.mockReturnValue({
+        set: vi.fn(() => ({ where: vi.fn(async () => undefined) })),
+      })
+      dbDelete.mockReturnValue({ where: vi.fn(async () => undefined) })
+    })
+
+    it.each([
+      ['replaced', newPhoto],
+      ['removed', null],
+    ])('deletes the old photo when it is %s', async (_label, next) => {
+      findUser.mockResolvedValue(stored(oldPhoto))
+
+      const result = await updateMember(actor('LEAD'), 'm1', {
+        ...validMember,
+        profileImage: next,
+      })
+
+      expect(result.ok).toBe(true)
+      expect(cleanupDeletedResource).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dataType: 'users',
+          dataId: 'm1',
+          mainImage: oldPhoto,
+        })
+      )
+    })
+
+    it('leaves the photo alone when it did not change', async () => {
+      findUser.mockResolvedValue(stored(oldPhoto))
+
+      await updateMember(actor('LEAD'), 'm1', {
+        ...validMember,
+        profileImage: oldPhoto,
+      })
+
+      expect(cleanupDeletedResource).not.toHaveBeenCalled()
+    })
+
+    it('deletes the old photo when the upload route swaps the image', async () => {
+      findUser.mockResolvedValue(stored(oldPhoto))
+
+      const result = await updateMemberProfileImage(actor('LEAD'), 'm1', {
+        profileImage: newPhoto,
+      })
+
+      expect(result.ok).toBe(true)
+      expect(cleanupDeletedResource).toHaveBeenCalledWith(
+        expect.objectContaining({ dataType: 'users', mainImage: oldPhoto })
+      )
+    })
+
+    it('deletes the photo of a deleted account', async () => {
+      findUser.mockResolvedValue({ image: oldPhoto })
+
+      const result = await deleteMember(actor('LEAD'), 'm1')
+
+      expect(result.ok).toBe(true)
+      expect(cleanupDeletedResource).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dataType: 'users',
+          dataId: 'm1',
+          mainImage: oldPhoto,
+        })
+      )
+    })
+
+    it('still reports success when the cleanup fails after the save', async () => {
+      findUser.mockResolvedValue(stored(oldPhoto))
+      cleanupDeletedResource.mockRejectedValueOnce(new Error('R2 down'))
+
+      await expect(
+        updateMember(actor('LEAD'), 'm1', {
+          ...validMember,
+          profileImage: null,
+        })
+      ).resolves.toEqual({ ok: true, data: { id: 'm1' } })
     })
   })
 })

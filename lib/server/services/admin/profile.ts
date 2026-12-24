@@ -14,7 +14,10 @@ import {
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
 } from '@/lib/server/services/admin/images/shared'
-import type { MemberRecord } from '@/lib/server/services/admin/members'
+import {
+  cleanupReplacedProfileImage,
+  type MemberRecord,
+} from '@/lib/server/services/admin/members'
 import {
   fail,
   fromZodError,
@@ -124,6 +127,11 @@ export async function updateMyProfile(
         memberId: actor.userId,
         generationNames,
       })
+      await cleanupReplacedProfileImage(
+        actor.userId,
+        current.image,
+        profileImage
+      )
 
       return ok({ id: actor.userId })
     },

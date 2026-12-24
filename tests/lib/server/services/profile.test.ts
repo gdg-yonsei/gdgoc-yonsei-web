@@ -1,23 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { dbUpdate, updateSet, findUser } = vi.hoisted(() => {
-  const updateWhere = vi.fn(async () => undefined)
-  const updateSet = vi.fn((values: Record<string, unknown>) => {
-    void values
-    return { where: updateWhere }
-  })
-  return {
-    updateSet,
-    dbUpdate: vi.fn(() => ({ set: updateSet })),
-    findUser: vi.fn(),
+const { dbUpdate, updateSet, findUser, cleanupDeletedResource } = vi.hoisted(
+  () => {
+    const updateWhere = vi.fn(async () => undefined)
+    const updateSet = vi.fn((values: Record<string, unknown>) => {
+      void values
+      return { where: updateWhere }
+    })
+    return {
+      updateSet,
+      dbUpdate: vi.fn(() => ({ set: updateSet })),
+      findUser: vi.fn(),
+      cleanupDeletedResource: vi.fn(async () => undefined),
+    }
   }
-})
+)
 
 vi.mock('@/db', () => ({
   db: { update: dbUpdate, query: { users: { findFirst: findUser } } },
 }))
 vi.mock('@/lib/server/cache', () => ({
   invalidateMemberPublicCache: vi.fn(),
+}))
+vi.mock('@/lib/server/services/admin/deleted-resource-cleanup', () => ({
+  cleanupDeletedResource,
 }))
 vi.mock('@/lib/server/services/admin/cache-context', () => ({
   getGenerationNamesForUserId: vi.fn(async () => []),
@@ -189,6 +195,35 @@ describe('profile service', () => {
     })
     expect(result.ok).toBe(true)
     expect(updateSet.mock.calls[0]![0]).toHaveProperty('telephone', null)
+  })
+
+  // 예전 사진은 공개 버킷에 있어 주소를 아는 사람은 계속 내려받을 수 있다.
+  it('deletes the old photo when a member removes or replaces it', async () => {
+    const oldPhoto = 'https://cdn.example/users/old.png'
+    findUser.mockResolvedValue({ email: 'me@example.com', image: oldPhoto })
+
+    const result = await updateMyProfile(alumnus, {
+      ...profileInput,
+      profileImage: null,
+    })
+
+    expect(result.ok).toBe(true)
+    expect(cleanupDeletedResource).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dataType: 'users',
+        dataId: 'me',
+        mainImage: oldPhoto,
+      })
+    )
+  })
+
+  it('leaves the photo alone when it did not change', async () => {
+    const photo = 'https://cdn.example/users/old.png'
+    findUser.mockResolvedValue({ email: 'me@example.com', image: photo })
+
+    await updateMyProfile(alumnus, { ...profileInput, profileImage: photo })
+
+    expect(cleanupDeletedResource).not.toHaveBeenCalled()
   })
 
   it('sets the session notification email flag for the caller', async () => {

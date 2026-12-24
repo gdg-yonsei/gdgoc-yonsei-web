@@ -10,7 +10,9 @@ import {
   getMembers,
   type AdminMemberListItem,
 } from '@/lib/server/fetcher/admin/get-members'
+import { logger } from '@/lib/server/logger'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
+import { cleanupDeletedResource } from '@/lib/server/services/admin/deleted-resource-cleanup'
 import {
   authorize,
   canEditMember,
@@ -213,6 +215,33 @@ export async function authorizeMemberEdit(
 }
 
 /**
+ * 프로필 사진을 바꾸거나 지운 뒤(계정 삭제 포함) 더는 쓰이지 않는 예전 사진을 R2에서 지운다.
+ * 사진은 공개 버킷에 있어, 지우지 않으면 주소를 아는 사람이 계속 내려받을 수 있다.
+ * 외부 아바타 URL과 다른 행이 아직 쓰는 객체는 `cleanupDeletedResource`가 남긴다.
+ * DB는 이미 커밋됐으므로 정리 실패는 로그만 남기고 호출한 작업을 실패로 만들지 않는다.
+ */
+export async function cleanupReplacedProfileImage(
+  userId: string,
+  previousImage: string | null | undefined,
+  nextImage: string | null | undefined
+): Promise<void> {
+  if (!previousImage || previousImage === nextImage) return
+
+  try {
+    await cleanupDeletedResource({
+      dataType: 'users',
+      dataId: userId,
+      images: [],
+      mainImage: previousImage,
+      // 캐시는 호출부가 이미 무효화했다.
+      invalidateCache: () => undefined,
+    })
+  } catch (error) {
+    logger.error('admin.members.profile-image-cleanup', error, { userId })
+  }
+}
+
+/**
  * 멤버 정보를 갱신한다. 역할 필드는 역할 변경 권한이 있을 때만 반영한다.
  * `renderedEmail`은 웹 폼이 그려질 때의 이메일이다. 이메일을 바꾸려면 저장된 값과 같아야 한다.
  */
@@ -298,6 +327,7 @@ export async function updateMember(
         memberId,
         generationNames,
       })
+      await cleanupReplacedProfileImage(memberId, target.image, profileImage)
 
       return ok({ id: memberId })
     },
@@ -339,6 +369,11 @@ export async function updateMemberProfileImage(
         .where(eq(users.id, memberId))
 
       invalidateMemberPublicCache({ memberId, generationNames })
+      await cleanupReplacedProfileImage(
+        memberId,
+        editable.data.image,
+        profileImage
+      )
 
       return ok({ id: memberId })
     },
@@ -437,6 +472,10 @@ export async function deleteMember(
     'admin.members.delete-pending',
     async () => {
       const generationNames = await getGenerationNamesForUserId(userId)
+      const deleted = await db.query.users.findFirst({
+        where: eq(users.id, userId),
+        columns: { image: true },
+      })
 
       await db.delete(users).where(eq(users.id, userId))
 
@@ -444,6 +483,7 @@ export async function deleteMember(
         memberId: userId,
         generationNames,
       })
+      await cleanupReplacedProfileImage(userId, deleted?.image, null)
 
       return ok({ id: userId })
     },
