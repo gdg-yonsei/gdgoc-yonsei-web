@@ -67,6 +67,25 @@ describe('parseUserAgent', () => {
     expect(parseUserAgent(userAgent)).toEqual(expected)
   })
 
+  // `Version/` 뒤에 숫자만 길게 오고 `Safari/`가 없으면 예전 정규식은 길이의 제곱만큼 되짚었다.
+  it('reads only the start of a very long user agent', () => {
+    const long = `Mozilla/5.0 Version/${'1'.repeat(200_000)}`
+    const started = performance.now()
+    expect(parseUserAgent(long).browser).toBe('Other')
+    expect(isBotUserAgent(long)).toBe(false)
+    expect(performance.now() - started).toBeLessThan(200)
+
+    expect(parseUserAgent(`${' '.repeat(600)}Chrome/141.0.0.0`).browser).toBe(
+      'Other'
+    )
+    expect(isBotUserAgent(`${' '.repeat(600)}curl/8.9.1`)).toBe(false)
+  })
+
+  it('needs Safari/ after Version/ to call it Safari', () => {
+    expect(parseUserAgent('Safari/605.1.15 Version/18.6').browser).toBe('Other')
+    expect(parseUserAgent('Version/x Safari/605.1.15').browser).toBe('Other')
+  })
+
   it('falls back to Other for unknown agents', () => {
     expect(parseUserAgent('')).toEqual({
       deviceType: 'desktop',
