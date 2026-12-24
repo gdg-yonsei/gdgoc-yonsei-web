@@ -42,6 +42,7 @@ function parseRequestedGenerationScope(
 }
 
 // all은 LEAD 전용이다. 값이 없거나 권한 밖이면 접근 가능한 최신 기수, 접근 가능한 기수가 없으면 null이다.
+// 기수가 아직 하나도 없으면 LEAD는 전체다(null은 "접근 없음"이라 목록이 모두 비어 보인다).
 export function resolveScopeFromOptions(
   options: AdminGenerationOption[],
   canAccessAll: boolean,
@@ -49,7 +50,7 @@ export function resolveScopeFromOptions(
 ): AdminGenerationScope | null {
   const fallback = options[0]
   if (!fallback) {
-    return null
+    return canAccessAll ? { kind: 'all' } : null
   }
 
   return (
