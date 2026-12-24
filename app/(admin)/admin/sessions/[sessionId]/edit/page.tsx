@@ -7,7 +7,7 @@ import SubmitButton from '@/app/components/admin/submit-button'
 import { updateSessionAction } from '@/app/(admin)/admin/sessions/[sessionId]/edit/actions'
 import { requireViewableSession } from '@/app/(admin)/admin/sessions/_lib/viewable-session'
 import { Metadata } from 'next'
-import { getMembers } from '@/lib/server/fetcher/admin/get-members'
+import { getSessionMemberOptions } from '@/app/(admin)/admin/sessions/_lib/session-member-options'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 import { requirePermission } from '@/lib/server/permission/require-permission'
 import {
@@ -16,7 +16,6 @@ import {
 } from '@/lib/server/admin-generation-scope'
 import AdminGenerationScopeMismatchNotice from '@/app/components/admin/admin-generation-scope-mismatch-notice'
 import { getGeneration } from '@/lib/server/fetcher/admin/get-generation'
-import { groupMemberships } from '@/lib/admin/member-options'
 import { savedVersionKey } from '@/lib/admin/form-version'
 import SessionFormFields, {
   toSessionPartOptions,
@@ -66,7 +65,7 @@ export default async function EditSessionPage({
     actualGeneration
       ? getGeneration(actualGeneration.id)
       : Promise.resolve(null),
-    getMembers(null),
+    getSessionMemberOptions(),
   ])
 
   return (
@@ -97,7 +96,7 @@ export default async function EditSessionPage({
         <SessionFormFields
           t={t}
           generationName={actualGeneration?.name}
-          members={groupMemberships(membersData)}
+          members={membersData}
           parts={toSessionPartOptions(generationData)}
           session={sessionData}
         />

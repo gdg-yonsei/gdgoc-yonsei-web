@@ -5,12 +5,11 @@ import DataForm from '@/app/components/admin/data-form'
 import { createSessionAction } from '@/app/(admin)/admin/sessions/create/actions'
 import SubmitButton from '@/app/components/admin/submit-button'
 import { Metadata } from 'next'
-import { getMembers } from '@/lib/server/fetcher/admin/get-members'
+import { getSessionMemberOptions } from '@/app/(admin)/admin/sessions/_lib/session-member-options'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 import { getAuthSession } from '@/auth'
 import { resolveAdminGenerationScope } from '@/lib/server/admin-generation-scope'
 import { getGeneration } from '@/lib/server/fetcher/admin/get-generation'
-import { groupMemberships } from '@/lib/admin/member-options'
 import SessionFormFields, {
   toSessionPartOptions,
 } from '@/app/(admin)/admin/sessions/_components/session-form-fields'
@@ -53,7 +52,7 @@ export default async function CreateSessionPage() {
 
   const [generationData, membersData] = await Promise.all([
     getGeneration(resolvedScope.selectedGeneration.id),
-    getMembers(null),
+    getSessionMemberOptions(),
   ])
 
   return (
@@ -70,7 +69,7 @@ export default async function CreateSessionPage() {
         <SessionFormFields
           t={t}
           generationName={resolvedScope.selectedGeneration.name}
-          members={groupMemberships(membersData)}
+          members={membersData}
           parts={toSessionPartOptions(generationData)}
         />
         <SubmitButton />
