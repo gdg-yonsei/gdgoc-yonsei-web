@@ -45,10 +45,10 @@ async function getSharedMembersByGeneration(generationName: string) {
             },
             with: {
               user: {
+                // 로그인 이메일은 공개하지 않는다. 관리자 화면에서도 본인·LEAD·같은 기수에게만 보인다.
                 columns: {
                   id: true,
                   name: true,
-                  email: true,
                   image: true,
                   firstName: true,
                   firstNameKo: true,

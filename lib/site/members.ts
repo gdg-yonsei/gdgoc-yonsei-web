@@ -4,7 +4,6 @@ import { formatUserName } from '@/lib/format/user-name'
 export type MemberProfile = {
   id: string
   name: string
-  email: string
   image: string | null
   firstName: string | null
   firstNameKo: string | null
@@ -75,12 +74,10 @@ const PROFILES: ReadonlyArray<{
   },
 ]
 
-// 아이디·@아이디·프로필 URL을 정규화하고 이메일, LinkedIn, Instagram, GitHub 순서로 반환한다.
+// 아이디·@아이디·프로필 URL을 정규화하고 LinkedIn, Instagram, GitHub 순서로 반환한다.
+// 로그인 이메일은 공개하지 않으므로 mailto 링크는 만들지 않는다.
 export function memberLinks(user: MemberProfile): MemberLink[] {
   const links: MemberLink[] = []
-  if (user.email) {
-    links.push({ kind: 'email', href: `mailto:${user.email}` })
-  }
   for (const { kind, field, path, base } of PROFILES) {
     const value = user[field]
     const name = value ? handle(value, path) : ''
