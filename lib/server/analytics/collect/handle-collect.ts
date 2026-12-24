@@ -80,6 +80,18 @@ function clientIp(request: NextRequest) {
   )
 }
 
+let nextLimitWarningAt = 0
+
+// 전체 한도가 차면 실제 방문 기록도 버려진다. 응답은 204라 겉으로 드러나지 않으므로 분당 한 번 로그를 남긴다.
+function warnSiteWideLimit(now: Date) {
+  if (now.getTime() < nextLimitWarningAt) return
+  nextLimitWarningAt = now.getTime() + 60_000
+  logger.warn(
+    'analytics.collect',
+    'Site-wide event limit reached; dropping events'
+  )
+}
+
 /** 상한을 넘으면 나머지를 받지 않고 `null`을 돌려준다. Content-Length가 없거나 틀려도 본문을 메모리에 쌓지 않는다. */
 async function readBody(request: NextRequest): Promise<string | null> {
   if (!request.body) return ''
@@ -141,6 +153,7 @@ export async function handleCollectRequest(
       limiter.consume(GLOBAL_RATE_LIMIT_KEY, events.length)
     )
   ) {
+    warnSiteWideLimit(dependencies.now())
     return noContent()
   }
 

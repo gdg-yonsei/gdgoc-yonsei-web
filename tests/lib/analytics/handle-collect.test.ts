@@ -217,6 +217,22 @@ describe('handleCollectRequest', () => {
     expect(deps.store).not.toHaveBeenCalled()
   })
 
+  // 전체 한도가 차면 실제 방문도 조용히 버려진다. 운영자가 로그로 알 수 있어야 한다.
+  it('logs the site-wide limit at most once per minute', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const at = (time: string) =>
+      dependencies({
+        globalRateLimiters: [{ consume: vi.fn(() => false) }],
+        now: () => new Date(time),
+      })
+    await handleCollectRequest(request(), at('2030-01-01T00:00:00Z'))
+    await handleCollectRequest(request(), at('2030-01-01T00:00:59Z'))
+    expect(warn).toHaveBeenCalledTimes(1)
+    await handleCollectRequest(request(), at('2030-01-01T00:01:01Z'))
+    expect(warn).toHaveBeenCalledTimes(2)
+    warn.mockRestore()
+  })
+
   it('does not charge the site-wide limit for a batch its address may not send', async () => {
     const overall = { consume: vi.fn(() => true) }
     await handleCollectRequest(
