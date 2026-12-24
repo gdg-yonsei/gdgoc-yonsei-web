@@ -10,7 +10,10 @@ import SubmitButton from '@/app/components/admin/submit-button'
 import { getPart } from '@/lib/server/fetcher/admin/get-part'
 import { updatePartAction } from '@/app/(admin)/admin/parts/[partId]/edit/actions'
 import DataForm from '@/app/components/admin/data-form'
-import { getPartMemberOptions } from '@/lib/server/fetcher/admin/get-part-member-options'
+import {
+  getPartMemberOptions,
+  selectablePartMemberOptions,
+} from '@/lib/server/fetcher/admin/get-part-member-options'
 import { Metadata } from 'next'
 import { savedVersionKey } from '@/lib/admin/form-version'
 import PartFormFields from '@/app/(admin)/admin/parts/_components/part-form-fields'
@@ -53,7 +56,14 @@ export default async function EditPartPage({
         name: partData.generation.name,
       }
     : null
-  const membersData = await getPartMemberOptions()
+  const membersData = selectablePartMemberOptions(
+    await getPartMemberOptions(),
+    {
+      canAccessAll: resolvedScope?.canAccessAll === true,
+      accessibleGenerationIds: resolvedScope?.options.map(({ id }) => id) ?? [],
+      keepIds: partData.usersToParts.map(({ userId }) => userId),
+    }
+  )
 
   return (
     <AdminDefaultLayout>

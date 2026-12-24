@@ -7,6 +7,8 @@ import {
   authorizeRole,
   canChangeMemberEmail,
   canEditMember,
+  canNonLeadAddToPart,
+  emailVerifiedAfterChange,
   requiredScopeFor,
   roleCouldEver,
 } from '@/lib/server/services/admin/authorize'
@@ -119,5 +121,42 @@ describe('canChangeMemberEmail', () => {
     expect(canChangeMemberEmail(actor('MEMBER'), 'me')).toBe(true)
     expect(canChangeMemberEmail(actor('CORE'), 'x')).toBe(false)
     expect(canChangeMemberEmail(actor('LEAD'), 'x')).toBe(true)
+  })
+
+  // 이메일 변경은 계정을 넘겨주는 일이라 스코프와 무관하게 MCP 토큰에는 허용하지 않는다.
+  it('never allows an MCP token, whatever its role and scopes', () => {
+    const everything = ['gyms:read', 'gyms:write', 'gyms:admin'] as const
+    expect(canChangeMemberEmail(mcp('LEAD', [...everything], 'me'), 'x')).toBe(
+      false
+    )
+    expect(canChangeMemberEmail(mcp('LEAD', [...everything], 'me'), 'me')).toBe(
+      false
+    )
+    expect(
+      canChangeMemberEmail(mcp('MEMBER', [...everything], 'me'), 'me')
+    ).toBe(false)
+  })
+})
+
+describe('emailVerifiedAfterChange', () => {
+  it('trusts only an address a LEAD set on the web', () => {
+    expect(emailVerifiedAfterChange({ role: 'LEAD', via: 'web' })).toBe(true)
+    expect(emailVerifiedAfterChange({ role: 'LEAD', via: 'mcp' })).toBe(false)
+    expect(emailVerifiedAfterChange({ role: 'MEMBER', via: 'web' })).toBe(false)
+  })
+})
+
+describe('canNonLeadAddToPart', () => {
+  const mine = new Set([9])
+
+  it('allows members without a generation and members of a shared generation', () => {
+    expect(canNonLeadAddToPart(mine, [])).toBe(true)
+    expect(canNonLeadAddToPart(mine, [null])).toBe(true)
+    expect(canNonLeadAddToPart(mine, [5, 9])).toBe(true)
+  })
+
+  it('refuses members who only belong to other generations', () => {
+    expect(canNonLeadAddToPart(mine, [5])).toBe(false)
+    expect(canNonLeadAddToPart(new Set(), [5])).toBe(false)
   })
 })

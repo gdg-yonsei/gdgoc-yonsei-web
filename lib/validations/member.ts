@@ -26,7 +26,8 @@ export const memberValidation = z.object({
   lastName: requiredName('Last Name (English) is required'),
   lastNameKo: requiredName('Last Name (Korean) is required'),
   // 로그인 계정 연결이 소문자 이메일로 사용자를 찾으므로 같은 형태로 저장한다.
-  email: z.string().trim().toLowerCase().max(254).email(),
+  // 없으면 서비스가 이메일을 건드리지 않는다(MCP는 이메일을 보내지 않는다).
+  email: z.string().trim().toLowerCase().max(254).email().optional(),
   githubId: nullableTrimmed(),
   instagramId: nullableTrimmed(),
   linkedInId: nullableTrimmed(MAX_URL_LENGTH),

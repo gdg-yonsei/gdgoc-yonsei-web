@@ -15,6 +15,9 @@ const mockQuery = {
   parts: {
     findFirst: vi.fn(),
   },
+  users: {
+    findMany: vi.fn(),
+  },
 }
 
 const mockUpdateWhere = vi.fn()
@@ -99,6 +102,14 @@ describe('parts CRUD server actions', () => {
     mockQuery.parts.findFirst.mockResolvedValue({
       generationsId: 2,
     })
+    // 파트에 새로 넣는 사람은 승인된 멤버여야 한다.
+    mockQuery.users.findMany.mockResolvedValue(
+      ['user-a', 'user-b', 'user-c', 'member'].map((id) => ({
+        id,
+        role: 'MEMBER',
+        usersToParts: [],
+      }))
+    )
 
     mockUpdateWhere.mockResolvedValue(undefined)
     mockUpdateSet.mockReturnValue({ where: mockUpdateWhere })

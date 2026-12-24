@@ -4,13 +4,12 @@ import SubmitButton from '@/app/components/admin/submit-button'
 import { createProjectAction } from '@/app/(admin)/admin/projects/create/actions'
 import AdminNavigationButton from '@/app/components/admin/admin-navigation-button'
 import { ChevronLeftIcon } from '@heroicons/react/24/outline'
-import { getMembers } from '@/lib/server/fetcher/admin/get-members'
+import { getProjectMemberOptions } from '@/lib/server/fetcher/admin/get-project-member-options'
 import { getTagNames } from '@/lib/server/services/admin/project-tags'
 import { Metadata } from 'next'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 import { getAuthSession } from '@/auth'
 import { resolveAdminGenerationScope } from '@/lib/server/admin-generation-scope'
-import { dedupeById } from '@/lib/admin/member-options'
 import ProjectFormFields from '@/app/(admin)/admin/projects/_components/project-form-fields'
 import { requirePermission } from '@/lib/server/permission/require-permission'
 
@@ -52,7 +51,7 @@ export default async function CreateProjectPage() {
   }
 
   const [membersList, tagNames] = await Promise.all([
-    getMembers(null),
+    getProjectMemberOptions(),
     getTagNames(),
   ])
 
@@ -72,7 +71,7 @@ export default async function CreateProjectPage() {
         <ProjectFormFields
           t={t}
           generation={resolvedScope.selectedGeneration}
-          members={dedupeById(membersList)}
+          members={membersList}
           tagNames={tagNames}
         />
         <SubmitButton />

@@ -9,7 +9,9 @@ const {
   dbDelete,
   getMembers,
   loadAccessibleGenerations,
+  cleanupDeletedResource,
 } = vi.hoisted(() => ({
+  cleanupDeletedResource: vi.fn(async () => undefined),
   sharesGenerationWith: vi.fn(),
   getMember: vi.fn(),
   findUser: vi.fn(),
@@ -36,6 +38,9 @@ vi.mock('@/lib/server/services/admin/authorize', async (importOriginal) => ({
   sharesGenerationWith,
 }))
 vi.mock('@/lib/server/fetcher/admin/get-member', () => ({ getMember }))
+vi.mock('@/lib/server/services/admin/deleted-resource-cleanup', () => ({
+  cleanupDeletedResource,
+}))
 vi.mock('@/lib/server/cache', () => ({
   invalidateMemberPublicCache: vi.fn(),
 }))
@@ -50,7 +55,9 @@ import {
   getMemberForEdit,
   listMembers,
   listPendingMembers,
+  memberToInput,
   updateMember,
+  updateMemberProfileImage,
   updateMemberRole,
 } from '@/lib/server/services/admin/members'
 import type { Actor, Role } from '@/lib/server/services/admin/types'
@@ -60,6 +67,13 @@ const actor = (role: Role, userId = 'me'): Actor => ({
   role,
   scopes: ['gyms:read', 'gyms:write', 'gyms:admin'],
   via: 'mcp',
+})
+
+const webActor = (role: Role, userId = 'me'): Actor => ({
+  userId,
+  role,
+  scopes: 'session',
+  via: 'web',
 })
 
 const validMember = {
@@ -208,6 +222,28 @@ describe('members service', () => {
     })
   })
 
+  // undefined는 Drizzle이 UPDATE에서 빼므로, 번호를 지워도 예전 번호가 남는다.
+  it('clears the phone number when it is removed', async () => {
+    findUser.mockResolvedValue({
+      id: 'm1',
+      role: 'MEMBER',
+      email: 'm@example.com',
+    })
+    const set = vi.fn((values: Record<string, unknown>) => {
+      void values
+      return { where: vi.fn(async () => undefined) }
+    })
+    dbUpdate.mockReturnValue({ set })
+
+    const result = await updateMember(actor('LEAD'), 'm1', {
+      ...validMember,
+      telephone: null,
+    })
+
+    expect(result.ok).toBe(true)
+    expect(set.mock.calls[0]![0]).toHaveProperty('telephone', null)
+  })
+
   it('returns NOT_FOUND for an unknown member', async () => {
     findUser.mockResolvedValue(undefined)
     await expect(
@@ -308,10 +344,12 @@ describe('members service', () => {
       })
       const set = setValues()
 
-      const result = await updateMember(actor('MEMBER'), 'me', {
-        ...validMember,
-        email: 'Future.Lead@Example.com',
-      })
+      const result = await updateMember(
+        webActor('MEMBER'),
+        'me',
+        { ...validMember, email: 'Future.Lead@Example.com' },
+        { renderedEmail: 'me@example.com' }
+      )
 
       expect(result.ok).toBe(true)
       // 확인되지 않은 주소가 "확인됨"으로 남으면 그 주소 주인의 소셜 로그인이 이 계정에 묶인다.
@@ -321,7 +359,7 @@ describe('members service', () => {
       })
     })
 
-    it('keeps an address a LEAD set for another member verified', async () => {
+    it('keeps an address a LEAD set for another member on the web verified', async () => {
       findUser.mockResolvedValue({
         id: 'm1',
         role: 'MEMBER',
@@ -330,16 +368,128 @@ describe('members service', () => {
       })
       const set = setValues()
 
-      const result = await updateMember(actor('LEAD'), 'm1', {
-        ...validMember,
-        email: 'new@example.com',
-      })
+      const result = await updateMember(
+        webActor('LEAD'),
+        'm1',
+        { ...validMember, email: 'new@example.com' },
+        { renderedEmail: 'old@example.com' }
+      )
 
       expect(result.ok).toBe(true)
       expect(set.mock.calls[0]![0]).toMatchObject({
         email: 'new@example.com',
         emailVerified: true,
       })
+    })
+
+    // gyms:write 토큰이 이메일을 바꾸면 그 주소로 소셜 로그인해 계정을 넘겨받을 수 있다.
+    it.each(['LEAD', 'CORE', 'MEMBER'] as const)(
+      'refuses any email change through MCP, even by a %s with every scope',
+      async (role) => {
+        findUser.mockResolvedValue({
+          id: 'm1',
+          role: 'MEMBER',
+          email: 'old@example.com',
+          image: null,
+        })
+        setValues()
+
+        await expect(
+          updateMember(
+            actor(role),
+            'm1',
+            { ...validMember, email: 'attacker@example.com' },
+            { renderedEmail: 'old@example.com' }
+          )
+        ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
+        expect(dbUpdate).not.toHaveBeenCalled()
+      }
+    )
+
+    it('refuses an MCP client changing its own email', async () => {
+      findUser.mockResolvedValue({
+        id: 'me',
+        role: 'LEAD',
+        email: 'me@example.com',
+        image: null,
+      })
+      setValues()
+
+      await expect(
+        updateMember(actor('LEAD'), 'me', {
+          ...validMember,
+          email: 'attacker@example.com',
+        })
+      ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
+      expect(dbUpdate).not.toHaveBeenCalled()
+    })
+
+    it('never writes the email or its verified flag when the patch has no email', async () => {
+      findUser.mockResolvedValue({
+        id: 'm1',
+        role: 'MEMBER',
+        email: 'changed-meanwhile@example.com',
+        image: null,
+      })
+      const set = setValues()
+      const { email: _email, ...withoutEmail } = validMember
+      void _email
+
+      const result = await updateMember(actor('LEAD'), 'm1', withoutEmail)
+
+      expect(result.ok).toBe(true)
+      expect(set.mock.calls[0]![0]).not.toHaveProperty('email')
+      expect(set.mock.calls[0]![0]).not.toHaveProperty('emailVerified')
+    })
+
+    it('memberToInput leaves the email out so an MCP merge cannot write it back', () => {
+      expect(
+        memberToInput({
+          name: 'M',
+          email: 'm@example.com',
+          studentId: null,
+        } as Parameters<typeof memberToInput>[0])
+      ).not.toHaveProperty('email')
+    })
+
+    // 멤버가 폼이 열린 뒤 자기 주소를 바꾸면, LEAD가 손대지 않은 옛 주소가 "LEAD가 바꾼 주소"로
+    // 확인 처리되어 저장된다.
+    it('rejects a stale form whose email the LEAD never edited', async () => {
+      findUser.mockResolvedValue({
+        id: 'm1',
+        role: 'MEMBER',
+        email: 'now@example.com',
+        image: null,
+      })
+      setValues()
+
+      await expect(
+        updateMember(
+          webActor('LEAD'),
+          'm1',
+          { ...validMember, email: 'victim@example.com' },
+          { renderedEmail: 'victim@example.com' }
+        )
+      ).resolves.toMatchObject({ ok: false, code: 'CONFLICT' })
+      expect(dbUpdate).not.toHaveBeenCalled()
+    })
+
+    it('rejects an email change that does not say which address the form showed', async () => {
+      findUser.mockResolvedValue({
+        id: 'm1',
+        role: 'MEMBER',
+        email: 'old@example.com',
+        image: null,
+      })
+      setValues()
+
+      await expect(
+        updateMember(webActor('LEAD'), 'm1', {
+          ...validMember,
+          email: 'new@example.com',
+        })
+      ).resolves.toMatchObject({ ok: false, code: 'CONFLICT' })
+      expect(dbUpdate).not.toHaveBeenCalled()
     })
 
     it('does not touch the email or its verified flag when only the case differs', async () => {
@@ -382,6 +532,97 @@ describe('members service', () => {
           })
         ).ok
       ).toBe(true)
+    })
+  })
+
+  // 예전 사진은 공개 버킷에 있어 주소를 아는 사람은 계속 내려받을 수 있다.
+  describe('profile photo cleanup', () => {
+    const oldPhoto = 'https://cdn.example/users/old.png'
+    const newPhoto = 'https://cdn.example/users/new.png'
+    const stored = (image: string | null) => ({
+      id: 'm1',
+      role: 'MEMBER',
+      email: 'm@example.com',
+      image,
+    })
+
+    beforeEach(() => {
+      dbUpdate.mockReturnValue({
+        set: vi.fn(() => ({ where: vi.fn(async () => undefined) })),
+      })
+      dbDelete.mockReturnValue({ where: vi.fn(async () => undefined) })
+    })
+
+    it.each([
+      ['replaced', newPhoto],
+      ['removed', null],
+    ])('deletes the old photo when it is %s', async (_label, next) => {
+      findUser.mockResolvedValue(stored(oldPhoto))
+
+      const result = await updateMember(actor('LEAD'), 'm1', {
+        ...validMember,
+        profileImage: next,
+      })
+
+      expect(result.ok).toBe(true)
+      expect(cleanupDeletedResource).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dataType: 'users',
+          dataId: 'm1',
+          mainImage: oldPhoto,
+        })
+      )
+    })
+
+    it('leaves the photo alone when it did not change', async () => {
+      findUser.mockResolvedValue(stored(oldPhoto))
+
+      await updateMember(actor('LEAD'), 'm1', {
+        ...validMember,
+        profileImage: oldPhoto,
+      })
+
+      expect(cleanupDeletedResource).not.toHaveBeenCalled()
+    })
+
+    it('deletes the old photo when the upload route swaps the image', async () => {
+      findUser.mockResolvedValue(stored(oldPhoto))
+
+      const result = await updateMemberProfileImage(actor('LEAD'), 'm1', {
+        profileImage: newPhoto,
+      })
+
+      expect(result.ok).toBe(true)
+      expect(cleanupDeletedResource).toHaveBeenCalledWith(
+        expect.objectContaining({ dataType: 'users', mainImage: oldPhoto })
+      )
+    })
+
+    it('deletes the photo of a deleted account', async () => {
+      findUser.mockResolvedValue({ image: oldPhoto })
+
+      const result = await deleteMember(actor('LEAD'), 'm1')
+
+      expect(result.ok).toBe(true)
+      expect(cleanupDeletedResource).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dataType: 'users',
+          dataId: 'm1',
+          mainImage: oldPhoto,
+        })
+      )
+    })
+
+    it('still reports success when the cleanup fails after the save', async () => {
+      findUser.mockResolvedValue(stored(oldPhoto))
+      cleanupDeletedResource.mockRejectedValueOnce(new Error('R2 down'))
+
+      await expect(
+        updateMember(actor('LEAD'), 'm1', {
+          ...validMember,
+          profileImage: null,
+        })
+      ).resolves.toEqual({ ok: true, data: { id: 'm1' } })
     })
   })
 })

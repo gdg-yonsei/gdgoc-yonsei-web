@@ -7,7 +7,6 @@ import type { MemberProfile } from '@/lib/site/members'
 const member = (overrides: Partial<MemberProfile> = {}): MemberProfile => ({
   id: 'u1',
   name: 'minji-kim',
-  email: 'minji@example.com',
   image: null,
   firstName: 'Minji',
   firstNameKo: '민지',
@@ -37,9 +36,8 @@ describe('MemberCard', () => {
     expect(
       screen.getByRole('link', { name: 'GitHub · Kim Minji' })
     ).toHaveAttribute('rel', 'noreferrer noopener')
-    expect(
-      screen.getByRole('link', { name: 'Email · Kim Minji' })
-    ).not.toHaveAttribute('target')
+    // 로그인 이메일은 공개 카드에 싣지 않는다.
+    expect(container.querySelector('a[href^="mailto:"]')).toBeNull()
   })
 
   it('uses a decorative photo next to the Korean name', () => {
@@ -53,7 +51,7 @@ describe('MemberCard', () => {
   })
 
   it('leaves out the link list when there is nothing to link', () => {
-    const { container } = renderCard(member({ email: '', githubId: null }))
+    const { container } = renderCard(member({ githubId: null }))
     expect(container.querySelector('.member-links')).toBeNull()
     expect(screen.queryByRole('link')).toBeNull()
   })

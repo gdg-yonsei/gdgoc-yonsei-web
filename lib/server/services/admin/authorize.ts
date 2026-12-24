@@ -151,10 +151,12 @@ export function canEditMember(
 }
 
 // 이메일로 소셜 계정을 연결하므로 계정 탈취를 막기 위해 남의 이메일 변경은 LEAD만 허용한다.
+// 이메일 변경은 계정을 넘겨주는 일이라 MCP 토큰으로는 본인 것도 바꿀 수 없다(스코프로 위임하지 않는다).
 export function canChangeMemberEmail(
-  actor: Pick<Actor, 'userId' | 'role'>,
+  actor: Pick<Actor, 'userId' | 'role' | 'via'>,
   targetId: string
 ): boolean {
+  if (actor.via !== 'web') return false
   return targetId === actor.userId || actor.role === 'LEAD'
 }
 
@@ -162,10 +164,69 @@ export function canChangeMemberEmail(
  * 프로필에서 이메일을 바꾼 뒤의 `emailVerified` 값.
  * Better Auth는 확인된 이메일이 같은 소셜 계정을 기존 사용자에 자동으로 연결한다. 본인이 적어 넣은
  * 주소는 소유를 확인한 적이 없으므로 미확인으로 돌려, 남의 주소를 적어 두고 그 주인의 로그인을
- * 자기 계정에 묶는 일을 막는다. LEAD가 바꾼 주소만 확인된 것으로 둔다(계정 복구 절차).
+ * 자기 계정에 묶는 일을 막는다. LEAD가 웹에서 바꾼 주소만 확인된 것으로 둔다(계정 복구 절차).
  */
-export function emailVerifiedAfterChange(actor: Pick<Actor, 'role'>): boolean {
-  return actor.role === 'LEAD'
+export function emailVerifiedAfterChange(
+  actor: Pick<Actor, 'role' | 'via'>
+): boolean {
+  return actor.via === 'web' && actor.role === 'LEAD'
+}
+
+export const EMAIL_NOT_VIA_MCP =
+  'The login email cannot be changed through MCP. Change it on the admin website.'
+export const EMAIL_CHANGED_SINCE_RENDER =
+  'The email of this account changed after the form was opened. Reload the page and try again.'
+
+/**
+ * 이메일 변경 요청을 판정한다. 바꾸지 않으면 `null`, 바꿔도 되면 DB에 쓸 값을 돌려준다.
+ * - `submitted`가 없으면(패치에 이메일이 없으면) 이메일과 확인 상태를 건드리지 않는다.
+ * - `rendered`는 폼이 그려질 때의 주소다. 저장된 주소와 다르면 그 사이에 주소가 바뀐 것이므로
+ *   제출된 값은 요청자가 고른 주소가 아닐 수 있다. 이때는 CONFLICT로 거부한다. 그래서 주소는
+ *   요청자가 폼에서 실제로 고쳤을 때만 바뀐다.
+ */
+export function resolveEmailChange(
+  actor: Pick<Actor, 'userId' | 'role' | 'via'>,
+  targetId: string,
+  {
+    stored,
+    submitted,
+    rendered,
+  }: {
+    stored: string
+    submitted: string | undefined
+    rendered: string | null | undefined
+  }
+): ServiceResult<{ email: string; emailVerified: boolean } | null> {
+  // 검증 스키마가 이메일을 소문자로 맞추므로 대소문자만 다른 값은 변경으로 보지 않는다.
+  const current = stored.toLowerCase()
+  if (submitted === undefined || submitted === current) return ok(null)
+
+  if (actor.via !== 'web') return fail('FORBIDDEN', EMAIL_NOT_VIA_MCP)
+  if (rendered?.trim().toLowerCase() !== current) {
+    return fail('CONFLICT', EMAIL_CHANGED_SINCE_RENDER)
+  }
+  if (!canChangeMemberEmail(actor, targetId)) {
+    return fail('FORBIDDEN', "Only a LEAD can change another member's email.")
+  }
+  return ok({
+    email: submitted,
+    emailVerified: emailVerifiedAfterChange(actor),
+  })
+}
+
+/**
+ * LEAD가 아닌 사람이 파트에 새로 넣을 수 있는 멤버인지. 아직 어느 기수에도 속하지 않았거나,
+ * 요청자가 접근할 수 있는 기수에 이미 속해 있어야 한다. 파트 소속이 `sharesGenerationWith`의
+ * 근거이므로, 남을 자기 파트에 넣어 그 사람의 연락처와 수정 권한을 얻지 못하게 한다.
+ */
+export function canNonLeadAddToPart(
+  accessibleGenerationIds: ReadonlySet<number>,
+  memberGenerationIds: readonly (number | null)[]
+): boolean {
+  const joined = memberGenerationIds.filter((id) => id !== null)
+  return (
+    joined.length === 0 || joined.some((id) => accessibleGenerationIds.has(id))
+  )
 }
 
 // 공유 기수는 연락처 공개·CORE 수정 범위를 정한다. 본인·LEAD는 항상 허용한다.

@@ -118,7 +118,7 @@ describe('admin fetchers', () => {
     const { getProjects } =
       await import('@/lib/server/fetcher/admin/get-projects')
 
-    await expect(getProjects()).resolves.toEqual([
+    await expect(getProjects({ kind: 'all' })).resolves.toEqual([
       {
         id: 'project-1',
         name: 'Project One',
@@ -149,7 +149,7 @@ describe('admin fetchers', () => {
 
     const { getParts } = await import('@/lib/server/fetcher/admin/get-parts')
 
-    await expect(getParts()).resolves.toEqual([
+    await expect(getParts({ kind: 'all' })).resolves.toEqual([
       {
         id: 5,
         name: 'Frontend',
@@ -199,7 +199,7 @@ describe('admin fetchers', () => {
 
     const { getMembers } =
       await import('@/lib/server/fetcher/admin/get-members')
-    const result = await getMembers()
+    const result = await getMembers({ kind: 'all' })
 
     expect(result).toEqual([
       expect.objectContaining({
@@ -237,7 +237,7 @@ describe('admin fetchers', () => {
     const { getSessions } =
       await import('@/lib/server/fetcher/admin/get-sessions')
 
-    await expect(getSessions()).resolves.toEqual([
+    await expect(getSessions({ kind: 'all' })).resolves.toEqual([
       expect.objectContaining({
         id: 'session-1',
         partName: 'Frontend',
@@ -247,6 +247,26 @@ describe('admin fetchers', () => {
     // partId가 nullable이라 left join으로 파트가 삭제된 세션도 목록에 남긴다.
     expect(chain.leftJoin).toHaveBeenCalledTimes(2)
     expect(chain.innerJoin).not.toHaveBeenCalled()
+  })
+
+  // 범위 null은 "접근할 수 있는 기수가 없음"이다. 전체 조회는 { kind: 'all' }을 명시해야 한다.
+  it('returns nothing and runs no query when the scope is null', async () => {
+    const { getMembers } =
+      await import('@/lib/server/fetcher/admin/get-members')
+    const { getParts } = await import('@/lib/server/fetcher/admin/get-parts')
+    const { getProjects } =
+      await import('@/lib/server/fetcher/admin/get-projects')
+    const { getSessions } =
+      await import('@/lib/server/fetcher/admin/get-sessions')
+
+    await expect(getMembers(null)).resolves.toEqual([])
+    await expect(getParts(null)).resolves.toEqual([])
+    await expect(getProjects(null)).resolves.toEqual([])
+    await expect(getSessions(null)).resolves.toEqual([])
+
+    expect(mockSelect).not.toHaveBeenCalled()
+    expect(mockSelectDistinctOn).not.toHaveBeenCalled()
+    expect(mockProjectsFindMany).not.toHaveBeenCalled()
   })
 
   it('fetches generation detail by id without cache', async () => {

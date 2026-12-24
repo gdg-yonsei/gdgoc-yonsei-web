@@ -301,6 +301,11 @@ describe('public queries', () => {
         },
       })
     )
+    // 로그인 이메일은 비로그인 방문자에게 내보내지 않는다.
+    const userColumns =
+      mockGenerationsFindFirst.mock.calls[0]![0].with.parts.with.usersToParts
+        .with.user.columns
+    expect(userColumns).not.toHaveProperty('email')
   })
 
   it('builds one bilingual session archive and tags every generation it contains', async () => {
