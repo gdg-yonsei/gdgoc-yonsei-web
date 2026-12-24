@@ -319,6 +319,47 @@ describe('importImageFromUrl', () => {
     spies.forEach((spy) => spy.mockRestore())
   })
 
+  it('refuses more simultaneous imports from one user than the limit', async () => {
+    // 가져오기 100개를 한 요청에 담아 보내도 동시에 받는 수는 제한된다.
+    const pending: Array<() => void> = []
+    remote.fetchPublicImage.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          pending.push(() =>
+            reject(new UploadError('FETCH_FAILED', 'released by the test'))
+          )
+        })
+    )
+    const calls = Array.from({ length: 10 }, () =>
+      importImageFromUrl(core, {
+        target: 'projects',
+        url: 'https://example.com/slow.png',
+      })
+    )
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThan(0))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(remote.fetchPublicImage).toHaveBeenCalledTimes(2)
+
+    pending.forEach((release) => release())
+    const results = await Promise.all(calls)
+    expect(
+      results.filter((result) => !result.ok && result.code === 'RATE_LIMITED')
+    ).toHaveLength(8)
+    // 거절된 호출은 시간당 한도를 쓰지 않는다.
+    expect(records.reserveUpload).toHaveBeenCalledTimes(2)
+
+    // 끝난 뒤에는 다시 받을 수 있다.
+    remote.fetchPublicImage.mockRejectedValue(
+      new UploadError('FETCH_FAILED', 'again')
+    )
+    await expect(
+      importImageFromUrl(core, {
+        target: 'projects',
+        url: 'https://example.com/slow.png',
+      })
+    ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
+  })
+
   it('reports an oversized stream without leaving an object behind', async () => {
     remote.fetchPublicImage.mockResolvedValue({
       body: new ReadableStream(),

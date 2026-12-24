@@ -16,6 +16,10 @@ import {
   fetchPublicImage,
 } from '@/lib/server/uploads/remote-fetch'
 import {
+  TRANSFERS_BUSY,
+  acquireTransferSlot,
+} from '@/lib/server/uploads/transfer-slots'
+import {
   assignUploadKey,
   markUploadCompleted,
 } from '@/lib/server/uploads/upload-records'
@@ -57,6 +61,20 @@ export async function importImageFromUrl(
   const authorization = authorizeTarget(actor, input.target)
   if (!authorization.ok) return authorization
 
+  // 시간당 한도만으로는 한 요청에 담긴 수십 개가 동시에 실행되는 것을 막지 못한다.
+  const release = acquireTransferSlot(actor.userId)
+  if (!release) return fail('RATE_LIMITED', TRANSFERS_BUSY)
+  try {
+    return await runImport(actor, input)
+  } finally {
+    release()
+  }
+}
+
+async function runImport(
+  actor: Actor,
+  input: { target: ImageTarget; url: string }
+): Promise<ServiceResult<UploadedImage>> {
   // 받기 전에 예약한다: 실패한 가져오기도 한도에 포함돼야 한다.
   const started = await beginUpload(actor, {
     kind: 'import',

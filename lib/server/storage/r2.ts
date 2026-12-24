@@ -136,7 +136,8 @@ export async function deleteRemovedImages({
   )
 }
 
-// 10MB 파트 4개 병렬(약 40MB)로 스트리밍한다. maxBytes 초과 시 abort하고 미완성 멀티파트도 정리한다.
+// 10MB 파트 2개 병렬(약 20MB)로 스트리밍한다. maxBytes 초과 시 abort하고 미완성 멀티파트도 정리한다.
+// 동시 전송 수(uploads/transfer-slots.ts)와 곱한 값이 서버가 쥐는 버퍼의 상한이다.
 // 매직 바이트 검사에 쓸 HEAD_BYTES를 함께 반환한다.
 export async function streamImageToR2(
   key: string,
@@ -175,7 +176,7 @@ export async function streamImageToR2(
       ContentType: contentType,
     },
     partSize: 10 * 1024 * 1024,
-    queueSize: 4,
+    queueSize: 2,
     leavePartsOnError: false,
   })
   await upload.done()

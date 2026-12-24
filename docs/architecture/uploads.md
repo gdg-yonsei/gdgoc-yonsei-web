@@ -89,6 +89,8 @@ SSRF 방어가 핵심이다(`lib/server/uploads/remote-fetch.ts`).
 - 리다이렉트마다, 그리고 실제 연결 시점에 다시 확인한다(DNS rebinding 방지).
 - 이름은 `dns.lookup`(libuv 스레드 풀) 대신 c-ares `Resolver`로 조회한다(2초, 2회). 느린 네임서버가 서버 전체의 이름 해석을 막지 못한다.
 - 홉마다 DNS 조회부터 응답 헤더까지 30초, 전체 전송 10분 제한.
+- 동시에 받는 수는 사용자당 2개, 서버 전체 4개다(`lib/server/uploads/transfer-slots.ts`, 메모리). 자리가 없으면 기다리지 않고
+  `RATE_LIMITED`로 답하며 시간당 한도는 쓰지 않는다. 전송 하나는 10MB 파트 2개(약 20MB)까지만 메모리에 둔다.
 - `accept-encoding: identity`로 요청하고, 응답에 `Content-Encoding`이 있으면 본문을 읽지 않고 거부한다(압축 폭탄 방지).
   거부하는 응답은 모두 본문을 닫는다.
 - 응답을 받기 전의 실패(이름 없음, 차단 주소, 연결 실패, 오류 상태, 리다이렉트 문제)는 호출자에게 같은 코드와 문구로 답한다.
