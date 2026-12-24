@@ -12,19 +12,26 @@ import {
 
 export type AccessTokenClaims = Record<string, unknown>
 
-async function hasConsent(userId: string, clientId: string) {
-  const consent = await db
-    .select({ id: oauthConsent.id })
+async function findConsent(userId: string, clientId: string) {
+  const [consent] = await db
+    .select({
+      scopes: oauthConsent.scopes,
+      createdAt: oauthConsent.createdAt,
+    })
     .from(oauthConsent)
     .where(
       and(eq(oauthConsent.userId, userId), eq(oauthConsent.clientId, clientId))
     )
     .limit(1)
-  return consent.length > 0
+  return consent ?? null
 }
 
 // 매 요청 DB 역할·동의를 확인해 강등·삭제·연결 해제를 미만료 JWT에도 반영한다.
 // 사용자 없음·UNVERIFIED·동의 없음은 null(401)이다.
+// - 스코프는 토큰과 현재 동의의 교집합이다. 권한을 줄여 다시 동의해도 예전 토큰·refresh 토큰에는
+//   넓은 스코프가 남기 때문이다(다시 동의하면 행의 scopes만 바뀌고 createdAt은 그대로다).
+// - 동의보다 먼저 발급된 토큰은 거절한다. 연결을 끊으면 동의 행이 지워지고 다시 연결하면 새 행이
+//   생기므로, 끊기 전에 발급된 JWT가 다시 살아나지 않는다. 동의 시각과 iat는 모두 초 단위다.
 export async function actorFromClaims(
   claims: AccessTokenClaims
 ): Promise<Actor | null> {
@@ -36,9 +43,6 @@ export async function actorFromClaims(
 
   const granted =
     typeof claims.scope === 'string' ? claims.scope.split(' ') : []
-  const scopes = SCOPES.filter((scope): scope is Scope =>
-    granted.includes(scope)
-  )
   const clientId =
     typeof claims.azp === 'string'
       ? claims.azp
@@ -46,12 +50,19 @@ export async function actorFromClaims(
         ? claims.client_id
         : undefined
 
-  if (!clientId || !(await hasConsent(userId, clientId))) return null
+  const consent = clientId ? await findConsent(userId, clientId) : null
+  if (!clientId || !consent) return null
+
+  const consentedAt = Math.floor(consent.createdAt.getTime() / 1000)
+  if (typeof claims.iat !== 'number' || claims.iat < consentedAt) return null
 
   return {
     userId,
     role,
-    scopes,
+    scopes: SCOPES.filter(
+      (scope): scope is Scope =>
+        granted.includes(scope) && consent.scopes.includes(scope)
+    ),
     via: 'mcp',
     clientId,
   }

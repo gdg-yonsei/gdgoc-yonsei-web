@@ -1,7 +1,7 @@
 /** `/api/auth` 라우트 핸들러를 메모리 Postgres에 붙여 실제 Better Auth 응답을 확인한다. */
 import { eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
-import { oauthClient } from '@/db/schema/oauth'
+import { oauthClient, oauthConsent } from '@/db/schema/oauth'
 import { users } from '@/db/schema/users'
 import { verification } from '@/db/schema/verification-tokens'
 import { getAuthTestDb, signInTestUser } from '@/tests/helpers/auth-test-db'
@@ -256,11 +256,22 @@ async function authorize(
 }
 
 /** 동의 화면에서 Allow를 누른 것과 같은 요청. 코드가 붙은 redirect 주소를 돌려준다. */
-async function allow(cookie: string, consentPage: URL): Promise<URL> {
+async function allow(
+  cookie: string,
+  consentPage: URL,
+  scope?: string
+): Promise<URL> {
   expect(consentPage.pathname).toBe('/auth/mcp-consent')
   const response = await call(
     '/oauth2/consent',
-    post({ accept: true, oauth_query: consentPage.search.slice(1) }, cookie)
+    post(
+      {
+        accept: true,
+        oauth_query: consentPage.search.slice(1),
+        ...(scope ? { scope } : {}),
+      },
+      cookie
+    )
   )
   const { url } = (await response.json()) as { url: string }
   return new URL(url)
@@ -346,5 +357,89 @@ describe('consent is bound to the redirect target', () => {
     )
     expect(done.host).toBe('127.0.0.1:33418')
     expect(done.searchParams.get('code')).toBeTruthy()
+  })
+})
+
+/** 인가 코드를 access 토큰으로 바꿔 JWT 클레임을 돌려준다(PKCE verifier는 RFC 7636 부록 B의 값). */
+async function exchange(clientId: string, redirect: URL) {
+  const response = await call('/oauth2/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: redirect.searchParams.get('code') ?? '',
+      client_id: clientId,
+      redirect_uri: `${redirect.origin}${redirect.pathname}`,
+      code_verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+      resource: RESOURCE,
+    }).toString(),
+  })
+  expect(response.status).toBe(200)
+  const { access_token: accessToken } = (await response.json()) as {
+    access_token: string
+  }
+  return JSON.parse(
+    Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString()
+  ) as Record<string, unknown> & { iat: number }
+}
+
+describe('MCP actor built from issued access tokens', () => {
+  const redirectUri = 'https://client.example/callback'
+  const allScopes = 'gyms:read gyms:write gyms:admin offline_access'
+
+  it('narrows an older token when the member re-approves with fewer permissions', async () => {
+    const { actorFromClaims } = await import('@/lib/mcp/actor')
+    const { cookie } = await signInTestUser('LEAD')
+    const clientId = await register({ redirect_uris: [redirectUri] })
+    const request = {
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      scope: allScopes,
+    }
+
+    const claims = await exchange(
+      clientId,
+      await allow(cookie, await authorize(cookie, request))
+    )
+    await expect(actorFromClaims(claims)).resolves.toMatchObject({
+      scopes: ['gyms:read', 'gyms:write', 'gyms:admin'],
+    })
+
+    await allow(
+      cookie,
+      await authorize(cookie, { ...request, prompt: 'consent' }),
+      'gyms:read offline_access'
+    )
+    await expect(actorFromClaims(claims)).resolves.toMatchObject({
+      scopes: ['gyms:read'],
+    })
+  })
+
+  it('keeps a token issued before a disconnect dead after the client is connected again', async () => {
+    const { db } = await getAuthTestDb()
+    const { actorFromClaims } = await import('@/lib/mcp/actor')
+    const { userId, cookie } = await signInTestUser('LEAD')
+    const clientId = await register({ redirect_uris: [redirectUri] })
+    const request = { client_id: clientId, redirect_uri: redirectUri }
+
+    const first = await exchange(
+      clientId,
+      await allow(cookie, await authorize(cookie, request))
+    )
+    await db.delete(oauthConsent).where(eq(oauthConsent.userId, userId))
+    await expect(actorFromClaims(first)).resolves.toBeNull()
+
+    const second = await exchange(
+      clientId,
+      await allow(cookie, await authorize(cookie, request))
+    )
+    await expect(actorFromClaims(second)).resolves.toMatchObject({
+      clientId,
+      scopes: ['gyms:read'],
+    })
+    // 같은 초 안에 다시 연결해도 구분되도록 예전 토큰의 발급 시각을 과거로 둔다.
+    await expect(
+      actorFromClaims({ ...first, iat: second.iat - 60 })
+    ).resolves.toBeNull()
   })
 })
