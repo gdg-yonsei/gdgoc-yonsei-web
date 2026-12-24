@@ -1,4 +1,8 @@
 // 업로드 응답 상태·모양을 검증해 403·400 오류나 잘못된 URL을 폼에 성공값으로 넘기지 않는다.
+import {
+  METADATA_STRIPPED_MIME_TYPES,
+  stripImageMetadata,
+} from '@/lib/image-metadata'
 import { toPublicImageUrl } from '@/lib/image-url'
 
 /** 업로드 실패. `status`가 있으면 업로드 API가 돌려준 HTTP 상태다. */
@@ -105,6 +109,37 @@ async function putFile(
   }
 }
 
+// 휴대폰 사진의 EXIF에는 촬영 위치·시각·기기 정보가 있고, 올린 원본은 공개 이미지 주소에서 누구나
+// 내려받을 수 있다. 브라우저를 떠나기 전에 EXIF·XMP·IPTC를 뺀다(화질·방향·애니메이션은 그대로다).
+// 서명에 크기가 들어가므로 URL 발급을 요청하기 전에 처리해 실제로 올릴 크기를 선언한다.
+async function withoutMetadata(file: File): Promise<File> {
+  if (!METADATA_STRIPPED_MIME_TYPES.has(file.type)) return file
+
+  const chunks: Uint8Array[] = []
+  let size = 0
+  try {
+    const reader = stripImageMetadata(file.stream()).getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      chunks.push(value)
+      size += value.length
+    }
+  } catch (cause) {
+    throw new ImageUploadError('Could not read the image file', { cause })
+  }
+
+  // JPEG·PNG는 뺀 것이 있으면 크기가 줄어든다. 크기가 같으면 뺄 것이 없던 파일이므로 원본을 그대로 쓴다.
+  // WebP·AVIF는 같은 크기로 덮어쓰므로 크기로 알 수 없다.
+  const shrinks = file.type === 'image/jpeg' || file.type === 'image/png'
+  if (shrinks && size === file.size) return file
+
+  return new File(chunks as BlobPart[], file.name, {
+    type: file.type,
+    lastModified: file.lastModified,
+  })
+}
+
 // 서버는 확장자로 형식을 정하고 이 값들이 그와 맞는지, 크기가 한도 안인지 확인한다.
 function describeFile(file: File) {
   return { fileName: file.name, type: file.type, size: file.size }
@@ -113,8 +148,9 @@ function describeFile(file: File) {
 // baseUrl은 사전 서명 URL을 발급하는 API 경로다.
 export async function uploadSingleImage(
   baseUrl: string,
-  file: File
+  original: File
 ): Promise<string> {
+  const file = await withoutMetadata(original)
   const upload = assertPresignedUpload(
     await postJson(baseUrl, describeFile(file))
   )
@@ -126,8 +162,9 @@ export async function uploadSingleImage(
 
 export async function uploadProfileImage(
   memberId: string,
-  file: File
+  original: File
 ): Promise<string> {
+  const file = await withoutMetadata(original)
   const upload = assertPresignedUpload(
     await postJson('/api/admin/members/profile-image', {
       memberId,
@@ -143,8 +180,9 @@ export async function uploadProfileImage(
 // 여러 이미지의 공개 URL은 입력 순서대로 반환한다.
 export async function uploadMultipleImages(
   baseUrl: string,
-  files: readonly File[]
+  originals: readonly File[]
 ): Promise<string[]> {
+  const files = await Promise.all(originals.map(withoutMetadata))
   const body: unknown = await postJson(baseUrl, {
     images: files.map(describeFile),
   })

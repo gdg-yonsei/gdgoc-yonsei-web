@@ -7,6 +7,7 @@ const r2 = vi.hoisted(() => ({
   readImageHead: vi.fn(),
   deleteImage: vi.fn(),
   streamImageToR2: vi.fn(),
+  stripStoredImageMetadata: vi.fn(),
 }))
 const remote = vi.hoisted(() => ({ fetchPublicImage: vi.fn() }))
 const records = vi.hoisted(() => ({
@@ -62,6 +63,7 @@ beforeEach(() => {
   records.assignUploadKey.mockResolvedValue(undefined)
   records.markUploadCompleted.mockResolvedValue(true)
   r2.deleteImage.mockResolvedValue(undefined)
+  r2.stripStoredImageMetadata.mockResolvedValue({ sizeBytes: 90, head: PNG })
   records.claimExpiredUploads.mockResolvedValue([])
   r2.presignSizedImageUpload.mockResolvedValue(
     'https://r2.example/put?X-Amz-Signature=x'
@@ -135,11 +137,13 @@ describe('createImageUpload', () => {
   })
 })
 
-async function issued(actor: Actor = core) {
+async function issued(
+  actor: Actor = core,
+  file = { fileName: 'poster.png', mimeType: 'image/png' }
+) {
   const created = await createImageUpload(actor, {
     target: 'sessions',
-    fileName: 'poster.png',
-    mimeType: 'image/png',
+    ...file,
     sizeBytes: 100,
   })
   if (!created.ok) throw new Error('upload was not issued')
@@ -159,9 +163,94 @@ describe('completeImageUpload', () => {
       data: {
         url: `https://cdn.example/${upload.objectKey}`,
         objectKey: upload.objectKey,
-        sizeBytes: 100,
+        // 메타데이터를 빼고 다시 쓴 뒤의 크기다.
+        sizeBytes: 90,
         contentType: 'image/png',
       },
+    })
+  })
+
+  it('rewrites the uploaded object without its metadata before handing out the URL', async () => {
+    const upload = await issued()
+    r2.headImage.mockResolvedValue({ ContentLength: 100 })
+    r2.readImageHead.mockResolvedValue(PNG)
+    await completeImageUpload(core, upload)
+    expect(r2.stripStoredImageMetadata).toHaveBeenCalledWith(
+      upload.objectKey,
+      'image/png',
+      MAX_IMAGE_UPLOAD_BYTES
+    )
+  })
+
+  it('leaves formats that carry no strippable metadata as uploaded', async () => {
+    const upload = await issued(core, {
+      fileName: 'loop.gif',
+      mimeType: 'image/gif',
+    })
+    r2.headImage.mockResolvedValue({ ContentLength: 100 })
+    r2.readImageHead.mockResolvedValue(
+      Uint8Array.from('GIF89a', (c) => c.charCodeAt(0))
+    )
+    await expect(completeImageUpload(core, upload)).resolves.toMatchObject({
+      ok: true,
+      data: { sizeBytes: 100, contentType: 'image/gif' },
+    })
+    expect(r2.stripStoredImageMetadata).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the rewrite fails', () => Promise.reject(new Error('R2 down'))],
+    [
+      'the object was swapped for another file meanwhile',
+      () =>
+        Promise.resolve({
+          sizeBytes: 100,
+          head: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+        }),
+    ],
+  ])('deletes the object and gives no URL when %s', async (_name, rewrite) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const upload = await issued()
+    r2.headImage.mockResolvedValue({ ContentLength: 100 })
+    r2.readImageHead.mockResolvedValue(PNG)
+    r2.stripStoredImageMetadata.mockImplementation(rewrite)
+    await expect(completeImageUpload(core, upload)).resolves.toMatchObject({
+      ok: false,
+      code: 'INTERNAL',
+    })
+    expect(r2.deleteImage).toHaveBeenCalledWith(upload.objectKey)
+  })
+
+  it('rewrites at most two uploads of one user at a time', async () => {
+    const upload = await issued()
+    r2.headImage.mockResolvedValue({ ContentLength: 100 })
+    r2.readImageHead.mockResolvedValue(PNG)
+    let finish = () => {}
+    r2.stripStoredImageMetadata.mockReturnValue(
+      new Promise((resolve) => {
+        finish = () => resolve({ sizeBytes: 90, head: PNG })
+      })
+    )
+    const running = [
+      completeImageUpload(core, upload),
+      completeImageUpload(core, upload),
+    ]
+    await vi.waitFor(() =>
+      expect(r2.stripStoredImageMetadata).toHaveBeenCalledTimes(2)
+    )
+    records.markUploadCompleted.mockClear()
+
+    await expect(completeImageUpload(core, upload)).resolves.toMatchObject({
+      ok: false,
+      code: 'RATE_LIMITED',
+    })
+    // 자리가 없어 미룬 완료는 기록을 건드리지 않아 다시 시도할 수 있다.
+    expect(records.markUploadCompleted).not.toHaveBeenCalled()
+
+    finish()
+    await Promise.all(running)
+    await expect(completeImageUpload(core, upload)).resolves.toMatchObject({
+      ok: true,
     })
   })
 
