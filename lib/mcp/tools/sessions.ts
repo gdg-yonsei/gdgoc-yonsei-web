@@ -144,7 +144,8 @@ export const sessionTools = [
   defineTool({
     name: 'get_session',
     title: 'Get session',
-    description: 'Returns a session with its part, author and participants.',
+    description:
+      'Returns a session with its part, author and participants (access: "full"). For a session of another generation that is open for registration, returns only the details needed to register and participantCount (access: "registration").',
     scope: 'gyms:read',
     gate: [{ action: 'get', resource: 'sessionsPage' }],
     input: z.object({ sessionId }),

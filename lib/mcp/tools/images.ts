@@ -64,7 +64,7 @@ export const imageTools = [
     name: 'complete_image_upload',
     title: 'Finish an image upload',
     description:
-      'Verifies the uploaded object (size and real image bytes) and returns its public URL for mainImage/contentImages/profileImage. Invalid files are deleted.',
+      'Verifies the uploaded object (size and real image bytes), removes metadata such as EXIF location, and returns its public URL for mainImage/contentImages/profileImage. sizeBytes is the stored size. Invalid files are deleted. On RATE_LIMITED, call again with the same uploadToken.',
     scope: 'gyms:write',
     gate: [...gate],
     input: z.object({
