@@ -4,7 +4,7 @@ import 'server-only'
 import { betterAuth } from 'better-auth/minimal'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { nextCookies } from 'better-auth/next-js'
-import { createAuthMiddleware } from 'better-auth/api'
+import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { passkey } from '@better-auth/passkey'
 import { jwt } from 'better-auth/plugins/jwt'
 import { mcp } from '@better-auth/mcp'
@@ -29,7 +29,10 @@ import {
   oauthResource,
 } from '@/db/schema/oauth'
 import { getAuthEnv } from '@/lib/server/env-core'
-import { withLoopbackApplicationType } from '@/lib/mcp/registration'
+import {
+  registrationRejection,
+  withLoopbackApplicationType,
+} from '@/lib/mcp/registration'
 import {
   MCP_ACCESS_TOKEN_TTL,
   MCP_ADMIN_ACCESS_TOKEN_TTL,
@@ -82,6 +85,13 @@ export const auth = betterAuth({
     // eslint-disable-next-line @typescript-eslint/require-await
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== '/oauth2/register') return
+      const rejection = registrationRejection(ctx.body)
+      if (rejection) {
+        throw new APIError('BAD_REQUEST', {
+          error: rejection.error,
+          error_description: rejection.description,
+        })
+      }
       const body = withLoopbackApplicationType<unknown>(ctx.body)
       if (body !== ctx.body) {
         return { context: { ...ctx, body } }

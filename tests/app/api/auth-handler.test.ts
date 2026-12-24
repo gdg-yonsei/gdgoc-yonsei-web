@@ -79,3 +79,92 @@ describe('endpoints the app does not use', () => {
     expect(response.status).toBe(404)
   })
 })
+
+describe('dynamic client registration', () => {
+  it.each([
+    [
+      'Claude',
+      { redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] },
+      'web',
+    ],
+    [
+      'Claude Code',
+      { redirect_uris: ['http://localhost:54212/callback'] },
+      'native',
+    ],
+    [
+      'Cursor',
+      {
+        redirect_uris: ['cursor://anysphere.cursor-mcp/oauth/callback'],
+        application_type: 'native',
+      },
+      'native',
+    ],
+    [
+      'Visual Studio Code',
+      {
+        redirect_uris: [
+          'https://insiders.vscode.dev/redirect',
+          'https://vscode.dev/redirect',
+          'http://localhost/',
+          'http://127.0.0.1/',
+          'http://localhost:33418/',
+          'http://127.0.0.1:33418/',
+        ],
+        application_type: 'native',
+      },
+      'native',
+    ],
+  ])('still registers %s', async (name, metadata, applicationType) => {
+    const response = await call(
+      '/oauth2/register',
+      post({
+        client_name: name,
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'none',
+        ...metadata,
+      })
+    )
+    expect(response.status).toBe(201)
+    await expect(response.json()).resolves.toMatchObject({
+      client_name: name,
+      redirect_uris: metadata.redirect_uris,
+      application_type: applicationType,
+    })
+  })
+
+  it('rejects https redirect URIs on unrelated hosts', async () => {
+    const response = await call(
+      '/oauth2/register',
+      post({
+        client_name: 'Claude',
+        redirect_uris: [
+          'https://claude.ai/api/mcp/auth_callback',
+          'https://evil.example/cb',
+        ],
+      })
+    )
+    expect(response.status).toBe(400)
+    await expect(response.json()).resolves.toMatchObject({
+      error: 'invalid_redirect_uri',
+    })
+  })
+
+  it('rejects back-channel logout and oversized metadata', async () => {
+    for (const metadata of [
+      { backchannel_logout_uri: 'https://internal.example:8443/' },
+      { client_name: 'n'.repeat(201) },
+      { software_statement: 'j'.repeat(20_000) },
+    ]) {
+      const response = await call(
+        '/oauth2/register',
+        post({ redirect_uris: ['https://client.example/cb'], ...metadata })
+      )
+      expect(response.status).toBe(400)
+      await expect(response.json()).resolves.toMatchObject({
+        error: 'invalid_client_metadata',
+      })
+    }
+  })
+})
