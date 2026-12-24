@@ -70,10 +70,16 @@ export function invalidateAllPublicCache() {
   revalidatePath('/sitemap.xml')
 }
 
-/** 기수가 바뀌었을 때. 바뀌기 전·후 기수 이름의 아카이브를 모두 지운다. */
+/**
+ * 기수가 바뀌었을 때. 바뀌기 전·후 기수 이름의 아카이브를 모두 지운다.
+ * 기수를 지우면 DB가 그 기수의 프로젝트를 함께 지우고 세션의 파트를 비운다. 그 상세 항목에는
+ * 기수 태그가 없으므로 `projectIds`·`sessionIds`로 받아 함께 만료한다.
+ */
 export function invalidateGenerationPublicCache(args: {
   previousGenerationName?: string | null | undefined
   nextGenerationName?: string | null | undefined
+  projectIds?: readonly string[]
+  sessionIds?: readonly string[]
 }) {
   const generationNames = uniqueStrings([
     args.previousGenerationName,
@@ -89,6 +95,12 @@ export function invalidateGenerationPublicCache(args: {
         projectGenerationTag(generationName, locale),
         sessionGenerationTag(generationName, locale),
       ]),
+      ...(args.projectIds ?? []).map((projectId) =>
+        projectTag(projectId, locale)
+      ),
+      ...(args.sessionIds ?? []).map((sessionId) =>
+        sessionTag(sessionId, locale)
+      ),
     ])
   )
 
@@ -141,7 +153,11 @@ export function invalidatePartPublicCache(generationNames: readonly string[]) {
   )
 }
 
-/** 구성원 정보가 바뀌었을 때. 구성원이 속한 모든 기수의 디렉터리를 지운다. */
+/**
+ * 구성원 정보가 바뀌었을 때. 구성원이 속한 모든 기수의 디렉터리를 지운다.
+ * 프로젝트 상세 항목에도 참여자의 이름·사진·GitHub id가 들어 있어 공용 태그로 모두 만료한다.
+ * 삭제된 구성원의 정보가 남지 않도록 오래된 것으로 표시하지 않고 즉시 만료한다.
+ */
 export function invalidateMemberPublicCache(args: {
   memberId?: string
   generationNames?: readonly string[]
@@ -151,6 +167,7 @@ export function invalidateMemberPublicCache(args: {
   const immediateTags = uniqueStrings(
     i18n.locales.flatMap((locale) => [
       memberListTag(locale),
+      projectDetailsTag(locale),
       ...(args.memberId ? [memberTag(args.memberId, locale)] : []),
       ...generationNames.map((generationName) =>
         memberGenerationTag(generationName, locale)

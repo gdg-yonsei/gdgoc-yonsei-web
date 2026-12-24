@@ -35,8 +35,12 @@ const CELL_LIMIT = 2
 const subscribeNever = () => () => {}
 const readSeoulToday = () => toSeoulDateIso(new Date())
 
-const longDate = (day: string, lang: Locale) =>
-  formatSessionLongDate(new Date(`${day}T00:00:00Z`), lang)
+// 날짜 범위 검증이 생기기 전에 저장된 세션은 날짜 키가 날짜로 읽히지 않을 수 있다.
+// 그대로 포맷하면 예외가 나 달력 전체가 오류 화면이 되므로 그때는 키를 그대로 보인다.
+const longDate = (day: string, lang: Locale) => {
+  const date = new Date(`${day}T00:00:00Z`)
+  return Number.isNaN(date.getTime()) ? day : formatSessionLongDate(date, lang)
+}
 
 /* 캐시 가능한 서버 셸은 한 시간 단위 serverToday의 달을 표시하고, 하이드레이션 뒤에는 실제 서울 날짜로 바꾼다. */
 export default function SessionCalendar({

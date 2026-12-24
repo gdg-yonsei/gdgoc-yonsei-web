@@ -50,6 +50,16 @@ describe('MemberCard', () => {
     expect(screen.getByText('김민지')).toBeInTheDocument()
   })
 
+  it('falls back to initials for a photo outside the allowed image sources', () => {
+    for (const image of ['https://attacker.example/a.svg', '/a?b']) {
+      const { container, unmount } = renderCard(member({ image }))
+
+      expect(container.querySelector('img'), image).toBeNull()
+      expect(screen.getByText('KM')).toBeInTheDocument()
+      unmount()
+    }
+  })
+
   it('leaves out the link list when there is nothing to link', () => {
     const { container } = renderCard(member({ githubId: null }))
     expect(container.querySelector('.member-links')).toBeNull()

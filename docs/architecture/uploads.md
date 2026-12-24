@@ -106,9 +106,17 @@ SSRF 방어가 핵심이다(`lib/server/uploads/remote-fetch.ts`).
 | `NEXT_PUBLIC_IMAGE_URL`          | 버킷 공개 도메인(공개 URL 조립)                        |
 | `BETTER_AUTH_SECRET`             | MCP 업로드 토큰 서명 키                                |
 
-`next/image`가 최적화할 수 있는 외부 이미지 도메인은 `next.config.ts`의 `images.remotePatterns`에 **직접 적혀 있다**
-(`image.gdgyonsei.moveto.kr`, `dev.image.gdgyonsei.moveto.kr`, GitHub·Google 아바타). 이미지 도메인을 바꾸면
-환경 변수와 함께 이 목록도 고쳐야 한다.
+`next/image`가 최적화할 수 있는 외부 이미지는 [`lib/image-url.ts`](../../lib/image-url.ts)의 `REMOTE_IMAGE_SOURCES`에
+**직접 적혀 있고** `next.config.ts`의 `images.remotePatterns`가 그대로 쓴다. 호스트뿐 아니라 경로까지 좁힌다.
+
+| 호스트                                                       | 경로                                  | 쿼리 |
+| ------------------------------------------------------------ | ------------------------------------- | ---- |
+| `image.gdgyonsei.moveto.kr`, `dev.image.gdgyonsei.moveto.kr` | `/projects/`, `/sessions/`, `/users/` | 없음 |
+| `lh3.googleusercontent.com` (Google 프로필 사진)             | `/a/`, `/a-/`                         | 없음 |
+| `avatars.githubusercontent.com` (GitHub 아바타)              | `/u/`                                 | 허용 |
+
+이미지 도메인이나 객체 키 접두사를 바꾸면 환경 변수와 함께 이 목록도 고쳐야 한다. 목록 밖의 주소는 `/_next/image`가
+400으로 거절한다. 최적화가 디코딩하는 원본은 6400만 화소까지다(`experimental.imgOptMaxInputPixels`).
 
 R2 버킷에는 브라우저 PUT을 허용하는 CORS 설정이 필요하다(사이트 origin, `PUT`, `Content-Type` 헤더).
 

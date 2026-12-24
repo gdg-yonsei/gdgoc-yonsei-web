@@ -8,6 +8,7 @@ import {
 import StaticImage from '@/app/components/site/static-image'
 import type { MemberArchiveCopy } from '@/lib/contents/archive-copy'
 import { initials } from '@/lib/format/text'
+import { allowedUserImage } from '@/lib/image-url'
 import {
   memberLinks,
   memberName,
@@ -43,13 +44,14 @@ export default function MemberCard({
 }) {
   const name = memberName(user, lang)
   const links = memberLinks(user)
+  const image = allowedUserImage(user.image)
 
   return (
     <li className="member-card">
       <span className="member-avatar">
-        {user.image ? (
+        {image ? (
           <StaticImage
-            src={user.image}
+            src={image}
             alt=""
             width={112}
             height={112}

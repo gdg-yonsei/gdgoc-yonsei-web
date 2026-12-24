@@ -42,8 +42,11 @@ const sessions: CalendarSession[] = [
   },
 ]
 
-function renderCalendar(lang: 'en' | 'ko' = 'en') {
-  const events = toCalendarEvents(sessions, lang, '2026-09-24T03:00:00.000Z')
+function renderCalendar(
+  lang: 'en' | 'ko' = 'en',
+  source: readonly CalendarSession[] = sessions
+) {
+  const events = toCalendarEvents(source, lang, '2026-09-24T03:00:00.000Z')
   return render(
     <SessionCalendar
       lang={lang}
@@ -64,6 +67,20 @@ describe('SessionCalendar', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('still renders when a stored session has an out-of-range year', () => {
+    // 연도 100~9999에 걸친 세션은 모든 달의 일정에 들고, 날짜 키 '100-01-01T'는 날짜로 읽히지 않는다.
+    const broken: CalendarSession = {
+      ...sessions[0]!,
+      id: 'broken',
+      name: 'Broken dates',
+      startAt: new Date('0100-01-01T00:00:00.000Z'),
+      endAt: new Date('9999-12-31T00:00:00.000Z'),
+    }
+
+    expect(() => renderCalendar('en', [...sessions, broken])).not.toThrow()
+    expect(screen.getAllByText('Broken dates').length).toBeGreaterThan(0)
   })
 
   it('shows the current month with links to published sessions', () => {

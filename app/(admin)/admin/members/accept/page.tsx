@@ -12,6 +12,7 @@ import {
   getAdminMessages,
 } from '@/lib/admin-i18n/server'
 import { requirePermission } from '@/lib/server/permission/require-permission'
+import { allowedUserImage } from '@/lib/image-url'
 
 export const metadata: Metadata = {
   title: 'Approve Members',
@@ -43,7 +44,10 @@ export default async function AcceptMemberPage() {
           >
             <div className={'flex min-w-0 items-center gap-2.5'}>
               <Image
-                src={member.image ? member.image : '/default-user-profile.png'}
+                src={
+                  // 승인 전 계정의 이미지 값은 누구나 정할 수 있어 허용 목록 밖이면 기본 이미지를 쓴다.
+                  allowedUserImage(member.image) ?? '/default-user-profile.png'
+                }
                 alt={''}
                 width={100}
                 height={100}

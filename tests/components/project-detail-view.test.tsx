@@ -96,6 +96,29 @@ describe('ProjectDetailView', () => {
     )
   })
 
+  it('draws a contributor photo only from an allowed image source', () => {
+    const contributor = detail.contributors[0]!
+    const { container } = renderDetail({
+      contributors: [
+        { ...contributor, id: 'u1', image: 'https://attacker.example/a.svg' },
+        { ...contributor, id: 'u2', image: '/a?b' },
+        {
+          ...contributor,
+          id: 'u3',
+          image: 'https://avatars.githubusercontent.com/u/1?v=4',
+        },
+      ],
+    })
+
+    const avatars = [...container.querySelectorAll('.team-avatar')]
+    expect(avatars).toHaveLength(3)
+    expect(avatars[0]!.querySelector('img')).toBeNull()
+    expect(avatars[0]).toHaveTextContent('KM')
+    expect(avatars[1]!.querySelector('img')).toBeNull()
+    expect(avatars[2]!.querySelector('img')).not.toBeNull()
+    expect(container.innerHTML).not.toContain('attacker.example')
+  })
+
   it('links more projects from the generation and the next one', () => {
     renderDetail({}, true)
 

@@ -4,11 +4,15 @@ import { eq } from 'drizzle-orm'
 import type { z } from 'zod'
 import { db } from '@/db'
 import { generations } from '@/db/schema/generations'
+import { parts } from '@/db/schema/parts'
+import { projects } from '@/db/schema/projects'
+import { sessions } from '@/db/schema/sessions'
 import { invalidateGenerationPublicCache } from '@/lib/server/cache'
 import { getGeneration } from '@/lib/server/fetcher/admin/get-generation'
 import { getGenerations } from '@/lib/server/fetcher/admin/get-generations'
 import { logger } from '@/lib/server/logger'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
+import { cleanupDeletedResource } from '@/lib/server/services/admin/deleted-resource-cleanup'
 import {
   authorize,
   loadAccessibleGenerations,
@@ -184,17 +188,44 @@ export async function deleteGeneration(
   }
 
   try {
-    const previousGeneration = await db.query.generations.findFirst({
-      where: eq(generations.id, generationId),
-      columns: {
-        name: true,
-      },
-    })
+    // 기수를 지우면 DB cascade가 프로젝트를 함께 지우고 파트가 사라져 세션의 파트가 비워진다.
+    // 지운 뒤에는 어느 행이 이 기수에 속했는지 알 수 없으므로 정리에 필요한 값을 먼저 읽는다.
+    const [previousGeneration, generationProjects, generationSessions] =
+      await Promise.all([
+        db.query.generations.findFirst({
+          where: eq(generations.id, generationId),
+          columns: {
+            name: true,
+          },
+        }),
+        db.query.projects.findMany({
+          where: eq(projects.generationId, generationId),
+          columns: { id: true, images: true, mainImage: true },
+        }),
+        db
+          .select({ id: sessions.id })
+          .from(sessions)
+          .innerJoin(parts, eq(sessions.partId, parts.id))
+          .where(eq(parts.generationsId, generationId)),
+      ])
 
     await db.delete(generations).where(eq(generations.id, generationId))
     invalidateGenerationPublicCache({
       previousGenerationName: previousGeneration?.name,
+      projectIds: generationProjects.map((project) => project.id),
+      sessionIds: generationSessions.map((session) => session.id),
     })
+    // 프로젝트를 하나씩 지울 때와 같이 R2 이미지를 정리한다. 세션 행은 남으므로 세션 이미지는 그대로 둔다.
+    for (const project of generationProjects) {
+      await cleanupDeletedResource({
+        dataType: 'projects',
+        dataId: project.id,
+        images: project.images,
+        mainImage: project.mainImage,
+        // 캐시는 위에서 한 번에 만료했다.
+        invalidateCache: () => {},
+      })
+    }
   } catch (err) {
     logger.error('admin.delete-resource', err, {
       dataType: 'generations',

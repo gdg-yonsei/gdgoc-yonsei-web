@@ -55,6 +55,25 @@ function createSelectChainWithOrderByResult(result: unknown) {
   return chain
 }
 
+/** `getProjectShowcase()`가 읽는 행. 상세 조회는 이 목록에 있는 id만 받는다. */
+function showcaseRow(id: string, generation = '25-26') {
+  return {
+    id,
+    name: `Project ${id}`,
+    nameKo: null,
+    description: 'desc',
+    descriptionKo: null,
+    mainImage: '/project-default.png',
+    repoUrl: null,
+    demoUrl: null,
+    createdAt: new Date('2025-03-01T00:00:00.000Z'),
+    updatedAt: new Date('2025-04-01T00:00:00.000Z'),
+    generation: { id: 1, name: generation, startDate: '2025-03-01' },
+    projectsToTags: [],
+    usersToProjects: [],
+  }
+}
+
 function createSelectChainWithJoinResult(result: unknown) {
   const chain = {
     from: vi.fn(() => chain),
@@ -131,6 +150,7 @@ describe('public queries', () => {
 
   it('fetches project detail with contributor relation', async () => {
     const projectId = '4ef0a326-52ec-4da5-b204-9a67c7332a0f'
+    mockProjectsFindMany.mockResolvedValue([showcaseRow(projectId)])
     mockProjectsFindFirst.mockResolvedValue({ id: projectId })
     const { getProjectById } =
       await import('@/lib/server/queries/public/projects')
@@ -195,8 +215,70 @@ describe('public queries', () => {
     expect(mockCacheQuery).not.toHaveBeenCalled()
   })
 
+  it('does not create a detail cache entry for a project id that is not in the cached list', async () => {
+    mockProjectsFindMany.mockResolvedValue([
+      showcaseRow('4ef0a326-52ec-4da5-b204-9a67c7332a0f'),
+    ])
+    const { getProjectById } =
+      await import('@/lib/server/queries/public/projects')
+
+    await expect(
+      getProjectById('00000000-0000-4000-8000-000000000000')
+    ).resolves.toBeUndefined()
+    expect(mockProjectsFindFirst).not.toHaveBeenCalled()
+    expect(mockCacheQuery).not.toHaveBeenCalledWith(
+      'projectDetail',
+      expect.anything()
+    )
+  })
+
+  it('reads an upper-case project id under the canonical lower-case key and tag', async () => {
+    const projectId = '4ef0a326-52ec-4da5-b204-9a67c7332a0f'
+    mockProjectsFindMany.mockResolvedValue([showcaseRow(projectId)])
+    mockProjectsFindFirst.mockResolvedValue({ id: projectId })
+    const { getProjectById } =
+      await import('@/lib/server/queries/public/projects')
+
+    await expect(getProjectById(projectId.toUpperCase())).resolves.toEqual({
+      id: projectId,
+    })
+    expect(mockCacheQuery).toHaveBeenCalledWith('projectDetail', [
+      `project:item:${projectId}:en`,
+      'project:items:en',
+      `project:item:${projectId}:ko`,
+      'project:items:ko',
+    ])
+  })
+
+  it('does not create generation cache entries for an unknown generation name', async () => {
+    const mockOrderBy = vi.fn().mockResolvedValue([{ id: 2, name: '25-26' }])
+    mockSelect.mockReturnValue({
+      from: vi.fn().mockReturnValue({ orderBy: mockOrderBy }),
+    })
+    const { getGenerationProjectShowcase } =
+      await import('@/lib/server/queries/public/projects')
+    const { getGenerationSessionArchive } =
+      await import('@/lib/server/queries/public/sessions')
+
+    await expect(getGenerationProjectShowcase('made-up')).resolves.toEqual([])
+    await expect(
+      getGenerationSessionArchive('2026-03-07T00:00:00.000Z', 'made-up')
+    ).resolves.toEqual([])
+    expect(mockProjectsFindMany).not.toHaveBeenCalled()
+    expect(mockCacheQuery).toHaveBeenCalledTimes(2)
+    expect(mockCacheQuery).toHaveBeenCalledWith(
+      'generationIndex',
+      expect.anything()
+    )
+  })
+
   it('shares visible session detail data across locales', async () => {
     const sessionId = '6bf4a326-52ec-4da5-b204-9a67c7332a0f'
+    mockSelect.mockReturnValue(
+      createSelectChainWithOrderByResult([
+        { id: sessionId, generationName: '25-26' },
+      ])
+    )
     mockSessionsFindFirst.mockResolvedValue({ id: sessionId })
     const { getSessionById } =
       await import('@/lib/server/queries/public/sessions')
@@ -232,6 +314,36 @@ describe('public queries', () => {
         },
       })
     )
+  })
+
+  it('does not create a detail cache entry for a session that is not in the public archive', async () => {
+    const sessionId = '6bf4a326-52ec-4da5-b204-9a67c7332a0f'
+    mockSelect.mockReturnValue(
+      createSelectChainWithOrderByResult([
+        { id: sessionId, generationName: '25-26' },
+      ])
+    )
+    mockSessionsFindFirst.mockResolvedValue({ id: sessionId })
+    const { getSessionById } =
+      await import('@/lib/server/queries/public/sessions')
+
+    await expect(
+      getSessionById(
+        '00000000-0000-4000-8000-000000000000',
+        '2026-03-07T00:00:00.000Z'
+      )
+    ).resolves.toBeUndefined()
+    expect(mockSessionsFindFirst).not.toHaveBeenCalled()
+
+    await expect(
+      getSessionById(sessionId.toUpperCase(), '2026-03-07T00:00:00.000Z')
+    ).resolves.toEqual({ id: sessionId })
+    expect(mockCacheQuery).toHaveBeenCalledWith('sessionDetail', [
+      `session:item:${sessionId}:en`,
+      'session:items:en',
+      `session:item:${sessionId}:ko`,
+      'session:items:ko',
+    ])
   })
 
   it('rejects a malformed session id before querying Postgres', async () => {
