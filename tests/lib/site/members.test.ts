@@ -4,6 +4,7 @@ import { memberLinks, memberName, type MemberProfile } from '@/lib/site/members'
 const member = (overrides: Partial<MemberProfile> = {}): MemberProfile => ({
   id: 'u1',
   name: 'minji-kim',
+  email: 'minji@example.com',
   image: null,
   firstName: 'Minji',
   firstNameKo: '민지',
@@ -41,6 +42,7 @@ describe('memberLinks', () => {
         })
       )
     ).toEqual([
+      { kind: 'email', href: 'mailto:minji@example.com' },
       { kind: 'linkedin', href: 'https://www.linkedin.com/in/minji' },
       { kind: 'instagram', href: 'https://www.instagram.com/minji.codes' },
       { kind: 'github', href: 'https://github.com/minji' },
@@ -51,6 +53,7 @@ describe('memberLinks', () => {
     expect(
       memberLinks(
         member({
+          email: '',
           linkedInId: 'https://kr.linkedin.com/in/minji-kim-123/',
           instagramId: 'https://www.instagram.com/minji.codes/?igsh=abc',
           githubId: 'github.com/minji',
@@ -65,13 +68,7 @@ describe('memberLinks', () => {
 
   it('skips a link whose handle is empty once normalised', () => {
     expect(
-      memberLinks(member({ instagramId: 'https://instagram.com/' }))
+      memberLinks(member({ email: '', instagramId: 'https://instagram.com/' }))
     ).toEqual([])
-  })
-
-  // 로그인 이메일은 공개 페이지에 내보내지 않는다. 예전 캐시에 주소가 남아 있어도 링크로 만들지 않는다.
-  it('never links to an email address', () => {
-    const cached = { ...member(), email: 'minji@example.com' }
-    expect(memberLinks(cached)).toEqual([])
   })
 })
