@@ -62,6 +62,9 @@ describe('SafeMDX', () => {
       '/project-default.png',
     ])
     expect(container.innerHTML).not.toContain('attacker.example')
+    // 그리지 않은 이미지는 대체 텍스트를 남겨 자리가 말없이 비지 않게 한다.
+    expect(container).toHaveTextContent('tracker')
+    expect(container).toHaveTextContent('other google content')
   })
 
   it('renders a body packed with emphasis markers without stalling', () => {

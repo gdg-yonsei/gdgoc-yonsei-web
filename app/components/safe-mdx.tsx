@@ -28,7 +28,7 @@ function shiftedHeadings(offset: number): Components {
   )
 }
 
-// 본문 이미지는 사이트 이미지 호스트나 사이트 내부 경로만 그린다. 그 밖의 주소는 그리지 않는다.
+// 본문 이미지는 사이트 이미지 호스트나 사이트 내부 경로만 그린다. 그 밖의 주소는 대체 텍스트만 보인다.
 // 글쓴이가 고른 외부 호스트로 읽는 사람의 브라우저가 요청을 보내면 IP와 방문 시각이 그 호스트에 남는다.
 function SiteImage({
   node,
@@ -38,7 +38,7 @@ function SiteImage({
 }: React.ComponentProps<'img'> & { node?: unknown }) {
   void node
   if (typeof src !== 'string' || !isSiteImageUrl(src)) {
-    return null
+    return alt ? <span>{alt}</span> : null
   }
   // 본문 이미지는 크기를 알 수 없어 next/image 대신 일반 img를 쓴다.
   // eslint-disable-next-line @next/next/no-img-element
