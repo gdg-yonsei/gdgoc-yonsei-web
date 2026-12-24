@@ -21,7 +21,6 @@ import {
 import type { CalendarSession } from '@/lib/site/calendar'
 import type { LogSession } from '@/lib/site/session-log'
 import { publicCachePolicy } from '@/lib/server/cache/policy'
-import { isKnownGeneration } from '@/lib/server/queries/public/generations'
 import { isUuid } from '@/lib/server/queries/public/uuid'
 import { and, asc, desc, eq, isNotNull, lte } from 'drizzle-orm'
 
@@ -126,15 +125,11 @@ const getGenerationSessionArchiveForRequest = cache(
     getSharedGenerationSessionArchive(visibilityBucket, generationName)
 )
 
-/** 한 기수의 공개 기록. 기수 기록 페이지가 요청 시점에 읽는다. 없는 기수는 기수별 캐시를 만들지 않고 빈 목록. */
-export async function getGenerationSessionArchive(
+/** 한 기수의 공개 기록. 기수 기록 페이지가 요청 시점에 읽는다. */
+export function getGenerationSessionArchive(
   visibilityBucket: string,
   generationName: string
 ) {
-  if (!(await isKnownGeneration(generationName))) {
-    return []
-  }
-
   return getGenerationSessionArchiveForRequest(visibilityBucket, generationName)
 }
 
@@ -284,21 +279,12 @@ async function getSharedSessionById(
 
 /**
  * 공개된 세션 상세. UUID가 아니거나 아직 끝나지 않았거나 비공개면 `undefined`.
- * 이미 캐시된 공개 기록에 있는 세션의 소문자 id로만 id별 캐시를 만든다(프로젝트 상세와 같은 이유).
+ * 캐시된 목록으로 거르지 않고 id를 소문자로 맞추는 이유는 `getProjectById`와 같다.
  */
-export async function getSessionById(
-  sessionId: string,
-  visibilityBucket: string
-) {
+export function getSessionById(sessionId: string, visibilityBucket: string) {
   if (!isUuid(sessionId)) {
-    return undefined
+    return Promise.resolve(undefined)
   }
 
-  const id = sessionId.toLowerCase()
-  const archive = await getSessionArchive(visibilityBucket)
-  if (!archive.some((session) => session.id === id)) {
-    return undefined
-  }
-
-  return getSessionByIdForRequest(id, visibilityBucket)
+  return getSessionByIdForRequest(sessionId.toLowerCase(), visibilityBucket)
 }

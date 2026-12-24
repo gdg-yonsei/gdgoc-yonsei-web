@@ -215,21 +215,16 @@ describe('public queries', () => {
     expect(mockCacheQuery).not.toHaveBeenCalled()
   })
 
-  it('does not create a detail cache entry for a project id that is not in the cached list', async () => {
-    mockProjectsFindMany.mockResolvedValue([
-      showcaseRow('4ef0a326-52ec-4da5-b204-9a67c7332a0f'),
-    ])
+  // 목록은 prerender 때의 값이 남아 있을 수 있다. 목록으로 거르면 방금 만든 글이 404가 된다.
+  it('reads a new project that the cached list does not have yet', async () => {
+    const projectId = '4ef0a326-52ec-4da5-b204-9a67c7332a0f'
+    mockProjectsFindMany.mockResolvedValue([])
+    mockProjectsFindFirst.mockResolvedValue({ id: projectId })
     const { getProjectById } =
       await import('@/lib/server/queries/public/projects')
 
-    await expect(
-      getProjectById('00000000-0000-4000-8000-000000000000')
-    ).resolves.toBeUndefined()
-    expect(mockProjectsFindFirst).not.toHaveBeenCalled()
-    expect(mockCacheQuery).not.toHaveBeenCalledWith(
-      'projectDetail',
-      expect.anything()
-    )
+    await expect(getProjectById(projectId)).resolves.toEqual({ id: projectId })
+    expect(mockProjectsFindMany).not.toHaveBeenCalled()
   })
 
   it('reads an upper-case project id under the canonical lower-case key and tag', async () => {
@@ -250,23 +245,18 @@ describe('public queries', () => {
     ])
   })
 
-  it('does not create generation cache entries for an unknown generation name', async () => {
-    const mockOrderBy = vi.fn().mockResolvedValue([{ id: 2, name: '25-26' }])
-    mockSelect.mockReturnValue({
-      from: vi.fn().mockReturnValue({ orderBy: mockOrderBy }),
-    })
+  it('reads a new generation that the cached generation list does not have yet', async () => {
+    mockSelect.mockReturnValue(createSelectChainWithOrderByResult([]))
+    mockProjectsFindMany.mockResolvedValue([
+      showcaseRow('4ef0a326-52ec-4da5-b204-9a67c7332a0f'),
+    ])
     const { getGenerationProjectShowcase } =
       await import('@/lib/server/queries/public/projects')
-    const { getGenerationSessionArchive } =
-      await import('@/lib/server/queries/public/sessions')
 
-    await expect(getGenerationProjectShowcase('made-up')).resolves.toEqual([])
     await expect(
-      getGenerationSessionArchive('2026-03-07T00:00:00.000Z', 'made-up')
-    ).resolves.toEqual([])
-    expect(mockProjectsFindMany).not.toHaveBeenCalled()
-    expect(mockCacheQuery).toHaveBeenCalledTimes(2)
-    expect(mockCacheQuery).toHaveBeenCalledWith(
+      getGenerationProjectShowcase('new-generation')
+    ).resolves.toHaveLength(1)
+    expect(mockCacheQuery).not.toHaveBeenCalledWith(
       'generationIndex',
       expect.anything()
     )
@@ -316,24 +306,12 @@ describe('public queries', () => {
     )
   })
 
-  it('does not create a detail cache entry for a session that is not in the public archive', async () => {
+  it('reads a session the cached archive does not have yet, under its lower-case id', async () => {
     const sessionId = '6bf4a326-52ec-4da5-b204-9a67c7332a0f'
-    mockSelect.mockReturnValue(
-      createSelectChainWithOrderByResult([
-        { id: sessionId, generationName: '25-26' },
-      ])
-    )
+    mockSelect.mockReturnValue(createSelectChainWithOrderByResult([]))
     mockSessionsFindFirst.mockResolvedValue({ id: sessionId })
     const { getSessionById } =
       await import('@/lib/server/queries/public/sessions')
-
-    await expect(
-      getSessionById(
-        '00000000-0000-4000-8000-000000000000',
-        '2026-03-07T00:00:00.000Z'
-      )
-    ).resolves.toBeUndefined()
-    expect(mockSessionsFindFirst).not.toHaveBeenCalled()
 
     await expect(
       getSessionById(sessionId.toUpperCase(), '2026-03-07T00:00:00.000Z')
