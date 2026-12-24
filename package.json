@@ -41,7 +41,7 @@
     "@better-auth/passkey": "^1.7.31",
     "@formatjs/intl-localematcher": "^0.10.4",
     "@heroicons/react": "^2.2.0",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@number-flow/react": "^0.6.2",
     "@tailwindcss/postcss": "^4.3.5",
     "@visx/curve": "^4.0.0",
