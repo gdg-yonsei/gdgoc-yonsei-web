@@ -5,6 +5,17 @@ import { cacheLifeConfig } from './lib/server/cache/policy'
 
 const hasSharedRedisCache = Boolean(process.env.REDIS_URL)
 const exposeTestingApi = process.env.NEXT_EXPOSE_TESTING_API === '1'
+// 화면이 이미지를 읽는 곳: 사이트 자신(정적 파일, /_next/image), data:(업로드 미리보기, next/image 자리표시자),
+// 그리고 최적화 허용 목록의 호스트(본문 이미지는 R2 주소 그대로, next/image는 .svg 주소를 그대로 내보낸다).
+// 그 밖의 호스트로는 요청이 나가지 않으므로, 저장된 이미지 주소로 보는 사람의 IP를 기록하지 못한다.
+const imageSources = [
+  "'self'",
+  'data:',
+  ...new Set(
+    REMOTE_IMAGE_PATTERNS.map(({ hostname }) => `https://${hostname}`)
+  ),
+].join(' ')
+
 const securityHeaders = [
   {
     key: 'Referrer-Policy',
@@ -28,9 +39,9 @@ const securityHeaders = [
   },
   {
     // 스크립트 출처는 제한하지 않는다(Next 인라인 스크립트·인라인 CSS에 nonce가 필요하다).
-    // 주입된 마크업이 쓸 수 있는 통로만 막는다: <base> 바꿔치기, 플러그인 객체, 프레임 삽입.
+    // 주입된 마크업이 쓸 수 있는 통로만 막는다: <base> 바꿔치기, 플러그인 객체, 프레임 삽입, 외부 이미지 요청.
     key: 'Content-Security-Policy',
-    value: "base-uri 'self'; object-src 'none'; frame-ancestors 'none'",
+    value: `base-uri 'self'; object-src 'none'; frame-ancestors 'none'; img-src ${imageSources}`,
   },
 ]
 
