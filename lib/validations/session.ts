@@ -8,6 +8,10 @@ import {
   MAX_TITLE_LENGTH,
   MAX_URL_LENGTH,
 } from '@/lib/validations/limits'
+import {
+  EMPHASIS_FLOOD_MESSAGE,
+  hasEmphasisFlood,
+} from '@/lib/validations/markdown'
 
 /** 세션 종류. DB `sessionType` enum과 같은 값이어야 한다. */
 export const SESSION_TYPES = ['Part Session', 'General Session'] as const
@@ -44,12 +48,20 @@ export const sessionValidation = z
       .string()
       .trim()
       .nonempty('Description is required')
-      .max(MAX_BODY_LENGTH, 'Description is too long'),
+      .max(MAX_BODY_LENGTH, 'Description is too long')
+      .refine(
+        (value) => !hasEmphasisFlood(value),
+        `Description ${EMPHASIS_FLOOD_MESSAGE}`
+      ),
     descriptionKo: z
       .string()
       .trim()
       .nonempty('Description (Korean) is required')
-      .max(MAX_BODY_LENGTH, 'Description (Korean) is too long'),
+      .max(MAX_BODY_LENGTH, 'Description (Korean) is too long')
+      .refine(
+        (value) => !hasEmphasisFlood(value),
+        `Description (Korean) ${EMPHASIS_FLOOD_MESSAGE}`
+      ),
     mainImage: z
       .string()
       .max(MAX_URL_LENGTH, 'Main Image URL is too long')

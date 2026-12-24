@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { hasRemoteMatch } from 'next/dist/shared/lib/match-remote-pattern'
-import { REMOTE_IMAGE_PATTERNS, joinImageUrl } from '@/lib/image-url'
+import {
+  REMOTE_IMAGE_PATTERNS,
+  isSiteImageUrl,
+  joinImageUrl,
+} from '@/lib/image-url'
 
 describe('joinImageUrl', () => {
   it.each([
@@ -54,5 +58,37 @@ describe('remote image patterns', () => {
         expect(pattern.search, pattern.hostname).toBe('')
       }
     }
+  })
+})
+
+describe('isSiteImageUrl', () => {
+  it.each([
+    '/project-default.png',
+    '/logos/yonsei-university.svg',
+    'https://image.gdgyonsei.moveto.kr/projects/a.webp',
+    'https://dev.image.gdgyonsei.moveto.kr/sessions/a.png',
+  ])('accepts %s', (src) => {
+    expect(isSiteImageUrl(src)).toBe(true)
+  })
+
+  it.each([
+    'https://attacker.example/p.png',
+    'https://avatars.githubusercontent.com/u/1',
+    'https://lh3.googleusercontent.com/a/abc=s96-c',
+    'https://image.gdgyonsei.moveto.kr/projects/a.webp?n=1',
+    'https://image.gdgyonsei.moveto.kr.attacker.example/projects/a.webp',
+    'https://image.gdgyonsei.moveto.kr:8443/projects/a.webp',
+    'https://user@image.gdgyonsei.moveto.kr/other/a.webp',
+    'http://image.gdgyonsei.moveto.kr/projects/a.webp',
+    '//attacker.example/p.png',
+    '/\\attacker.example/p.png',
+    '/\t/attacker.example/p.png',
+    '/a?b',
+    'p.png',
+    'data:image/png;base64,AAAA',
+    'javascript:alert(1)',
+    '',
+  ])('rejects %j', (src) => {
+    expect(isSiteImageUrl(src)).toBe(false)
   })
 })

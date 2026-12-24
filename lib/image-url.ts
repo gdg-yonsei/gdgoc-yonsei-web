@@ -13,21 +13,25 @@ const REMOTE_IMAGE_SOURCES = [
     hostname: 'image.gdgyonsei.moveto.kr',
     pathPrefixes: ['/projects/', '/sessions/', '/users/'],
     allowQuery: false,
+    siteOwned: true,
   },
   {
     hostname: 'dev.image.gdgyonsei.moveto.kr',
     pathPrefixes: ['/projects/', '/sessions/', '/users/'],
     allowQuery: false,
+    siteOwned: true,
   },
   {
     hostname: 'lh3.googleusercontent.com',
     pathPrefixes: ['/a/', '/a-/'],
     allowQuery: false,
+    siteOwned: false,
   },
   {
     hostname: 'avatars.githubusercontent.com',
     pathPrefixes: ['/u/'],
     allowQuery: true,
+    siteOwned: false,
   },
 ] as const
 
@@ -41,6 +45,39 @@ export const REMOTE_IMAGE_PATTERNS = REMOTE_IMAGE_SOURCES.flatMap(
       ...(allowQuery ? {} : { search: '' }),
     }))
 )
+
+// 사이트 내부 경로(`/…`). `//host`와 `/\host`는 브라우저가 다른 호스트로 읽으므로 내부 경로가 아니다.
+// 브라우저는 URL의 탭·줄바꿈을 지우고 읽으므로(`/<탭>/host` → `//host`) 공백·제어 문자도 받지 않는다.
+// 쿼리가 붙은 내부 경로는 next/image가 운영 빌드에서 예외를 던지므로 받지 않는다.
+const SITE_PATH = /^\/(?![/\\])[^?#\\\u0000-\u0020\u007f]*$/
+
+function matchesRemoteSource(src: string, siteOwnedOnly: boolean): boolean {
+  let url: URL
+  try {
+    url = new URL(src)
+  } catch {
+    return false
+  }
+
+  return REMOTE_IMAGE_SOURCES.some(
+    (source) =>
+      url.protocol === 'https:' &&
+      url.hostname === source.hostname &&
+      url.port === '' &&
+      (!siteOwnedOnly || source.siteOwned) &&
+      (source.allowQuery || url.search === '') &&
+      source.pathPrefixes.some((prefix) => url.pathname.startsWith(prefix))
+  )
+}
+
+/**
+ * 사이트가 직접 내보내는 이미지인지: 사이트 내부 경로이거나 업로드 이미지 호스트의 주소.
+ * 마크다운 본문의 이미지처럼 글쓴이가 주소를 자유롭게 적는 곳에 쓴다. 다른 호스트의 이미지를 그리면
+ * 그 호스트가 방문자와 관리자의 IP·방문 시각을 기록할 수 있다.
+ */
+export function isSiteImageUrl(src: string): boolean {
+  return SITE_PATH.test(src) || matchesRemoteSource(src, true)
+}
 
 export function joinImageUrl(baseUrl: string, objectKey: string): string {
   return `${baseUrl.trim().replace(/\/+$/, '')}/${objectKey.replace(/^\/+/, '')}`
