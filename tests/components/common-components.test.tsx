@@ -58,7 +58,7 @@ describe('common components', () => {
 
     rerender(
       <UserProfileImage
-        src={'https://images.example.com/a.png'}
+        src={'https://avatars.githubusercontent.com/u/1?v=4'}
         alt={'profile'}
         width={100}
         height={100}
@@ -68,7 +68,23 @@ describe('common components', () => {
 
     expect(screen.getByAltText('profile')).toHaveAttribute(
       'src',
-      'https://images.example.com/a.png'
+      'https://avatars.githubusercontent.com/u/1?v=4'
+    )
+
+    // 허용하지 않은 호스트의 주소는 보는 사람의 IP가 새지 않게 기본 이미지로 바꾼다.
+    rerender(
+      <UserProfileImage
+        src={'https://images.example.com/a.svg'}
+        alt={'profile'}
+        width={100}
+        height={100}
+        className={'rounded'}
+      />
+    )
+
+    expect(screen.getByAltText('profile')).toHaveAttribute(
+      'src',
+      '/default-user-profile.png'
     )
 
     rerender(
