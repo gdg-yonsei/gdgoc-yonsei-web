@@ -1,6 +1,6 @@
 /** 연결 해제가 실제 Better Auth가 저장한 인가 코드를 지우는지 메모리 Postgres로 확인한다. */
 import { eq } from 'drizzle-orm'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { verification } from '@/db/schema/verification-tokens'
 import {
   getAuthTestDb,
@@ -12,6 +12,12 @@ vi.mock('@/db', async () => ({ db: (await getAuthTestDb()).db }))
 
 const ORIGIN = 'http://localhost:3000'
 const REDIRECT_URI = 'https://client.example/callback'
+
+// DB에 마이그레이션을 적용하고 인증 모듈을 읽는 데 몇 초가 걸린다. 첫 테스트의 제한 시간에 넣지 않는다.
+beforeAll(async () => {
+  await getAuthTestDb()
+  await import('@/app/api/auth/[...all]/route')
+}, 60_000)
 
 async function call(path: string, init?: RequestInit) {
   const { GET, POST } = await import('@/app/api/auth/[...all]/route')

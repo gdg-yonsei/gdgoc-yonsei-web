@@ -1,6 +1,6 @@
 /** `/api/auth` 라우트 핸들러를 메모리 Postgres에 붙여 실제 Better Auth 응답을 확인한다. */
 import { eq } from 'drizzle-orm'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { oauthClient, oauthConsent } from '@/db/schema/oauth'
 import { users } from '@/db/schema/users'
 import { verification } from '@/db/schema/verification-tokens'
@@ -21,6 +21,12 @@ function likeNext(request: Request): Request {
     },
   })
 }
+
+// DB에 마이그레이션을 적용하고 인증 모듈을 읽는 데 몇 초가 걸린다. 첫 테스트의 제한 시간에 넣지 않는다.
+beforeAll(async () => {
+  await getAuthTestDb()
+  await import('@/app/api/auth/[...all]/route')
+}, 60_000)
 
 async function call(path: string, init?: RequestInit) {
   const { GET, POST } = await import('@/app/api/auth/[...all]/route')
