@@ -79,6 +79,21 @@ export function isSiteImageUrl(src: string): boolean {
   return SITE_PATH.test(src) || matchesRemoteSource(src, true)
 }
 
+/**
+ * 화면에 그려도 되는 사용자 프로필 이미지면 그 값을, 아니면 `null`을 돌려준다. `null`이면 부른 곳이
+ * 기본 이미지나 머리글자를 쓴다. 허용하는 값은 사이트 내부 경로, 업로드 이미지 호스트, Google·GitHub 아바타다.
+ * `users.image`는 우리 서비스의 검사를 거치지 않는 경로로도 저장될 수 있어 그릴 때 다시 확인한다.
+ * next/image는 `.svg` 주소를 최적화 없이 그대로 내보내고(보는 사람의 브라우저가 그 호스트에 직접 요청한다),
+ * 쿼리가 붙은 내부 경로에는 운영 빌드에서 예외를 던진다.
+ */
+export function allowedUserImage(
+  src: string | null | undefined
+): string | null {
+  return src && (SITE_PATH.test(src) || matchesRemoteSource(src, false))
+    ? src
+    : null
+}
+
 export function joinImageUrl(baseUrl: string, objectKey: string): string {
   return `${baseUrl.trim().replace(/\/+$/, '')}/${objectKey.replace(/^\/+/, '')}`
 }

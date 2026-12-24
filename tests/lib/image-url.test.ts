@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { hasRemoteMatch } from 'next/dist/shared/lib/match-remote-pattern'
 import {
   REMOTE_IMAGE_PATTERNS,
+  allowedUserImage,
   isSiteImageUrl,
   joinImageUrl,
 } from '@/lib/image-url'
@@ -90,5 +91,32 @@ describe('isSiteImageUrl', () => {
     '',
   ])('rejects %j', (src) => {
     expect(isSiteImageUrl(src)).toBe(false)
+  })
+})
+
+describe('allowedUserImage', () => {
+  it.each([
+    '/default-user-profile.png',
+    'https://image.gdgyonsei.moveto.kr/users/a.webp',
+    'https://avatars.githubusercontent.com/u/12345?v=4',
+    'https://lh3.googleusercontent.com/a/ACg8ocKabc=s96-c',
+  ])('keeps %s', (src) => {
+    expect(allowedUserImage(src)).toBe(src)
+  })
+
+  it.each([
+    // next/image는 .svg를 최적화하지 않고 주소 그대로 내보내 보는 사람의 브라우저가 직접 요청한다.
+    'https://attacker.example/t.svg',
+    'https://attacker.example/photo.png',
+    // 쿼리가 붙은 내부 경로는 운영 빌드의 next/image가 예외를 던진다.
+    '/a?b',
+    '//attacker.example/t.svg',
+    'data:image/svg+xml;base64,AAAA',
+    'https://lh3.googleusercontent.com/pw/any-upload',
+    '',
+    null,
+    undefined,
+  ])('drops %j', (src) => {
+    expect(allowedUserImage(src)).toBeNull()
   })
 })

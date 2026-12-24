@@ -16,6 +16,7 @@ import type {
 } from '@/lib/contents/archive-copy'
 import { formatInstantDate, toSeoulDateIso } from '@/lib/format/datetime'
 import { fillTemplate, initials } from '@/lib/format/text'
+import { allowedUserImage } from '@/lib/image-url'
 import { httpUrlOrNull } from '@/lib/safe-url'
 import { isPlaceholderImage } from '@/lib/site/images'
 import {
@@ -131,16 +132,12 @@ export default function ProjectDetailView({
               <ul className="team-list">
                 {project.contributors.map((contributor) => {
                   const name = contributorName(contributor, lang)
+                  const image = allowedUserImage(contributor.image)
                   return (
                     <li key={contributor.id} className="team-member">
                       <span aria-hidden="true" className="team-avatar">
-                        {contributor.image ? (
-                          <Image
-                            src={contributor.image}
-                            alt=""
-                            width={32}
-                            height={32}
-                          />
+                        {image ? (
+                          <Image src={image} alt="" width={32} height={32} />
                         ) : (
                           initials(name)
                         )}
