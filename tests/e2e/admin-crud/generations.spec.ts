@@ -133,6 +133,35 @@ test.describe('generations CRUD', () => {
     })
   })
 
+  // 공개 페이지는 빌드 때 읽은 기수 목록을 이어 쓸 수 있다. 빌드 뒤에 만든 기수도 바로 열려야 한다.
+  test('opens the public pages of a generation created after the build', async ({
+    page,
+  }) => {
+    test.setTimeout(150_000)
+    const generationName = `crud-generation-${Date.now().toString()}`
+
+    await createGeneration(page, generationName)
+    for (const section of ['member', 'project', 'session']) {
+      await page.goto(`/en/${section}/${generationName}`, {
+        waitUntil: 'load',
+      })
+      await expect
+        .soft(
+          page.getByRole('heading', {
+            level: 1,
+            name: new RegExp(escapeRegExp(generationName)),
+          }),
+          `/en/${section}/<new generation>`
+        )
+        .toBeVisible()
+    }
+
+    await page.goto('/admin/generations', { waitUntil: 'domcontentloaded' })
+    await openGenerationByName(page, generationName)
+    await openDeleteModalAndConfirm(page)
+    await expect(page).toHaveURL(adminGenerationsListPath, { timeout: 30_000 })
+  })
+
   test.describe('delete', () => {
     test('deletes generation after cancel/confirm flow', async ({ page }) => {
       const generationName = `crud-generation-${Date.now().toString()}`

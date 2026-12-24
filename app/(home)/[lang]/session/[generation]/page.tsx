@@ -16,7 +16,7 @@ import {
 } from '@/lib/contents/archive-copy'
 import { getSessionVisibilityBucket } from '@/lib/server/cache/policy'
 import { sessionWallClockNow } from '@/lib/format/datetime'
-import { getGenerationSummaries } from '@/lib/server/queries/public/generations'
+import { findGeneration } from '@/lib/server/queries/public/generations'
 import { getGenerationSessionArchive } from '@/lib/server/queries/public/sessions'
 import { getGenerationStaticParams } from '@/lib/server/queries/public/static-params'
 import {
@@ -51,12 +51,12 @@ async function generationSessions(generation: string) {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { generation } = await params
   const locale = await getLocale()
-  const [generations, sessions] = await Promise.all([
-    getGenerationSummaries(),
+  const [found, sessions] = await Promise.all([
+    findGeneration(generation),
     generationSessions(generation),
   ])
 
-  if (!generations.some(({ name }) => name === generation)) {
+  if (!found) {
     notFound()
   }
 
@@ -74,13 +74,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function SessionGenerationPage({ params }: Props) {
   const { generation } = await params
   const locale = await getLocale()
-  const generations = await getGenerationSummaries()
-  const current = generations.find(({ name }) => name === generation)
+  const found = await findGeneration(generation)
 
-  if (!current) {
+  if (!found) {
     notFound()
   }
 
+  const { current, generations } = found
   const copy = sessionArchiveCopy[locale]
 
   return (

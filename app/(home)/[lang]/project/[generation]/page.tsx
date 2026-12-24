@@ -14,7 +14,7 @@ import {
   projectArchiveCopy,
   projectFilterCopy,
 } from '@/lib/contents/archive-copy'
-import { getGenerationSummaries } from '@/lib/server/queries/public/generations'
+import { findGeneration } from '@/lib/server/queries/public/generations'
 import { getGenerationProjectShowcase } from '@/lib/server/queries/public/projects'
 import { getGenerationStaticParams } from '@/lib/server/queries/public/static-params'
 import {
@@ -51,12 +51,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { generation } = await params
   const locale = await getLocale()
   // noindex도 요청 시점 목록으로 정해야 첫 프로젝트가 생긴 기수가 바로 색인된다.
-  const [generations, projects] = await Promise.all([
-    getGenerationSummaries(),
+  const [found, projects] = await Promise.all([
+    findGeneration(generation),
     generationProjects(generation),
   ])
 
-  if (!generations.some(({ name }) => name === generation)) {
+  if (!found) {
     notFound()
   }
 
@@ -73,13 +73,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ProjectGenerationPage({ params }: Props) {
   const { generation } = await params
   const locale = await getLocale()
-  const generations = await getGenerationSummaries()
-  const current = generations.find(({ name }) => name === generation)
+  const found = await findGeneration(generation)
 
-  if (!current) {
+  if (!found) {
     notFound()
   }
 
+  const { current, generations } = found
   const copy = projectArchiveCopy[locale]
 
   return (

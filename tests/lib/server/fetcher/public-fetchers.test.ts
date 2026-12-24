@@ -30,6 +30,9 @@ vi.mock('@/db', () => ({
   db: mockDb,
 }))
 
+const mockConnection = vi.fn(async () => undefined)
+vi.mock('next/server', () => ({ connection: mockConnection }))
+
 vi.mock('@/lib/server/cache', async () => {
   const actual =
     await vi.importActual<typeof import('@/lib/server/cache')>(
@@ -112,6 +115,33 @@ describe('public queries', () => {
     expect(mockSelect).toHaveBeenCalledTimes(1)
     expect(mockFrom).toHaveBeenCalledTimes(1)
     expect(mockOrderBy).toHaveBeenCalledTimes(1)
+  })
+
+  it('finds a generation that the cached list does not have yet by reading the database', async () => {
+    const stale = [{ id: 2, name: '2nd' }]
+    const fresh = [...stale, { id: 3, name: '3rd' }]
+    const { findGeneration } =
+      await import('@/lib/server/queries/public/generations')
+
+    // 목록에 있으면 캐시된 목록만 쓴다. prerender가 요청 시점 렌더링으로 바뀌지 않아야 한다.
+    mockSelect.mockReturnValueOnce(createSelectChainWithOrderByResult(stale))
+    await expect(findGeneration('2nd')).resolves.toEqual({
+      current: stale[0],
+      generations: stale,
+    })
+    expect(mockConnection).not.toHaveBeenCalled()
+
+    mockSelect
+      .mockReturnValueOnce(createSelectChainWithOrderByResult(stale))
+      .mockReturnValueOnce(createSelectChainWithOrderByResult(fresh))
+    await expect(findGeneration('3rd')).resolves.toEqual({
+      current: fresh[1],
+      generations: fresh,
+    })
+    expect(mockConnection).toHaveBeenCalledTimes(1)
+
+    mockSelect.mockReturnValue(createSelectChainWithOrderByResult(fresh))
+    await expect(findGeneration('4th')).resolves.toBeNull()
   })
 
   it('fetches projects list with generation metadata only', async () => {
