@@ -222,6 +222,30 @@ describe('validation schemas', () => {
       }).success
     ).toBe(false)
 
+    // 달력이 그릴 수 없는 연도는 받지 않는다(연도 100은 날짜 키가 깨지고, 9999는 모든 달에 걸친다).
+    for (const [startAt, endAt] of [
+      ['0100-01-01T00:00:00.000Z', '2025-01-01T12:00:00.000Z'],
+      ['1999-12-31T14:59:00.000Z', '2025-01-01T12:00:00.000Z'],
+      ['2025-01-01T10:00:00.000Z', '9999-12-31T00:00:00.000Z'],
+      ['2025-01-01T10:00:00.000Z', '2101-01-01T00:00:00.000Z'],
+    ]) {
+      expect(
+        sessionValidation.safeParse({
+          ...validSession,
+          startAt: new Date(startAt!),
+          endAt: new Date(endAt!),
+        }).success,
+        `${startAt} – ${endAt}`
+      ).toBe(false)
+    }
+    expect(
+      sessionValidation.safeParse({
+        ...validSession,
+        startAt: new Date('2000-01-01T00:00:00.000Z'),
+        endAt: new Date('2100-12-31T00:00:00.000Z'),
+      }).success
+    ).toBe(true)
+
     // 편집에서 전원 제거를 허용하므로 참가자 목록은 비울 수 있다.
     expect(
       sessionValidation.safeParse({

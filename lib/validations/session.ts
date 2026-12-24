@@ -32,6 +32,13 @@ const SessionTypeEnum = z.enum(SESSION_TYPES)
 
 const ActivityCategoryEnum = z.enum(ACTIVITY_CATEGORIES)
 
+// 세션 시각의 허용 범위(서울 기준 2000~2100년). 공개 달력은 날짜를 `YYYY-MM-DD` 문자열로 다루므로 연도가
+// 네 자리가 아니면 날짜 키가 깨져 달력 페이지 전체가 오류 화면이 되고, 먼 미래에 끝나는 세션은 모든 달에 걸친다.
+const sessionInstant = z
+  .date()
+  .min(new Date('2000-01-01T00:00:00+09:00'), 'Date must be in 2000 or later')
+  .max(new Date('2101-01-01T00:00:00+09:00'), 'Date must be in 2100 or earlier')
+
 export const sessionValidation = z
   .object({
     name: z
@@ -88,8 +95,8 @@ export const sessionValidation = z
     maxCapacity: z.number().int().min(1).max(100_000),
     internalOpen: z.boolean(),
     publicOpen: z.boolean(),
-    startAt: z.date(),
-    endAt: z.date(),
+    startAt: sessionInstant,
+    endAt: sessionInstant,
     partId: z
       .string()
       .trim()
