@@ -30,6 +30,7 @@ vi.mock('@/lib/server/cache', () => ({
 }))
 
 import {
+  PROJECT_WRITES_PER_HOUR,
   createProject,
   deleteProject,
   updateProject,
@@ -159,5 +160,40 @@ describe('projects service', () => {
       updateProject(alumnus, PID, validProject)
     ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
     expect(findProject).not.toHaveBeenCalled()
+  })
+
+  it('limits how many projects one user writes per hour', async () => {
+    // 스크립트로 프로젝트를 끝없이 만들거나 고쳐 공개 목록과 DB를 채울 수 없어야 한다.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const scripted: Actor = { ...member, userId: 'scripted' }
+    findProject.mockResolvedValue({
+      id: PID,
+      authorId: 'scripted',
+      generationId: 7,
+      mainImage: validProject.mainImage,
+      images: validProject.contentImages,
+    })
+
+    // 이 테스트의 DB는 쓰기를 받지 않아 저장은 실패하지만, 시도한 횟수는 센다.
+    for (let attempt = 0; attempt < PROJECT_WRITES_PER_HOUR; attempt++) {
+      const result =
+        attempt % 2 === 0
+          ? await createProject(scripted, validProject)
+          : await updateProject(scripted, PID, validProject)
+      expect(result).not.toMatchObject({ code: 'RATE_LIMITED' })
+    }
+
+    await expect(createProject(scripted, validProject)).resolves.toMatchObject({
+      ok: false,
+      code: 'RATE_LIMITED',
+    })
+    await expect(
+      updateProject(scripted, PID, validProject)
+    ).resolves.toMatchObject({ ok: false, code: 'RATE_LIMITED' })
+
+    // 다른 사용자의 한도는 따로다.
+    await expect(
+      createProject(member, validProject)
+    ).resolves.not.toMatchObject({ code: 'RATE_LIMITED' })
   })
 })

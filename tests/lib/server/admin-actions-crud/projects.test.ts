@@ -74,6 +74,8 @@ vi.mock('@/db', () => {
     delete: mockDelete,
     select: mockSelect,
     query: mockQuery,
+    // 태그 맞추기가 잡는 advisory lock.
+    execute: vi.fn(async () => []),
   }
   return {
     db: {
