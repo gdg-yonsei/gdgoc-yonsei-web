@@ -38,10 +38,6 @@ export const resolveAdminGenerationScope = cache(async function (
   const canAccessAll = role === 'LEAD'
   const options = await loadAccessibleGenerations({ userId, role })
 
-  if (options.length === 0) {
-    return { canAccessAll, options, scope: null, selectedGeneration: null }
-  }
-
   const cookieStore = await cookies()
   const scope = resolveScopeFromOptions(
     options,

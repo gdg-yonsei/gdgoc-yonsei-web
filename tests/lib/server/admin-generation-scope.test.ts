@@ -40,8 +40,6 @@ function createSelectDistinctOrderByChain(result: unknown) {
   return chain
 }
 
-import { resolveScopeFromOptions } from '@/lib/admin/generation-scope'
-
 describe('admin generation scope', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -147,11 +145,19 @@ describe('admin generation scope', () => {
   })
 
   // 범위가 null이면 목록이 비므로, 첫 기수를 만들기 전의 LEAD는 "전체"를 받아야 한다.
-  it('resolves all generations for a LEAD before the first generation exists', () => {
-    expect(resolveScopeFromOptions([], true, undefined)).toEqual({
-      kind: 'all',
+  it('resolves all generations for a LEAD before the first generation exists', async () => {
+    mockGetUserRole.mockResolvedValue('LEAD')
+    mockSelect.mockReturnValue(createSelectOrderByChain([]))
+
+    const { resolveAdminGenerationScope } =
+      await import('@/lib/server/admin-generation-scope')
+
+    await expect(resolveAdminGenerationScope('first-lead')).resolves.toEqual({
+      canAccessAll: true,
+      options: [],
+      scope: { kind: 'all' },
+      selectedGeneration: null,
     })
-    expect(resolveScopeFromOptions([], false, undefined)).toBeNull()
   })
 
   it('returns null when a non-lead user has no accessible generations', async () => {
