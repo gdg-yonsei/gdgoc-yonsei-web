@@ -182,7 +182,9 @@ export async function uploadMultipleImages(
   baseUrl: string,
   originals: readonly File[]
 ): Promise<string[]> {
-  const files = await Promise.all(originals.map(withoutMetadata))
+  // 한 장이 200MB까지라 동시에 읽지 않고 한 장씩 처리한다.
+  const files: File[] = []
+  for (const original of originals) files.push(await withoutMetadata(original))
   const body: unknown = await postJson(baseUrl, {
     images: files.map(describeFile),
   })

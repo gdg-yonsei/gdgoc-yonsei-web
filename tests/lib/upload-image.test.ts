@@ -110,6 +110,43 @@ describe('uploads strip metadata before the file leaves the browser', () => {
     expect(await bytesOf(sentBody(2))).toEqual(CLEAN_JPEG)
   })
 
+  // 한 장이 200MB까지라 여러 장을 함께 읽으면 브라우저 탭의 메모리가 모자랄 수 있다.
+  it('reads the images of a multiple upload one at a time', async () => {
+    vi.mocked(fetch)
+      .mockReset()
+      .mockResolvedValueOnce(
+        json({ uploadUrls: ['1', '2', '3'].map((name) => presigned(name)) })
+      )
+      .mockImplementation(async () => new Response(null, { status: 200 }))
+    let reading = 0
+    let mostAtOnce = 0
+    const tracked = (name: string) => {
+      const file = photo(name)
+      file.stream = () =>
+        new ReadableStream({
+          start() {
+            reading += 1
+            mostAtOnce = Math.max(mostAtOnce, reading)
+          },
+          async pull(controller) {
+            await new Promise((resolve) => setTimeout(resolve, 1))
+            controller.enqueue(PHONE_JPEG)
+            controller.close()
+            reading -= 1
+          },
+        })
+      return file
+    }
+
+    await uploadMultipleImages('/api/admin/projects/content-image', [
+      tracked('1.jpg'),
+      tracked('2.jpg'),
+      tracked('3.jpg'),
+    ])
+
+    expect(mostAtOnce).toBe(1)
+  })
+
   it('sends a file with nothing to remove as it is', async () => {
     const clean = new File([CLEAN_JPEG], 'clean.jpg', { type: 'image/jpeg' })
     const gif = new File([ascii('GIF89a-frames')], 'loop.gif', {
