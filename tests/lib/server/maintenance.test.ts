@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 const tasks = vi.hoisted(() => ({
   pruneExpiredAnalytics: vi.fn(),
-  cleanUpAbandonedUploads: vi.fn(),
+  cleanUpAllAbandonedUploads: vi.fn(),
   pruneUnusedOauthClients: vi.fn(),
   runStoredImageMaintenance: vi.fn(),
 }))

@@ -13,8 +13,10 @@ import {
 import { findReferencedImageKeys } from '@/lib/server/storage/image-references'
 import { deleteRemovedImages } from '@/lib/server/storage/r2'
 import {
+  IMAGES_CHANGED,
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
+  imagesChanged,
   storedImage,
 } from '@/lib/server/services/admin/images/shared'
 import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
@@ -340,19 +342,17 @@ export async function updateProject(
     async () => {
       const previousProject = await getProjectCacheContext(projectId)
 
-      const prevImages = (
-        await db
+      const denied = await db.transaction(async (tx) => {
+        const [current] = await tx
           .select({ images: projects.images, mainImage: projects.mainImage })
           .from(projects)
           .where(eq(projects.id, projectId))
-          .limit(1)
-      )[0]
+          .for('update')
+        if (!current) return fail('NOT_FOUND', NOT_FOUND)
+        if (imagesChanged(existingProject, current)) {
+          return fail('CONFLICT', IMAGES_CHANGED)
+        }
 
-      if (!prevImages) {
-        return fail('NOT_FOUND', NOT_FOUND)
-      }
-
-      await db.transaction(async (tx) => {
         await tx
           .update(projects)
           .set({
@@ -383,14 +383,16 @@ export async function updateProject(
           insertRows: (rows) => tx.insert(usersToProjects).values(rows),
         })
         await syncProjectTags(projectId, tags, tx)
+        return null
       })
+      if (denied) return denied
 
       // R2는 트랜잭션에 묶을 수 없으므로 커밋이 끝난 뒤 지운다. 실패해도 쓰지 않는
       // 이미지가 남을 뿐이라 수정은 성공으로 처리한다.
       await deleteRemovedImages({
-        previousImages: prevImages.images,
+        previousImages: existingProject.images,
         nextImages: contentImages,
-        previousMainImage: prevImages.mainImage,
+        previousMainImage: existingProject.mainImage,
         nextMainImage: mainImage,
         prefix: 'projects',
         findReferencedKeys: findReferencedImageKeys,

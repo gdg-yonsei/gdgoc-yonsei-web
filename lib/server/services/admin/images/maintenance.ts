@@ -1,9 +1,10 @@
 // 이미 버킷에 있는 객체를 한 번 훑어 고치는 작업. 하루 한 번 도는 작업이 응답 뒤에 부른다.
 //
-// 1. strip-image-metadata-v1: 메타데이터 제거(lib/image-metadata.ts)를 넣기 전에 올라간 사진에는 EXIF의
-//    촬영 위치·기기 정보가 그대로 있다. 모든 객체를 훑어, 제거가 내용을 실제로 바꾸는 것만 같은 키에 다시 쓴다.
-// 2. delete-orphan-profile-images-v1: 프로필 사진을 바꾸거나 계정을 지워도 예전 사진을 지우지 않던 때의
+// 1. delete-orphan-profile-images-v1: 프로필 사진을 바꾸거나 계정을 지워도 예전 사진을 지우지 않던 때의
 //    `users/` 객체가 공개 주소에 남아 있다. 어디에도 쓰이지 않는 것을 지운다.
+// 2. strip-image-metadata-v1: 메타데이터 제거(lib/image-metadata.ts)를 넣기 전에 올라간 사진에는 EXIF의
+//    촬영 위치·기기 정보가 그대로 있다. 모든 객체를 훑어, 제거가 내용을 실제로 바꾸는 것만 같은 키에 다시 쓴다.
+//    다시 쓴 객체는 새 객체로 보여 1이 지우지 않으므로, 1이 끝난 뒤에만 시작한다.
 //
 // 진행 상태와 임대는 maintenance_tasks에 둔다. 서버가 도중에 다시 떠도 cursor부터 이어서 하고, 배포 중 두
 // 프로세스가 겹쳐도 임대를 가진 하나만 한다. 끝난 작업(finishedAt)은 다시 하지 않는다.
@@ -47,17 +48,17 @@ const PREFIXES = ['projects/', 'sessions/', 'users/'] as const
 const LEASE_MS = 15 * 60 * 1000
 /** 한 묶음(진행 상태를 저장하는 단위)의 객체 수. 다시 쓰기는 객체를 내려받으므로 작게 잡는다. */
 const STRIP_BATCH = 20
-const ORPHAN_BATCH = 200
+const ORPHAN_BATCH = 50
 /**
  * 다시 쓰려고 메모리에 올리는 객체의 최대 크기. 원본과 결과를 함께 들고 있어 잠깐 이 크기의 세 배쯤을 쓴다.
  * 한 번에 하나만 처리한다. 넘는 객체는 건드리지 않고 세어서 로그에 남긴다.
  */
 export const MAX_REWRITE_BYTES = 32 * 1024 * 1024
-/** 업로드 URL이 살아 있거나 폼이 열려 있을 수 있는 최근 객체는 다시 쓰지 않는다. 새 코드로 올린 것은 이미 메타데이터가 없다. */
+/** 업로드 URL이 살아 있거나 폼이 열려 있을 수 있는 최근 객체는 다시 쓰지 않는다. 하루가 지난 뒤에 다시 훑어 처리한다. */
 const RECENT_MS = 24 * 60 * 60 * 1000
 /** 이보다 새 객체는 쓰이지 않아도 지우지 않는다. 저장 중이거나 만료 정리가 맡고 있을 수 있다. */
 const ORPHAN_MIN_AGE_MS = 7 * 24 * 60 * 60 * 1000
-/** 실패한 객체가 있으면 다음 실행에서 처음부터 다시 한다. 이 횟수만큼 해도 실패가 남으면 닫고 오류로 남긴다. */
+/** 실패했거나 그사이 바뀐 객체가 있으면 다음 실행에서 처음부터 다시 한다. 이 횟수만큼 해도 남으면 닫는다. */
 const MAX_PASSES = 3
 
 type Counts = Record<string, number>
@@ -111,6 +112,14 @@ async function claimTask(name: string, at: Date): Promise<Lease | null> {
     : null
 }
 
+async function isFinished(name: string): Promise<boolean> {
+  const [task] = await db
+    .select({ finishedAt: maintenanceTasks.finishedAt })
+    .from(maintenanceTasks)
+    .where(eq(maintenanceTasks.name, name))
+  return task?.finishedAt != null
+}
+
 /**
  * 진행 상태를 저장하고 임대를 늘린다. 임대가 내가 잡은 것 그대로일 때만 쓴다. false면 임대가 끝나
  * 다른 실행이 이어받은 것이므로 멈춰야 한다.
@@ -145,24 +154,38 @@ async function saveProgress(
   return true
 }
 
+/** 훑기를 처음부터 시작할 때 그 시각을 적는다. 하루가 지나지 않아 건너뛴 객체를 다시 봐야 하는지 정하는 데 쓴다. */
+function startPass(lease: Lease, now: Date) {
+  if (lease.cursor) return
+  const passStartedAt = now.getTime()
+  lease.counts = { firstStartedAt: passStartedAt, ...lease.counts }
+  lease.counts.passStartedAt = passStartedAt
+}
+
 /**
- * 한 번 훑기가 끝났을 때. 실패한 객체가 없으면 닫는다. 있으면 닫지 않고 cursor를 비워 다음 실행(하루 뒤)이
- * 처음부터 다시 하게 한다. R2 오류는 대부분 일시적이고, 이미 고친 객체는 다시 훑어도 바뀌지 않기 때문이다.
- * MAX_PASSES번 훑어도 실패가 남으면 매일 버킷 전체를 읽지 않도록 닫고 오류로 남긴다.
+ * 한 번 훑기가 끝났을 때. 남은 객체가 없으면 닫는다. 있으면 닫지 않고 cursor를 비워 다음 실행(하루 뒤)이
+ * 처음부터 다시 하게 한다. 이미 고친 객체는 다시 훑어도 바뀌지 않는다.
+ * - 실패(`failed`)했거나 처리하는 사이 바뀐(`changed`) 객체: R2 오류는 대부분 일시적이다. MAX_PASSES번 훑어도
+ *   남으면 매일 버킷 전체를 읽지 않도록 닫는다.
+ * - 최근이라 건너뛴(`recent`) 객체: 처음 시작한 때부터 하루가 지난 뒤에 시작한 훑기가 한 번 끝나면, 처음에
+ *   있던 객체는 모두 본 것이다. 그 뒤에 올라온 것은 올릴 때 메타데이터를 뺐다.
  */
 async function finishPass(name: string, lease: Lease, clock: Clock) {
   const passes = (lease.counts.passes ?? 0) + 1
   const counts: Counts = { ...lease.counts, passes }
-  const failed = counts.failed ?? 0
-  const retry = failed > 0 && passes < MAX_PASSES
+  const { failed = 0, changed = 0, recent = 0 } = counts
+  const { firstStartedAt = 0, passStartedAt = 0 } = counts
+  const retry =
+    (failed + changed > 0 && passes < MAX_PASSES) ||
+    (recent > 0 && passStartedAt - firstStartedAt < RECENT_MS)
 
   lease.cursor = null
   // 다시 훑을 때는 수를 처음부터 센다(마지막으로 훑은 결과가 남는다).
-  lease.counts = retry ? { passes } : counts
+  lease.counts = retry ? { passes, firstStartedAt } : counts
   if (!(await saveProgress(name, lease, clock, !retry))) return
 
   if (retry) {
-    logger.warn(SCOPE, `${name}: some objects failed, will run again`, counts)
+    logger.warn(SCOPE, `${name}: some objects are left, will run again`, counts)
   } else if (failed > 0) {
     logger.error(
       SCOPE,
@@ -287,8 +310,11 @@ async function stripOne(image: ListedImage, now: Date): Promise<string> {
 }
 
 async function stripStoredMetadata(now: Date, clock: Clock) {
+  // 쓰이지 않는 사진을 지우기 전에 다시 쓰면 새 객체로 보여 지워지지 않는다.
+  if (!(await isFinished(DELETE_ORPHANS_TASK))) return
   const lease = await claimTask(STRIP_METADATA_TASK, clock())
   if (!lease) return
+  startPass(lease, now)
 
   for await (const images of listFrom(PREFIXES, lease.cursor, STRIP_BATCH)) {
     // 한 번에 하나씩 처리해 메모리에 객체 하나(와 그 결과)만 둔다.
@@ -408,7 +434,7 @@ export async function runStoredImageMaintenance(now: Date): Promise<void> {
   // 오래 도는 작업이라 임대 시각은 시작한 뒤 흐른 시간만큼 나아간 시계로 잰다.
   const startedAt = Date.now()
   const clock = () => new Date(now.getTime() + Date.now() - startedAt)
-  for (const task of [stripStoredMetadata, deleteOrphanProfileImages]) {
+  for (const task of [deleteOrphanProfileImages, stripStoredMetadata]) {
     try {
       await task(now, clock)
     } catch (error) {

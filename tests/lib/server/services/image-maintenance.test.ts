@@ -101,8 +101,11 @@ async function taskOf(name: string) {
 }
 
 /** 메타데이터가 든 JPEG. 내용이 서로 달라야 할 때 크기를 바꾼다. */
-const dirty = (size = 8, orientation = 6) =>
-  withLocation(picture(size, 4)).withMetadata({ orientation }).jpeg().toBuffer()
+const dirty = (size = 8) =>
+  withLocation(picture(size, 4))
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer()
 
 const old = { lastModified: ago(30 * DAY) }
 
@@ -174,6 +177,13 @@ describe('where the maintenance runs', () => {
 })
 
 describe(STRIP_METADATA_TASK, () => {
+  // 이 작업은 쓰이지 않는 사진 삭제가 끝난 뒤에만 시작한다. 나열 호출을 세는 테스트가 이 작업의 호출만 보게 한다.
+  beforeEach(async () => {
+    await testDb
+      .current!.db.insert(maintenanceTasks)
+      .values({ name: DELETE_ORPHANS_TASK, finishedAt: new Date() })
+  })
+
   it('rewrites only the objects whose content the stripping changes', async () => {
     putObject('projects/dirty.jpg', dirtyJpeg, {
       ...old,
@@ -219,26 +229,32 @@ describe(STRIP_METADATA_TASK, () => {
       unchanged: 1,
       notImage: 2,
       passes: 1,
+      firstStartedAt: expect.any(Number),
+      passStartedAt: expect.any(Number),
     })
   })
 
   // 돌리지 않고 찍은 사진은 방향이 1이고, 1은 메타데이터와 함께 빠진다. 달라졌다고 보고 건너뛰면 위치가 남는다.
-  it('cleans a photo whose orientation is the default', async () => {
-    const upright = await dirty(8, 1)
-    expect((await sharp(upright).metadata()).orientation).toBe(1)
-    putObject('projects/upright.jpg', upright, old)
+  it.each(['jpeg', 'png', 'webp'] as const)(
+    'cleans a %s whose orientation is the default',
+    async (format) => {
+      const key = `projects/upright.${format}`
+      const upright = await withLocation(picture())
+        .withMetadata({ orientation: 1 })
+        .toFormat(format)
+        .toBuffer()
+      putObject(key, upright, old)
+      expect((await sharp(upright).metadata()).orientation).toBe(1)
+      expect(await exifOf(key)).toContain('SecretPhone')
 
-    await runStoredImageMaintenance(new Date())
+      await runStoredImageMaintenance(new Date())
 
-    expect(fakeR2.replaceImage).toHaveBeenCalledTimes(1)
-    const cleaned = await sharp(
-      bucket.get('projects/upright.jpg')!.bytes
-    ).metadata()
-    expect(cleaned.exif?.toString('latin1') ?? '').not.toContain('SecretPhone')
-    expect((await taskOf(STRIP_METADATA_TASK))!.result).toMatchObject({
-      rewritten: 1,
-    })
-  })
+      expect(await exifOf(key)).not.toContain('SecretPhone')
+      expect((await taskOf(STRIP_METADATA_TASK))!.result).toMatchObject({
+        rewritten: 1,
+      })
+    }
+  )
 
   it('writes nothing when it runs again over objects it already cleaned', async () => {
     putObject('projects/dirty.jpg', dirtyJpeg, old)
@@ -304,9 +320,34 @@ describe(STRIP_METADATA_TASK, () => {
 
     expect(fakeR2.readImage).not.toHaveBeenCalled()
     expect(bucket.get('projects/new.jpg')!.bytes).toEqual(dirtyJpeg)
-    expect((await taskOf(STRIP_METADATA_TASK))!.result).toMatchObject({
-      recent: 1,
+  })
+
+  // 처음 돌기 직전에 예전 코드로 올라온 사진이다. 건너뛴 채 닫으면 다시 보지 않는다.
+  it('comes back a day later for the objects it skipped as recent, then closes', async () => {
+    putObject('projects/new.jpg', dirtyJpeg, {
+      lastModified: ago(60 * MINUTE),
     })
+    const startedAt = new Date()
+
+    await runStoredImageMaintenance(startedAt)
+    // 배포가 이어져 같은 날 서버가 여러 번 새로 떠도 닫히지 않는다.
+    for (const hours of [1, 2, 3, 4]) {
+      await runStoredImageMaintenance(
+        new Date(startedAt.getTime() + hours * 60 * MINUTE)
+      )
+    }
+    expect((await taskOf(STRIP_METADATA_TASK))!.finishedAt).toBeNull()
+    expect(await exifOf('projects/new.jpg')).toContain('SecretPhone')
+
+    // 다음 날에도 새로 올라온 사진이 있지만, 처음에 있던 것을 모두 봤으므로 닫는다.
+    const nextDay = new Date(startedAt.getTime() + DAY)
+    putObject('projects/newer.jpg', cleanPng, { lastModified: nextDay })
+    await runStoredImageMaintenance(nextDay)
+
+    expect(await exifOf('projects/new.jpg')).not.toContain('SecretPhone')
+    const task = await taskOf(STRIP_METADATA_TASK)
+    expect(task!.finishedAt).not.toBeNull()
+    expect(task!.result).toMatchObject({ rewritten: 1, recent: 1 })
   })
 
   it('does not load an object over the size cap into memory', async () => {
@@ -336,9 +377,13 @@ describe(STRIP_METADATA_TASK, () => {
     await runStoredImageMaintenance(new Date())
 
     expect(bucket.has('users/m1/gone.jpg')).toBe(false)
-    expect((await taskOf(STRIP_METADATA_TASK))!.result).toMatchObject({
-      changed: 1,
+    expect(await taskOf(STRIP_METADATA_TASK)).toMatchObject({
+      finishedAt: null,
+      result: { passes: 1 },
     })
+    // 다음에 다시 훑어 남은 것이 없으면 닫는다.
+    await runStoredImageMaintenance(new Date(Date.now() + DAY))
+    expect((await taskOf(STRIP_METADATA_TASK))!.finishedAt).not.toBeNull()
   })
 
   it('does not overwrite an object that was replaced while it was being processed', async () => {
@@ -560,6 +605,33 @@ describe(DELETE_ORPHANS_TASK, () => {
     })
   })
 
+  // 메타데이터를 먼저 빼면 다시 쓴 사진이 새 객체로 보여, 하필 위치 정보가 있던 예전 사진이 지워지지 않는다.
+  it('deletes an unused photo that carries metadata, before anything rewrites it', async () => {
+    await useOnePhoto()
+    putObject('users/gone-member/phone.jpg', dirtyJpeg, veryOld)
+    putObject('projects/kept.jpg', dirtyJpeg, veryOld)
+    const { client } = testDb.current!
+    const query = client.query.bind(client)
+    const failing = vi
+      .spyOn(client, 'query')
+      .mockImplementation((statement: string, ...rest: unknown[]) =>
+        statement.includes('removed(key)')
+          ? Promise.reject(new Error('db down'))
+          : (query as (...args: unknown[]) => never)(statement, ...rest)
+      )
+    const startedAt = new Date()
+
+    // 첫날은 참조를 읽지 못해 지우지 못했다. 그날은 다시 쓰지도 않는다.
+    await runStoredImageMaintenance(startedAt)
+    expect(fakeR2.replaceImage).not.toHaveBeenCalled()
+
+    failing.mockRestore()
+    await runStoredImageMaintenance(new Date(startedAt.getTime() + DAY))
+
+    expect(bucket.has('users/gone-member/phone.jpg')).toBe(false)
+    expect(await exifOf('projects/kept.jpg')).not.toContain('SecretPhone')
+  })
+
   it('deletes nothing when no stored row uses any object under users/', async () => {
     // 다른 환경의 DB가 이 버킷을 함께 쓰는 경우다. 이 DB에서 쓰이지 않는다고 지우면 남의 사진이 지워진다.
     putObject('users/m1/a.png', cleanPng, veryOld)
@@ -572,6 +644,8 @@ describe(DELETE_ORPHANS_TASK, () => {
     expect(await taskOf(DELETE_ORPHANS_TASK)).toMatchObject({
       result: { usersOrphans: 2, usersReferenced: 0 },
     })
+    // 지우지 않고 닫혔어도 메타데이터 정리는 이어진다.
+    expect((await taskOf(STRIP_METADATA_TASK))!.finishedAt).not.toBeNull()
   })
 
   it('deletes nothing when the references cannot be checked, and runs again later', async () => {
@@ -654,9 +728,9 @@ describe(DELETE_ORPHANS_TASK, () => {
   it('continues deleting from the saved cursor after the process stopped', async () => {
     await stripAlreadyDone()
     await useOnePhoto()
-    // 한 묶음은 200개다.
+    // 한 묶음은 50개다.
     const keys = Array.from(
-      { length: 250 },
+      { length: 80 },
       // 회원 ID(UUID) 폴더보다 앞에 오는 이름이라 첫 묶음이 이 사진들로만 찬다.
       (_, index) => `users/-old/${String(index).padStart(3, '0')}.png`
     )
@@ -671,9 +745,9 @@ describe(DELETE_ORPHANS_TASK, () => {
 
     await runStoredImageMaintenance(startedAt)
 
-    expect(fakeR2.deleteImage).toHaveBeenCalledTimes(200)
+    expect(fakeR2.deleteImage).toHaveBeenCalledTimes(50)
     expect(await taskOf(DELETE_ORPHANS_TASK)).toMatchObject({
-      cursor: `delete:${keys[199]}`,
+      cursor: `delete:${keys[49]}`,
       finishedAt: null,
     })
 
@@ -682,6 +756,6 @@ describe(DELETE_ORPHANS_TASK, () => {
     expect([...bucket.keys()]).toEqual([`users/${userId}/mine.png`])
     const task = await taskOf(DELETE_ORPHANS_TASK)
     expect(task!.finishedAt).not.toBeNull()
-    expect(task!.result).toMatchObject({ deleted: 250, usersReferenced: 1 })
+    expect(task!.result).toMatchObject({ deleted: 80, usersReferenced: 1 })
   })
 })

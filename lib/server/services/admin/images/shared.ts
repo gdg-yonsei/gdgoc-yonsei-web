@@ -98,6 +98,24 @@ export function storedImage<T extends string | null | undefined>(
 export const UNACCEPTABLE_IMAGE =
   'Images must be uploaded through GYMS. Upload the file again and retry.'
 
+type ImageColumns = {
+  mainImage: string | null
+  images: string[] | null
+}
+
+/**
+ * 저장을 준비하는 사이(새 이미지를 확인하고 복사한다) 행의 이미지가 바뀌었는지. 바뀌었으면 그대로 두려던
+ * 이미지가 다른 사람의 저장으로 이미 지워졌을 수 있어, 저장하면 없는 이미지를 가리키게 된다.
+ */
+export function imagesChanged(read: ImageColumns, now: ImageColumns): boolean {
+  const list = ({ mainImage, images }: ImageColumns) =>
+    JSON.stringify([mainImage, images ?? []])
+  return list(read) !== list(now)
+}
+
+export const IMAGES_CHANGED =
+  'Someone else changed the images in the meantime. Reload and try again.'
+
 export function newObjectKey(target: ImageTarget, type: DetectedImageType) {
   return `${target}/${crypto.randomUUID()}.${IMAGE_TYPE_EXTENSIONS[type][0]}`
 }

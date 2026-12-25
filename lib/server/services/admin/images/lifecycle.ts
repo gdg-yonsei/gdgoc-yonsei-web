@@ -73,9 +73,9 @@ export async function beginUploads(
     )
   }
 
-  runAfterResponse('mcp.images.cleanup', () =>
-    cleanUpAbandonedUploads(new Date())
-  )
+  runAfterResponse('mcp.images.cleanup', async () => {
+    await cleanUpAbandonedUploads(new Date())
+  })
   return ok(reserved.ids)
 }
 
@@ -104,9 +104,11 @@ export async function beginUpload(
 //
 // 쓰이고 있는 객체도 이미지일 때만 남긴다. 이미지 칸에 저장하는 값은 저장할 때 확인하지만, Markdown 본문에
 // 직접 적은 업로드 주소는 확인을 거치지 않는다. 확인 없이 남기면 이미지가 아닌 파일을 올리고 그 주소를
-// 본문에 적어 두는 것으로 이미지 도메인에 계속 둘 수 있다. 업로드 URL이 살아 있는 동안에는 내용이 바뀔 수
-// 있으므로, 발급한 지 15분이 지나지 않은 기록은 이 확인으로 닫지 않고 다음 정리로 넘긴다.
-export async function cleanUpAbandonedUploads(now: Date) {
+// 본문에 적어 두는 것으로 이미지 도메인에 계속 둘 수 있다.
+//
+// 업로드 URL이 살아 있는 동안에는 내용이 바뀌거나 지운 키에 다시 올라올 수 있으므로, 발급한 지 15분이
+// 지나지 않은 기록은 닫지 않고 다음 정리로 넘긴다. 이번에 잡은 기록 수를 돌려준다.
+export async function cleanUpAbandonedUploads(now: Date): Promise<number> {
   try {
     const claimed = await claimExpiredUploads(
       now,
@@ -119,16 +121,13 @@ export async function cleanUpAbandonedUploads(now: Date) {
     )
     await Promise.all(
       claimed.map(async ({ id, objectKey, createdAt }) => {
+        const urlMayBeLive =
+          now.getTime() - createdAt.getTime() <
+          PRESIGNED_UPLOAD_TTL_SECONDS * 1000
         try {
           if (objectKey && !referenced.has(objectKey)) {
             await deleteImage(objectKey)
-          } else if (objectKey) {
-            if (
-              now.getTime() - createdAt.getTime() <
-              PRESIGNED_UPLOAD_TTL_SECONDS * 1000
-            ) {
-              return
-            }
+          } else if (objectKey && !urlMayBeLive) {
             // 읽지 못하면 예외라 닫지 않는다. 지우는 것은 이미지가 아니라고 확인했을 때뿐이다.
             if (!(await isStoredImage(objectKey))) {
               logger.warn(
@@ -139,6 +138,7 @@ export async function cleanUpAbandonedUploads(now: Date) {
               await deleteImage(objectKey)
             }
           }
+          if (objectKey && urlMayBeLive) return
           await finishUploadCleanup(id)
         } catch (error) {
           logger.error('mcp.images.cleanup', error, { id, objectKey })
@@ -146,12 +146,23 @@ export async function cleanUpAbandonedUploads(now: Date) {
       })
     )
     await pruneSettledUploads(new Date(now.getTime() - SETTLED_RETENTION_MS))
+    return claimed.length
   } catch (error) {
     logger.error('mcp.images.cleanup', error)
+    return 0
   }
 }
 
-// 검증 실패 객체도 삭제 후 거절로 남겨 한도에 포함한다. 삭제 실패는 즉시 만료시켜 정리에서 재시도한다.
+/**
+ * 만료된 기록을 남김없이 치운다. 하루 한 번 도는 정리가 부른다. 업로드 요청마다 조금씩 치우는 것만으로는
+ * 한 번에 많이 올린 원본이 밀린다. 잡은 기록은 임대 동안 다시 잡히지 않으므로 끝이 난다.
+ */
+export async function cleanUpAllAbandonedUploads(now: Date): Promise<void> {
+  while ((await cleanUpAbandonedUploads(now)) === CLEANUP_BATCH);
+}
+
+// 검증 실패 객체도 삭제 후 거절로 남겨 한도에 포함한다. 삭제에 실패했거나 발급한 업로드 URL로 같은 키에 다시
+// 올릴 수 있으면(키로 가리킨 기록), 닫지 않고 즉시 만료시켜 정리가 다시 지우게 한다.
 export async function rejectUpload(
   target: { id: string } | { objectKey: string },
   objectKey?: string
@@ -162,6 +173,10 @@ export async function rejectUpload(
         await deleteImage(objectKey)
       } catch (error) {
         logger.error('mcp.images.discard', error, { key: objectKey })
+        await expireUploadNow(target)
+        return
+      }
+      if ('objectKey' in target) {
         await expireUploadNow(target)
         return
       }

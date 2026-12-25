@@ -7,12 +7,12 @@ import 'server-only'
 import { pruneUnusedOauthClients } from '@/lib/mcp/client-registry'
 import { pruneExpiredAnalytics } from '@/lib/server/analytics/collect/retention'
 import { logger } from '@/lib/server/logger'
-import { cleanUpAbandonedUploads } from '@/lib/server/services/admin/images/lifecycle'
+import { cleanUpAllAbandonedUploads } from '@/lib/server/services/admin/images/lifecycle'
 import { runStoredImageMaintenance } from '@/lib/server/services/admin/images/maintenance'
 
 const TASKS: Array<[scope: string, run: (now: Date) => Promise<unknown>]> = [
   ['maintenance.analytics', pruneExpiredAnalytics],
-  ['maintenance.uploads', cleanUpAbandonedUploads],
+  ['maintenance.uploads', cleanUpAllAbandonedUploads],
   ['maintenance.oauth-clients', pruneUnusedOauthClients],
   // 처음 한 번은 버킷 전체를 읽어 오래 걸린다. 마지막에 둔다.
   ['maintenance.images', runStoredImageMaintenance],

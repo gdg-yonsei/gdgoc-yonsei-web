@@ -46,6 +46,7 @@ import {
   UPLOAD_BYTES_PER_DAY,
   beginUpload,
   cleanUpAbandonedUploads,
+  cleanUpAllAbandonedUploads,
   rejectUpload,
 } from '@/lib/server/services/admin/images/lifecycle'
 import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
@@ -335,7 +336,40 @@ describe('MCP uploads', () => {
 
     await cleanUpAbandonedUploads(after(60 * 1000))
     expect(r2.deleteImage).toHaveBeenCalledTimes(2)
+  })
+
+  // 업로드 URL은 15분 동안 살아 있어, 지운 뒤에도 같은 키에 다시 올릴 수 있다. 바로 닫으면 그 파일을 아무도 지우지 않는다.
+  it('deletes a rejected upload again after its upload URL has expired', async () => {
+    const key = `projects/${crypto.randomUUID()}.png`
+    await beginUpload(
+      { userId },
+      { kind: 'presigned', objectKey: key, sizeBytes: 10, ttlMs: HOUR }
+    )
+    await rejectUpload({ objectKey: key }, key)
+    await cleanUpAbandonedUploads(after(60 * 1000))
+    expect((await recordOf(key))?.rejectedAt).toBeNull()
+
+    r2.deleteImage.mockClear()
+    await cleanUpAbandonedUploads(after(16 * 60 * 1000))
+    expect(r2.deleteImage).toHaveBeenCalledExactlyOnceWith(key)
     expect((await recordOf(key))?.rejectedAt).not.toBeNull()
+  })
+
+  it('leaves no expired upload behind in the daily clean-up', async () => {
+    for (let index = 0; index < 45; index += 1) {
+      await beginUpload(
+        { userId },
+        {
+          kind: 'presigned',
+          objectKey: `projects/${crypto.randomUUID()}.png`,
+          sizeBytes: 10,
+          ttlMs: HOUR,
+        }
+      )
+    }
+
+    await cleanUpAllAbandonedUploads(after(2 * HOUR))
+    expect(r2.deleteImage).toHaveBeenCalledTimes(45)
   })
 
   it('keeps a completed upload that was saved', async () => {
@@ -476,7 +510,7 @@ describe('saving while the cleanup runs', () => {
     ).resolves.toMatchObject({ ok: true })
 
     // 확인과 DB 저장 사이에 만료 시각이 지나도 객체는 남아 있어야 한다.
-    await cleanUpAbandonedUploads(after(HOUR))
+    await cleanUpAbandonedUploads(after(HOUR / 2))
     expect(r2.deleteImage).not.toHaveBeenCalled()
     const expiresAt = (await recordOf(key))!.expiresAt.getTime()
     expect(expiresAt).toBeGreaterThan(Date.now() + 23 * HOUR)
