@@ -16,7 +16,7 @@ import {
 } from '@/lib/server/analytics/collect/capacity'
 import {
   GLOBAL_RATE_LIMIT_KEY,
-  getCollectByteLimiter,
+  getCollectByteLimiters,
   getCollectGlobalRateLimiters,
   getCollectRateLimiter,
   getCollectSlots,
@@ -41,7 +41,7 @@ export type CollectDependencies = {
   store: typeof storeAnalyticsBatch
   rateLimiter: RateLimiter
   globalRateLimiters: RateLimiter[]
-  byteLimiter: RateLimiter
+  byteLimiters: { address: RateLimiter; site: RateLimiter }
   storage: Pick<StorageGauge, 'isFull' | 'noteDropped'>
   slots: ConcurrencyLimiter
   isInternal: (request: NextRequest) => Promise<boolean>
@@ -53,7 +53,7 @@ function defaultDependencies(): CollectDependencies {
     store: storeAnalyticsBatch,
     rateLimiter: getCollectRateLimiter(),
     globalRateLimiters: getCollectGlobalRateLimiters(),
-    byteLimiter: getCollectByteLimiter(),
+    byteLimiters: getCollectByteLimiters(),
     storage: getStorageGauge(),
     slots: getCollectSlots(),
     isInternal: hasApprovedSession,
@@ -144,11 +144,11 @@ export async function handleCollectRequest(
   if (isBotUserAgent(userAgent)) return noContent()
 
   const { events } = parsed.data
+  const cost = storageCost(events)
+  const address = rateLimitKey(getClientAddress(request.headers) ?? 'unknown')
   if (
-    !dependencies.rateLimiter.consume(
-      rateLimitKey(getClientAddress(request.headers) ?? 'unknown'),
-      events.length
-    )
+    !dependencies.rateLimiter.consume(address, events.length) ||
+    !dependencies.byteLimiters.address.consume(address, cost)
   ) {
     return noContent()
   }
@@ -158,10 +158,7 @@ export async function handleCollectRequest(
     !dependencies.globalRateLimiters.every((limiter) =>
       limiter.consume(GLOBAL_RATE_LIMIT_KEY, events.length)
     ) ||
-    !dependencies.byteLimiter.consume(
-      GLOBAL_RATE_LIMIT_KEY,
-      storageCost(Buffer.byteLength(body), events.length)
-    )
+    !dependencies.byteLimiters.site.consume(GLOBAL_RATE_LIMIT_KEY, cost)
   ) {
     dependencies.storage.noteDropped(now)
     warnDropped('Site-wide event limit reached', now)

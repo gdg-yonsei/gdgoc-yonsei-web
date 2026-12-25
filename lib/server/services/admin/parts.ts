@@ -186,6 +186,8 @@ async function loadPartDetail(partId: number) {
   const { usersToParts: memberships, generation, ...fields } = part
   return {
     ...fields,
+    /** 구성원 목록을 바꿀 때 `updatePart`에 돌려준다. */
+    version: savedVersionKey(fields.updatedAt),
     generationName: generation?.name ?? null,
     members: memberships.map((row) => ({
       ...toPublicUser(row.user),
@@ -221,7 +223,7 @@ export function partToInput(detail: PartDetail): PartInput {
     description: detail.description,
     displayOrder: detail.displayOrder,
     generationId: detail.generationsId ?? 0,
-    version: savedVersionKey(detail.updatedAt),
+    version: detail.version,
     membersList: detail.members
       .filter((member) => member.userType === 'Primary')
       .map((member) => member.id),

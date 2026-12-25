@@ -12,15 +12,20 @@ import { logger } from '@/lib/server/logger'
 const DAY_MS = 24 * 60 * 60 * 1000
 const MEASURE_INTERVAL_MS = 10 * 60 * 1000
 
-/** 하루에 저장하는 양(어림값). 페이지 조회 2만 번쯤이다. 평소 방문은 하루 수백 번이다. */
+/** 하루에 저장하는 양(어림값). 페이지 조회 4만 번쯤이다. 평소 방문은 하루 수백 번이다. */
 export const MAX_DAILY_BYTES = 200 * 1024 ** 2
+/** 그중 주소 하나가 쓸 수 있는 양. 한 곳에서 보낸 가짜 방문이 하루치를 다 써 모든 방문 기록을 멈추지 못하게 한다. */
+export const MAX_DAILY_BYTES_PER_ADDRESS = MAX_DAILY_BYTES / 10
 /** 분석 표 세 개와 인덱스의 전체 크기. 닿으면 정리할 때까지 수집을 멈춘다. */
 export const MAX_STORED_BYTES = 5 * 1024 ** 3
 const ALMOST_FULL = 0.8
 
-/** 배치 하나가 차지할 용량의 어림값. 경로는 세션·조회·인덱스에 거듭 저장되고 행마다 고정 비용이 있다. */
-export function storageCost(bodyBytes: number, events: number): number {
-  return bodyBytes * 2 + events * 400
+/**
+ * 배치 하나가 차지할 용량의 어림값. 경로는 세션·조회·인덱스에 거듭 저장되고 행마다 고정 비용이 있다.
+ * 받은 본문이 아니라 검증을 거친 이벤트로 잰다. 스키마가 버리는 값으로 부풀린 본문이 예산을 쓰지 않는다.
+ */
+export function storageCost(events: readonly unknown[]): number {
+  return Buffer.byteLength(JSON.stringify(events)) * 2 + events.length * 400
 }
 
 export type StorageNotice = 'full' | 'almost-full' | 'dropped'
@@ -34,12 +39,18 @@ export type StorageGauge = {
 }
 
 async function measureTables(): Promise<number> {
-  const [row] = await selectRows<{ bytes: number }>(
-    db,
-    sql`SELECT (pg_total_relation_size('analytics_sessions') + pg_total_relation_size('analytics_page_views')
-      + pg_total_relation_size('analytics_events'))::float8 AS bytes`
-  )
-  return row?.bytes ?? 0
+  return db.transaction(async (tx) => {
+    // 크기를 재려면 표의 잠금이 필요하다. VACUUM FULL이 도는 동안 수집 요청이 여기서 쌓이지 않게 한다.
+    await tx.execute(
+      sql`SELECT set_config('lock_timeout', '500ms', true), set_config('statement_timeout', '5s', true)`
+    )
+    const [row] = await selectRows<{ bytes: number }>(
+      tx,
+      sql`SELECT (pg_total_relation_size('analytics_sessions') + pg_total_relation_size('analytics_page_views')
+        + pg_total_relation_size('analytics_events'))::float8 AS bytes`
+    )
+    return row?.bytes ?? 0
+  })
 }
 
 export function createStorageGauge(options: {

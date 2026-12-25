@@ -31,6 +31,29 @@ describe('analytics migration', () => {
     expect(remaining.rows[0]?.count).toBe(0)
   })
 
+  // 세션당 조회 상한이 없던 때 한 세션에 쌓을 수 있던 양이다. 실패하면 배포가 멈춘다.
+  it('renumbers a session with more repeated views than a smallint can count', async () => {
+    const { client } = await createAnalyticsTestDb()
+    const session = '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e11'
+    await client.exec(`
+      drop index "analytics_page_views_sessionId_sequence_key";
+      create index "analytics_page_views_sessionId_sequence_idx" on analytics_page_views ("sessionId", sequence);
+      insert into analytics_sessions (id, "visitorId", "startedAt", "lastSeenAt", "isNewVisitor", "isInternal",
+        "landingPath", channel, "deviceType", browser, os, country)
+      values ('${session}', '${session}', now(), now(), true, false, '/ko', 'Direct', 'desktop', 'Chrome', 'macOS', 'KR');
+      insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale)
+      select gen_random_uuid(), '${session}', '${session}', now(), case n when 0 then 10000 else 1 end, '/ko', 'ko'
+      from generate_series(0, 30000) as n;
+    `)
+    await client.exec(
+      await readFile('drizzle/0041_analytics_unique_sequence.sql', 'utf8')
+    )
+    const { rows } = await client.query(
+      'select count(*)::int as views, count(distinct sequence)::int as numbers from analytics_page_views'
+    )
+    expect(rows).toEqual([{ views: 30_001, numbers: 30_001 }])
+  }, 30_000)
+
   it('renumbers repeated page views and masks contact links left by older code', async () => {
     const { client } = await createAnalyticsTestDb()
     const session = '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e11'

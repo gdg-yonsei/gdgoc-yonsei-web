@@ -64,7 +64,10 @@ function dependencies(
     store: vi.fn(async () => {}),
     rateLimiter: { consume: vi.fn(() => true) },
     globalRateLimiters: [{ consume: vi.fn(() => true) }],
-    byteLimiter: { consume: vi.fn(() => true) },
+    byteLimiters: {
+      address: { consume: vi.fn(() => true) },
+      site: { consume: vi.fn(() => true) },
+    },
     storage: { isFull: vi.fn(async () => false), noteDropped: vi.fn() },
     slots: createConcurrencyLimiter({ limit: 2, maxWaiting: 2 }),
     isInternal: vi.fn(async () => false),
@@ -250,16 +253,49 @@ describe('handleCollectRequest', () => {
 
   // 이벤트 수는 적어도 긴 값으로 채우면 하루에 1GB가 넘게 쌓였다.
   it('charges a site-wide byte budget and tells the admin page when it is used up', async () => {
-    const byteLimiter = { consume: vi.fn(() => false) }
-    const deps = dependencies({ byteLimiter })
-    const body = JSON.stringify(batch)
-    await handleCollectRequest(request(body), deps)
-    expect(byteLimiter.consume).toHaveBeenCalledWith(
+    const site = { consume: vi.fn(() => false) }
+    const deps = dependencies({
+      byteLimiters: { address: { consume: () => true }, site },
+    })
+    await handleCollectRequest(request(), deps)
+    expect(site.consume).toHaveBeenCalledWith(
       'all',
-      body.length * 2 + 400
+      JSON.stringify(batch.events).length * 2 + 400
     )
     expect(deps.store).not.toHaveBeenCalled()
     expect(deps.storage.noteDropped).toHaveBeenCalledTimes(1)
+  })
+
+  // 한 주소가 사이트 전체의 하루치를 다 쓰면 모든 방문 기록이 멈춘다.
+  it('stops one address before it can use up the budget of the whole site', async () => {
+    const byteLimiters = {
+      address: { consume: vi.fn(() => false) },
+      site: { consume: vi.fn(() => true) },
+    }
+    const deps = dependencies({ byteLimiters })
+    await handleCollectRequest(request(), deps)
+    expect(byteLimiters.address.consume).toHaveBeenCalledWith(
+      '203.0.113.7',
+      expect.any(Number)
+    )
+    expect(byteLimiters.site.consume).not.toHaveBeenCalled()
+    expect(deps.store).not.toHaveBeenCalled()
+  })
+
+  it('charges only what the schema keeps', async () => {
+    const costOf = async (body: object) => {
+      const deps = dependencies()
+      await handleCollectRequest(request(JSON.stringify(body)), deps)
+      return vi.mocked(deps.byteLimiters.site.consume).mock.calls[0]![1]
+    }
+    const [event] = batch.events
+    const plain = await costOf(batch)
+    await expect(
+      costOf({
+        junk: 'x'.repeat(5_000),
+        events: [{ ...event, junk: 'x'.repeat(5_000) }],
+      })
+    ).resolves.toBe(plain)
   })
 
   it('stops storing but keeps cleaning up when the tables are full', async () => {

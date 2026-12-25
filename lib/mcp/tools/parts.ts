@@ -55,7 +55,8 @@ export const partTools = [
   defineTool({
     name: 'get_part',
     title: 'Get part',
-    description: 'Returns a part with its members and their membership type.',
+    description:
+      'Returns a part with its members, their membership type and the version that update_part needs to replace the member lists.',
     scope: 'gyms:read',
     gate: [{ action: 'get', resource: 'partsPage' }],
     input: z.object({ partId }),
@@ -91,17 +92,34 @@ export const partTools = [
     name: 'update_part',
     title: 'Update part',
     description:
-      'Updates a part. Send only the fields to change; member lists replace the current Primary/Secondary members when given. Unless you are a LEAD, you can only add approved members who share one of your generations or who belong to no generation yet; current members can stay.',
+      'Updates a part. Send only the fields to change; member lists replace the current Primary/Secondary members when given, and need the version from the get_part call the lists are based on. Unless you are a LEAD, you can only add approved members who share one of your generations or who belong to no generation yet; current members can stay.',
     scope: 'gyms:write',
     gate: [{ action: 'put', resource: 'parts' }],
-    input: z.object({
-      partId,
-      name: partFields.name.optional(),
-      description: partFields.description.optional(),
-      displayOrder: partFields.displayOrder.optional(),
-      memberIds: memberIds.optional(),
-      doubleBoardMemberIds: doubleBoardMemberIds.optional(),
-    }),
+    input: z
+      .object({
+        partId,
+        name: partFields.name.optional(),
+        description: partFields.description.optional(),
+        displayOrder: partFields.displayOrder.optional(),
+        memberIds: memberIds.optional(),
+        doubleBoardMemberIds: doubleBoardMemberIds.optional(),
+        version: z
+          .string()
+          .optional()
+          .describe(
+            'Required with memberIds or doubleBoardMemberIds: the version get_part returned when you read the members.'
+          ),
+      })
+      // 목록은 통째로 바뀐다. 모델이 언제 읽은 목록인지 알아야 그사이에 뺀 사람이 다시 들어가지 않는다.
+      .refine(
+        ({ memberIds: members, doubleBoardMemberIds: doubles, version }) =>
+          version !== undefined || (!members && !doubles),
+        {
+          path: ['version'],
+          message:
+            'Call get_part first and pass its version together with the member lists.',
+        }
+      ),
     run: (
       actor,
       {
