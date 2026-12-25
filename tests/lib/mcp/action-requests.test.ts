@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** MCP의 승인·역할 변경·삭제가 요청으로만 남고, 웹에서 확정해야 한 번 실행되는지 메모리 Postgres로 확인한다. */
+/** MCP의 승인·역할 변경·삭제가 요청으로만 남고, 웹에서 확정해야 한 번 실행되는지 메모리 D1로 확인한다. */
 import { and, eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
