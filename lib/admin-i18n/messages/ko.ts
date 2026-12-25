@@ -328,6 +328,12 @@ export const ko = {
   analytics: '분석',
   analyticsDescription:
     '방문자가 공개 사이트를 어떻게 찾고 이용하는지 봅니다. 멤버 방문은 포함하지 않으면 빠집니다.',
+  analyticsStorageFull:
+    '분석 기록이 용량 상한에 닿아 새 방문을 저장하지 않고 있습니다. docs/architecture/analytics.md의 "용량 상한"을 보세요.',
+  analyticsStorageAlmostFull:
+    '분석 기록이 용량 상한의 80%를 넘었습니다. 상한에 닿으면 새 방문을 저장하지 않습니다.',
+  analyticsEventsDropped:
+    '최근 24시간 동안 사이트 전체 수집 한도에 닿아 일부 방문이 저장되지 않았습니다. 누군가 가짜 방문을 보내고 있을 수 있습니다.',
   analyticsTabOverview: '개요',
   analyticsTabAcquisition: '유입',
   analyticsTabEngagement: '참여',

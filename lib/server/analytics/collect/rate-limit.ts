@@ -2,6 +2,7 @@
 import 'server-only'
 
 import { isIPv6 } from 'node:net'
+import { MAX_DAILY_BYTES } from '@/lib/server/analytics/collect/capacity'
 import { createConcurrencyLimiter } from '@/lib/server/analytics/concurrency'
 
 /** `consume`은 비용을 차감하고 한도 안이면 true를 돌려준다. */
@@ -105,6 +106,17 @@ export function getCollectGlobalRateLimiters(): RateLimiter[] {
     }),
   ]
   return collectGlobalRateLimiters
+}
+
+let collectByteLimiter: RateLimiter | null = null
+
+/** 사이트 전체가 하루에 저장하는 양. 이벤트 수가 적어도 긴 값으로 채워 보내면 용량은 빨리 는다. */
+export function getCollectByteLimiter(): RateLimiter {
+  collectByteLimiter ??= createMemoryRateLimiter({
+    limit: MAX_DAILY_BYTES,
+    windowMs: 24 * 60 * 60 * 1000,
+  })
+  return collectByteLimiter
 }
 
 let collectSlots: ReturnType<typeof createConcurrencyLimiter> | null = null

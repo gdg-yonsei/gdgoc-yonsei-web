@@ -8,12 +8,14 @@
 2. 트래커(`lib/analytics/tracker/*`)는 조회·참여 시간·스크롤·클릭·Web Vitals를 큐에 모아 `sendBeacon`으로 `POST /api/pulse`에 보낸다.
 3. `lib/server/analytics/collect/handle-collect.ts`가 출처 → 크기(16KB, 넘으면 읽기를 멈춘다) → 스키마(배치 20개) → 봇 → 속도 제한 순으로 거른다. 거부해도 204다.
    - 속도 제한(`rate-limit.ts`): 주소당 분당 120 이벤트(IPv6는 `/64` 대역으로 묶는다), 사이트 전체 분당 3,000·하루 300,000 이벤트.
+   - 용량 상한(`capacity.ts`): 하루 약 200MB, 표 세 개를 합쳐 5GB. 아래 "용량 상한" 참고.
    - 저장은 동시에 4개까지만 돈다. 200개까지 기다리고 그 이상은 버린다.
    - 텍스트의 제어 문자는 공백으로 바꾼다. `mailto:`·`tel:` 클릭은 주소 없이 종류만 저장한다. User-Agent는 앞 512자만 본다.
 4. `store.ts`가 로그인 여부를 먼저 확인한 뒤, 한 트랜잭션으로 세션 upsert → 조회 insert → 참여 시간 `GREATEST` → 이벤트 insert를 한다.
    행은 id 순서로 한 번씩만 쓰고(`lock_timeout` 500ms, `statement_timeout`·`idle_in_transaction_session_timeout` 5초), 한 세션의 조회는 500개까지만 저장한다.
+   세션 안의 순번은 유일하다(유니크 인덱스). 탭 두 개를 함께 써서 순번이 겹치면 그 세션의 마지막 순번 뒤로 옮긴다.
    트랜잭션 안에서는 `tx`만 쓴다. 전역 `db` 쿼리를 기다리면 연결 풀이 멈춘다.
-5. 응답 뒤 하루 한 번(인스턴스별) 26개월 지난 세션을 지운다(`retention.ts`).
+5. 응답 뒤 하루 한 번(인스턴스별) `lib/server/maintenance.ts`가 정리를 돌린다. 26개월 지난 세션 삭제(`retention.ts`)가 그중 하나다.
 
 Web Vitals(LCP·INP·CLS·FCP·TTFB)는 `next/web-vitals`(약 3KB) 대신 `lib/analytics/tracker/web-vitals.ts`가 PerformanceObserver로 직접 잰다. 공개 사이트 홈 JS 예산(200,000B) 때문이다. 수집기 전체가 페이지당 약 3KB(gzip)다.
 
@@ -21,6 +23,28 @@ Web Vitals(LCP·INP·CLS·FCP·TTFB)는 `next/web-vitals`(약 3KB) 대신 `lib/a
 
 GPC 신호, 처리방침의 거부 버튼(`localStorage.gyms_optout = '1'`), `navigator.webdriver`(Playwright·자동화 브라우저).
 e2e에서 수집을 확인하려면 `tests/e2e/analytics-collection.spec.ts`처럼 `webdriver`를 덮어쓴다.
+
+## 용량 상한
+
+수집은 로그인 없이 받으므로 누구나 가짜 방문을 보낼 수 있다. 디스크가 차면 사이트 전체가 멈추므로 상한 두 개를 둔다(`lib/server/analytics/collect/capacity.ts`).
+
+| 상한                   | 닿으면                                                          |
+| ---------------------- | --------------------------------------------------------------- |
+| 하루 약 200MB(어림값)  | 24시간 창이 끝날 때까지 이벤트를 버린다                         |
+| 표와 인덱스를 합쳐 5GB | 크기가 줄 때까지 이벤트를 버린다. 크기는 10분에 한 번 다시 잰다 |
+
+이벤트를 버리거나 5GB의 80%를 넘으면 서버 로그(`analytics.collect`)와 분석 화면 위쪽에 알린다. 5GB에 닿았으면 원인을 보고 지운다.
+
+```sql
+-- 조회가 몰린 날과 유입 경로를 찾는다.
+SELECT "startedAt"::date, "referrerHost", count(*) FROM analytics_sessions GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 20;
+-- 가짜 세션을 지운다(조회·이벤트는 함께 지워진다). 조건은 위 결과에 맞춘다.
+DELETE FROM analytics_sessions WHERE "startedAt" >= '…' AND "startedAt" < '…' AND …;
+-- 지운 자리를 디스크에 돌려준다. 하는 동안 표가 잠기므로 수집과 분석 화면이 기다린다.
+VACUUM FULL analytics_events, analytics_page_views, analytics_sessions;
+```
+
+실제 방문만으로 상한에 닿으면 `MAX_DAILY_BYTES`·`MAX_STORED_BYTES`를 디스크 크기에 맞춰 올린다.
 
 ## 식별자
 

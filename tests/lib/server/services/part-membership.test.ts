@@ -8,7 +8,7 @@ import * as usersSchema from '@/db/schema/users'
 import * as usersToPartsSchema from '@/db/schema/users-to-parts'
 import { getAuthTestDb } from '@/tests/helpers/auth-test-db'
 
-const holder = vi.hoisted(() => ({ db: null as unknown }))
+const holder = vi.hoisted((): { db: unknown } => ({ db: null }))
 vi.mock('@/db', () => ({
   get db() {
     return holder.db
@@ -138,19 +138,19 @@ describe('saving part members', () => {
     const input = await openForm(core)
     const transaction = db.transaction.bind(db)
     // 권한 확인을 통과한 뒤, 저장하기 직전에 요청자가 기수에서 빠진다.
-    vi.spyOn(db, 'transaction').mockImplementationOnce((async (
-      work: Parameters<typeof transaction>[0]
-    ) => {
-      await db
-        .delete(usersToParts)
-        .where(
-          and(
-            eq(usersToParts.userId, 'core'),
-            eq(usersToParts.partId, otherPartId)
+    vi.spyOn(db, 'transaction').mockImplementationOnce(
+      async (work: Parameters<typeof transaction>[0]) => {
+        await db
+          .delete(usersToParts)
+          .where(
+            and(
+              eq(usersToParts.userId, 'core'),
+              eq(usersToParts.partId, otherPartId)
+            )
           )
-        )
-      return transaction(work)
-    }) as typeof db.transaction)
+        return transaction(work)
+      }
+    )
 
     await expect(
       updatePart(core, partId, { ...input, name: 'Taken over' })

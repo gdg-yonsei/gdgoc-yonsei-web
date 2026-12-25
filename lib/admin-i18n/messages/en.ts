@@ -336,6 +336,12 @@ export const en = {
   analytics: 'Analytics',
   analyticsDescription:
     'How visitors find and use the public site. Member visits are excluded unless you include them.',
+  analyticsStorageFull:
+    'New visits are not being recorded: the analytics tables reached their size limit. See "Size limits" in docs/architecture/analytics.md.',
+  analyticsStorageAlmostFull:
+    'The analytics tables are over 80% of their size limit. New visits stop being recorded when they are full.',
+  analyticsEventsDropped:
+    'Some visits of the last 24 hours were not recorded because the site-wide collection limit was reached. Someone may be sending fake visits.',
   analyticsTabOverview: 'Overview',
   analyticsTabAcquisition: 'Acquisition',
   analyticsTabEngagement: 'Engagement',
