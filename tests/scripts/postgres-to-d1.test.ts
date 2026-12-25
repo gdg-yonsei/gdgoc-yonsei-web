@@ -88,6 +88,25 @@ const check = () => withSource((source) => verify(source, (sql) => rows(sql)))
 beforeEach(emptyTables)
 
 describe('moving Postgres rows to D1', () => {
+  // 옮기기 전에 Worker가 요청을 받으면 같은 리소스를 다른 id로 이미 만들어 두었다.
+  it('replaces the resource the Worker already created', async () => {
+    await postgres.exec(
+      `insert into oauth_resource (id, identifier, name) values ('from-postgres', 'https://a.example/api/mcp', 'GYMS')`
+    )
+    try {
+      await rows(
+        `insert into oauth_resource (id, identifier, name) values ('from-worker', 'https://a.example/api/mcp', 'GYMS') returning id`
+      )
+      await move()
+      expect(await rows('select id from oauth_resource')).toEqual([
+        { id: 'from-postgres' },
+      ])
+      expect((await check()).problems).toEqual([])
+    } finally {
+      await postgres.exec('delete from oauth_resource')
+    }
+  })
+
   it('keeps every value the app reads', async () => {
     const statements = await move()
     const { db } = await getTestDb()

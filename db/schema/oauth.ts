@@ -76,7 +76,7 @@ export const oauthClient = sqliteTable(
   (table) => [index('oauth_client_userId_idx').on(table.userId)]
 )
 
-/** 토큰을 발급받을 수 있는 보호 리소스(`/api/mcp`). `scripts/prepare-auth.ts`가 빌드 전에 만든다. */
+/** 토큰을 발급받을 수 있는 보호 리소스(`/api/mcp`). Better Auth가 첫 요청 때 만든다. */
 export const oauthResource = sqliteTable('oauth_resource', {
   id: id(),
   identifier: text('identifier').notNull().unique(),

@@ -5,13 +5,12 @@
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
+import { D1_DATABASE } from '@/db/d1-database'
 
 const MIGRATIONS_DIR = path.join(process.cwd(), 'drizzle')
 
 /** 개발 서버(@cloudflare/vite-plugin)가 로컬 D1을 두는 곳. 시드와 e2e가 개발 서버와 같은 DB를 연다. */
 const LOCAL_STATE_DIR = path.join(process.cwd(), '.cloudflare/state/v3')
-/** `cloudflare.config.ts`의 D1 `id`. 로컬 파일 이름이 이 값으로 정해지므로 함께 바꾼다. */
-const LOCAL_DATABASE_ID = '00000000-0000-0000-0000-000000000000'
 
 /** `drizzle/*.sql`의 파일별 문장. 이름 순서다. 하위 폴더(postgres-archive)는 보지 않는다. */
 export async function readMigrations() {
@@ -60,7 +59,7 @@ export async function openMemoryD1() {
  * `wrangler d1 migrations apply`와 같은 표에 남겨, 둘 중 무엇으로 적용해도 두 번 실행되지 않는다.
  */
 export async function openLocalD1() {
-  const opened = await openD1(LOCAL_DATABASE_ID, LOCAL_STATE_DIR)
+  const opened = await openD1(D1_DATABASE.id, LOCAL_STATE_DIR)
   const { d1 } = opened
   await d1.exec(
     'CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)'

@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** 아무도 승인하지 않은 OAuth 클라이언트 등록의 정리와 개수 상한을 메모리 Postgres로 확인한다. */
+/** 아무도 승인하지 않은 OAuth 클라이언트 등록의 정리와 개수 상한을 메모리 D1로 확인한다. */
 import { eq, inArray, like } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { oauthClient, oauthConsent, oauthRefreshToken } from '@/db/schema/oauth'

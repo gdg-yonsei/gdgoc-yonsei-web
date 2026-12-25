@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** 이메일 변경 확인 흐름을 메모리 Postgres에서 실제 유일 제약·트랜잭션과 함께 확인한다. */
+/** 이메일 변경 확인 흐름을 메모리 D1에서 실제 유일 제약·트랜잭션과 함께 확인한다. */
 import { eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { users, type Role } from '@/db/schema/users'

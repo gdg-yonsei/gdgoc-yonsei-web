@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** `/api/auth` 라우트 핸들러를 메모리 Postgres에 붙여 실제 Better Auth 응답을 확인한다. */
+/** `/api/auth` 라우트 핸들러를 메모리 D1에 붙여 실제 Better Auth 응답을 확인한다. */
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { oauthClient, oauthConsent } from '@/db/schema/oauth'
@@ -47,6 +47,13 @@ function post(body: unknown, cookie?: string): RequestInit {
     body: JSON.stringify(body),
   }
 }
+
+// 적지 않으면 Better Auth가 실행 중의 process.env.NODE_ENV로 정한다. Worker에는 그 값이 없어 운영에서 제한이 꺼진다.
+it('decides itself whether sign-in is rate limited', async () => {
+  const { auth } = await import('@/auth')
+  expect(auth.options.rateLimit.enabled).toBe(false)
+  expect(auth.options.rateLimit.customStorage).toBeDefined()
+})
 
 describe('endpoints the app does not use', () => {
   it('keeps the session cookie helper honest: get-session sees the user', async () => {
@@ -203,7 +210,10 @@ describe('registrations from one address', () => {
         headers: { ...init.headers, 'cf-connecting-ip': address },
       })
     }
-    registrationsByAddress.consume('203.0.113.9', REGISTRATIONS_PER_ADDRESS - 1)
+    await registrationsByAddress.consume(
+      '203.0.113.9',
+      REGISTRATIONS_PER_ADDRESS - 1
+    )
 
     expect((await register('203.0.113.9')).status).toBe(201)
     const refused = await register('203.0.113.9')
