@@ -12,6 +12,7 @@ import {
   type Query,
   readTables,
   TIME_TYPES,
+  completionMark,
   sequenceStatements,
   tableStatements,
   verify,
@@ -45,6 +46,7 @@ beforeAll(async () => {
     delete from tags where name = 'gone';
     insert into oauth_client (id, "clientId", scopes, "redirectUris", metadata, "createdAt") values
       ('c', 'client', null, array['https://a.example/cb', 'say "hi", {ok}'], '{"n": 1.50, "s": "it''s"}', '2026-01-01');
+    insert into maintenance_tasks (name, result) values ('strip-image-metadata-v1', '{"rewritten": 3}');
     insert into mcp_action_request (id, "userId", "clientName", tool, input, status, "createdAt", "expiresAt") values
       ('11111111-0000-4000-8000-000000000001', 'u2', 'Claude', 'approve_member', '{"userId": "new", "role": "member", "a": {"z": 1, "b": [2, "é"]}}', 'pending', '2026-01-01', '2026-01-02');
     insert into analytics_sessions (id, "visitorId", "startedAt", "lastSeenAt", "isNewVisitor", "isInternal", "landingPath", channel, "deviceType", browser, os, country) values
@@ -317,6 +319,82 @@ describe('verifying the move', () => {
       )
     )
     expect(problems).toEqual(['1 rows point at a missing row'])
+  })
+})
+
+// 이 행이 있으면 앱이 이미지를 지우기 시작한다. 확인되지 않은 복사본에 있으면 옛 사이트가 쓰는 이미지가 지워진다.
+describe('the mark that the final copy is complete', () => {
+  const NOW = new Date('2026-12-31T01:02:03.004Z')
+  const mark = async () => {
+    const sql = completionMark(await check(), NOW)
+    if (sql) await rows(sql)
+    return sql
+  }
+  const stored = async () =>
+    (await getTestDb()).db.query.maintenanceTasks.findFirst({
+      where: (task, { eq }) => eq(task.name, 'postgres-copy'),
+    })
+
+  it('is not in the exported statements', async () => {
+    const statements = await move()
+    expect(statements.join()).not.toContain('postgres-copy')
+    expect(await stored()).toBeUndefined()
+    expect((await check()).marked).toBe(false)
+  })
+
+  it('is one finished task, written after a check that found no problem', async () => {
+    await move()
+    await mark()
+    expect(await stored()).toEqual({
+      name: 'postgres-copy',
+      cursor: null,
+      leaseUntil: null,
+      result: null,
+      updatedAt: NOW,
+      finishedAt: NOW,
+    })
+  })
+
+  it('is not made when the check found a problem', async () => {
+    await move()
+    await rows(`update "user" set name = 'x' where id = 'u2'`)
+    expect(await mark()).toBeNull()
+    expect(await stored()).toBeUndefined()
+  })
+
+  it('is reported but is not a difference when the check runs again', async () => {
+    await move()
+    await mark()
+    const again = await check()
+    expect(again).toMatchObject({ problems: [], marked: true })
+    expect(again.tables).toContainEqual({
+      name: 'maintenance_tasks',
+      source: 1,
+      target: 1,
+      same: true,
+    })
+    // 두 번 넣어도 처음 시각이 남는다.
+    await rows(completionMark(again, new Date())!)
+    expect((await stored())!.finishedAt).toEqual(NOW)
+  })
+
+  it('does not hide another extra task', async () => {
+    await move()
+    await rows(`insert into maintenance_tasks (name) values ('other')`)
+    expect((await check()).problems).toContain('maintenance_tasks: rows differ')
+  })
+
+  it('stops the export when Postgres already has a row of that name', async () => {
+    await postgres.exec(
+      `insert into maintenance_tasks (name) values ('postgres-copy')`
+    )
+    try {
+      await expect(move()).rejects.toThrow('postgres-copy')
+    } finally {
+      await postgres.exec(
+        `delete from maintenance_tasks where name = 'postgres-copy'`
+      )
+    }
   })
 })
 

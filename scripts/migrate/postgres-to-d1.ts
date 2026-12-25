@@ -6,8 +6,10 @@
  *   (D1에 마이그레이션을 적용한 뒤, 만들어진 파일을 이름 순서대로)
  *   wrangler d1 execute <DB> --remote --file <폴더>/01-user.sql
  *   wrangler d1 export <DB> --remote --output <폴더>/dump.sql
- *   POSTGRES_SOURCE_URL=… tsx scripts/migrate/postgres-to-d1.ts verify <폴더>/dump.sql
+ *   POSTGRES_SOURCE_URL=… tsx scripts/migrate/postgres-to-d1.ts verify <폴더>/dump.sql [--final]
  *
+ * 마지막 복사일 때만 `--final`을 붙인다. 다른 점이 없으면 `mark-complete.sql`이 생기고, 그것을 D1에 넣는 것이 맨 마지막
+ * 단계다. 그때부터 앱이 이미지를 지우는 정리를 시작한다. 연습할 때는 붙이지 않는다.
  * 내보낸 뒤 원본이 바뀌면 verify가 다르다고 하므로, 두 명령 사이에는 앱의 쓰기를 멈춰 둔다.
  * SQL 파일과 덤프에는 회원 정보와 토큰이 들어 있다. 이 스크립트가 만드는 폴더는 이 사용자만 열 수 있지만, wrangler는 덤프를
  * 누구나 읽을 수 있게 만든다. 그래서 덤프도 이 폴더에 두고 umask를 바꾼다. 끝나면 폴더를 지운다. 화면에는 개수만 찍는다.
@@ -15,15 +17,21 @@
 import { mkdir, open, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { parseArgs } from 'node:util'
 import postgres from 'postgres'
+import { D1_DATABASE } from '@/db/d1-database'
 import {
   type Query,
   TIME_TYPES,
+  completionMark,
   readTables,
   sequenceStatements,
   tableStatements,
   verify,
 } from './transfer'
+
+/** 폴더의 `숫자-표.sql`과 달리 숫자로 시작하지 않는다. 옮길 파일을 차례로 넣을 때 섞이지 않는다. */
+const MARK_FILE = 'mark-complete.sql'
 
 async function withSource<T>(run: (source: Query) => Promise<T>) {
   const url = process.env.POSTGRES_SOURCE_URL
@@ -91,43 +99,64 @@ async function exportFiles(folder: string) {
   })
 }
 
-async function verifyDump(file: string) {
+async function verifyDump(file: string, final: boolean) {
+  const markFile = path.join(path.dirname(file), MARK_FILE)
+  // 앞선 확인이 남긴 파일을 이번 결과로 착각하지 않게 먼저 지운다.
+  await rm(markFile, { force: true })
   const target = new DatabaseSync(':memory:', {
     enableForeignKeyConstraints: false,
   })
   target.exec(await readFile(file, 'utf8'))
-  const { tables, ties, problems } = await withSource((source) =>
+  const verification = await withSource((source) =>
     verify(source, (query) => Promise.resolve(target.prepare(query).all()))
   )
+  const { tables, ties, problems, marked } = verification
   for (const { name, source, target, same } of tables) {
     console.log(`${same ? 'ok  ' : 'DIFF'} ${name}: ${source} -> ${target}`)
   }
   for (const { column, count } of ties) {
     console.log(`note ${column}: ${count} times became equal in milliseconds`)
   }
+  if (marked) console.log('note D1 is already marked as the complete copy')
   for (const problem of problems) console.error(`FAIL ${problem}`)
-  if (problems.length > 0) process.exitCode = 1
+  const mark = completionMark(verification, new Date())
+  if (!mark) {
+    process.exitCode = 1
+  } else if (final) {
+    await writeStatements(markFile, [mark].values())
+    console.log(
+      `The copy is complete. Last step:\n  wrangler d1 execute ${D1_DATABASE.name} --remote --file ${markFile}`
+    )
+  } else {
+    console.log('This was a rehearsal: D1 is not marked as complete.')
+  }
 }
 
-const [command, target] = process.argv.slice(2)
+const {
+  positionals: [command, target],
+  values: { final },
+} = parseArgs({
+  allowPositionals: true,
+  options: { final: { type: 'boolean', default: false } },
+})
 const run =
-  command === 'export'
-    ? exportFiles
-    : command === 'verify'
-      ? verifyDump
+  target && command === 'export' && !final
+    ? exportFiles(target)
+    : target && command === 'verify'
+      ? verifyDump(target, final)
       : undefined
-if (!run || !target) {
+if (!run) {
   console.error(
     [
       'Usage: umask 077, then',
       '  postgres-to-d1.ts export <new folder>',
-      '  postgres-to-d1.ts verify <new folder>/dump.sql',
+      '  postgres-to-d1.ts verify <new folder>/dump.sql [--final]',
       'The files hold personal data: keep the D1 dump inside that folder.',
     ].join('\n')
   )
   process.exit(1)
 }
-run(target).catch((error: unknown) => {
+run.catch((error: unknown) => {
   // Postgres 오류의 `detail`에는 값이 들어 있을 수 있어 메시지만 남긴다.
   console.error(error instanceof Error ? error.message : 'Unexpected error')
   process.exit(1)

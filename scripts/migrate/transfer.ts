@@ -67,6 +67,12 @@ const ORDERED_BY_TIME: Record<string, string[]> = {
   user: ['createdAt', 'updatedAt'],
 }
 
+/**
+ * 마지막 복사가 끝났다는 표시인 `maintenance_tasks` 행의 이름. 앱은 이 행이 있어야 이미지를 지우는 정리를 시작한다
+ * (lib/server/maintenance.ts). 확인되지 않은 복사본으로 지우면 옛 사이트가 쓰는 이미지가 없어진다.
+ */
+const COPY_MARK = 'postgres-copy'
+
 const quoted = (name: string) => `"${name}"`
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`
 
@@ -172,6 +178,13 @@ async function* readRows(source: Query, table: Table): AsyncGenerator<Row> {
   )) {
     yield table.columns.map((column, i) => {
       const value = row[`c${i}`] as string | null
+      if (
+        table.name === 'maintenance_tasks' &&
+        column.name === 'name' &&
+        value === COPY_MARK
+      ) {
+        throw new Error(`maintenance_tasks already has a ${COPY_MARK} row`)
+      }
       // 앱은 기다리는 요청을 저장된 글자로 찾는다. jsonb의 글자는 띄어쓰기와 키 순서가 앱이 쓴 것과 다르다.
       return table.name === 'mcp_action_request' && column.name === 'input'
         ? canonicalJson(JSON.parse(value!))
@@ -322,13 +335,30 @@ export type Verification = {
   problems: string[]
   /** 밀리초로 줄이며 같은 시각이 된 값의 수. 정렬에서 앞뒤가 바뀔 수 있을 뿐 데이터는 맞다. */
   ties: { column: string; count: number }[]
+  /** D1에 복사가 끝났다는 표시가 이미 있다. 원본에는 없는 행이지만 차이로 세지 않는다. */
+  marked: boolean
+}
+
+/** 복사가 끝났다고 표시하는 문장. 확인에서 문제가 하나라도 나왔으면 만들지 않는다. */
+export function completionMark(
+  { problems }: Verification,
+  now: Date
+): string | null {
+  if (problems.length > 0) return null
+  const at = now.getTime()
+  return `insert into maintenance_tasks ("name", "updatedAt", "finishedAt") values (${literal(COPY_MARK)}, ${at}, ${at}) on conflict ("name") do nothing`
 }
 
 export async function verify(
   source: Query,
   target: Query
 ): Promise<Verification> {
-  const result: Verification = { tables: [], problems: [], ties: [] }
+  const result: Verification = {
+    tables: [],
+    problems: [],
+    ties: [],
+    marked: false,
+  }
   const tables = await readTables(source)
 
   for (const table of tables) {
@@ -343,9 +373,14 @@ export async function verify(
         )
       )
     }
-    const targetRows = await target(
+    let targetRows = await target(
       `select ${columns.map((column) => quoted(column.name)).join(', ')} from ${quoted(name)}`
     )
+    if (name === 'maintenance_tasks') {
+      const moved = targetRows.filter((row) => row.name !== COPY_MARK)
+      result.marked = moved.length < targetRows.length
+      targetRows = moved
+    }
     const sameText =
       contentHash(sourceHashes) ===
       contentHash(
