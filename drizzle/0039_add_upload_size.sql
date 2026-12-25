@@ -1,0 +1,1 @@
+ALTER TABLE "mcp_image_upload" ADD COLUMN "sizeBytes" bigint;

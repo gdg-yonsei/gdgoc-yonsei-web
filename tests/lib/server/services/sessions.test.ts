@@ -31,6 +31,10 @@ vi.mock('@/db', () => ({
 }))
 vi.mock('@/lib/server/after-response', () => ({ runAfterResponse }))
 const r2 = vi.hoisted(() => ({ headImage: vi.fn(), readImageHead: vi.fn() }))
+// 저장 확인은 업로드 기록의 만료를 미룬다. 기록과 정리는 upload-lifecycle.test.ts가 실제 DB로 검증한다.
+vi.mock('@/lib/server/uploads/upload-records', () => ({
+  holdUploadsForSave: vi.fn(async () => []),
+}))
 vi.mock('@/lib/server/storage/r2', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/storage/r2')>()),
   ...r2,

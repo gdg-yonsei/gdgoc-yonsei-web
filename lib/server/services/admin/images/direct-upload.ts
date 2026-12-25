@@ -90,6 +90,7 @@ export async function createImageUpload(
   const started = await beginUpload(actor, {
     kind: 'presigned',
     objectKey,
+    sizeBytes: input.sizeBytes,
     ttlMs: UPLOAD_TOKEN_TTL_SECONDS * 1000,
   })
   if (!started.ok) return started

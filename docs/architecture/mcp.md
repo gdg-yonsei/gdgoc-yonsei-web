@@ -159,7 +159,7 @@ MCP 클라이언트 ──► POST /api/mcp (토큰 없음) ─► 401 + WWW-Aut
 - 셸이 있는 클라이언트: `create_image_upload` → `curl`로 PUT → `complete_image_upload`(크기·매직 바이트 확인 후 공개 URL).
 - 셸이 없는 클라이언트: `import_image_from_url`이 공개 https 이미지를 R2로 스트리밍한다.
 - 허용 형식: jpg, jpeg, png, webp, gif, avif. SVG는 거부.
-- 한도: 사용자당 시간당 100회(실패·거절 포함). 넘으면 `RATE_LIMITED`.
+- 한도: 사용자당 시간당 100회(실패·거절 포함), 24시간 합계 10GB(웹 업로드와 합산). 넘으면 `RATE_LIMITED`.
 
 ## 연결 관리
 

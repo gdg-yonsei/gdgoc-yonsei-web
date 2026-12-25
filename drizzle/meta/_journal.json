@@ -274,6 +274,13 @@
       "when": 1792015095741,
       "tag": "0038_add_analytics",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798157079979,
+      "tag": "0039_add_upload_size",
+      "breakpoints": true
     }
   ]
 }
