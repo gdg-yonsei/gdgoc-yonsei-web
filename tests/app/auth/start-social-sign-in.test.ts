@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { signInSocial, requestHeaders, options } = vi.hoisted(() => {
-  const options: { advanced?: { ipAddress: { disableIpTracking: boolean } } } =
-    {}
+  const options: {
+    advanced?: {
+      ipAddress: { disableIpTracking?: boolean; ipAddressHeaders?: string[] }
+    }
+  } = {}
   return {
     signInSocial: vi.fn(),
     requestHeaders: { value: new Headers() },
@@ -22,17 +25,18 @@ vi.mock('next/navigation', () => ({
   },
 }))
 
+import { ipAddressOptions } from '@/lib/server/client-address'
 import { startSocialSignIn } from '@/app/(admin)/auth/sign-in/sign-in-options/start-social-sign-in'
 
 function from(ip: string) {
-  requestHeaders.value = new Headers({ 'x-forwarded-for': ip })
+  requestHeaders.value = new Headers({ 'cf-connecting-ip': ip })
 }
 
 describe('startSocialSignIn', () => {
   beforeEach(() => {
     signInSocial.mockReset()
     signInSocial.mockResolvedValue({ url: 'https://github.com/login/oauth' })
-    delete options.advanced
+    options.advanced = { ipAddress: ipAddressOptions }
   })
 
   it('starts the provider login and redirects to it', async () => {

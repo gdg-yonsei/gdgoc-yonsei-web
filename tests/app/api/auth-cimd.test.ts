@@ -216,7 +216,7 @@ describe('metadata fetches started by strangers', () => {
       code_challenge_method: 'S256',
     })
     const response = await call(`/oauth2/authorize?${query.toString()}`, {
-      headers: { 'x-forwarded-for': address },
+      headers: { 'cf-connecting-ip': address },
     })
     return response.status
   }
