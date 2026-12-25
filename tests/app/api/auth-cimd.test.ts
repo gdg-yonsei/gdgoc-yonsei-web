@@ -27,6 +27,11 @@ const FIRST = 'https://client.example/callback'
 const SECOND = 'https://client.example/other-callback'
 const MOVED = 'https://moved.example/callback'
 
+// 호출 한도는 모듈을 읽을 때의 Date.now를 잡아 두므로, 읽기 전에 앞당길 수 있는 시계로 바꾼다.
+let clockOffset = 0
+const realNow = Date.now.bind(Date)
+vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockOffset)
+
 // DB에 마이그레이션을 적용하고 인증 모듈을 읽는 데 몇 초가 걸린다. 첫 테스트의 제한 시간에 넣지 않는다.
 beforeAll(async () => {
   await getAuthTestDb()
@@ -189,5 +194,73 @@ describe('client metadata document changes', () => {
     const next = await authorize(cookie, SECOND)
     expect(next.searchParams.get('code')).toBeTruthy()
     expect((await grants(userId)).consents).toBe(1)
+  })
+})
+
+// 로그인하지 않은 방문자가 아무 URL이나 client_id로 보내면 서버가 그 문서를 받으러 간다.
+// 그 요청이 받기 한도를 다 써도 이미 승인된 앱은 계속 연결돼야 한다.
+describe('metadata fetches started by strangers', () => {
+  // 한도는 1분 창으로 센다. 테스트마다 새 창에서 시작한다.
+  beforeEach(() => {
+    clockOffset += 5 * 60_000
+    publish([FIRST])
+  })
+
+  /** 모르는 클라이언트로 인가를 요청한다. 문서가 없으므로 받아들여지지는 않는다. */
+  async function strangerStatus(clientId: string, address: string) {
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: FIRST,
+      code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+      code_challenge_method: 'S256',
+    })
+    const response = await call(`/oauth2/authorize?${query.toString()}`, {
+      headers: { 'x-forwarded-for': address },
+    })
+    return response.status
+  }
+
+  it('leave room for an approved client when they come from everywhere', async () => {
+    const { cookie } = await signInTestUser('LEAD')
+    await allow(cookie, await authorize(cookie, FIRST))
+
+    for (let i = 0; i < 130; i += 1) {
+      await strangerStatus(
+        `https://host-${i % 10}.example/${i}`,
+        `203.0.113.${i}`
+      )
+    }
+
+    const next = await authorize(cookie, FIRST)
+    expect(next.searchParams.get('code')).toBeTruthy()
+  })
+
+  it('leave room for an approved client on the same host', async () => {
+    const { cookie } = await signInTestUser('LEAD')
+    await allow(cookie, await authorize(cookie, FIRST))
+
+    for (let i = 0; i < 40; i += 1) {
+      await strangerStatus(`https://client.example/${i}`, `203.0.113.${i}`)
+    }
+
+    const next = await authorize(cookie, FIRST)
+    expect(next.searchParams.get('code')).toBeTruthy()
+  })
+
+  it('cannot keep others from connecting a new client from one address', async () => {
+    const statuses: number[] = []
+    for (let i = 0; i < 60; i += 1) {
+      statuses.push(
+        await strangerStatus(
+          `https://host-${i % 10}.example/${i}`,
+          '203.0.113.1'
+        )
+      )
+    }
+    expect(statuses.at(-1)).toBe(429)
+    expect(
+      await strangerStatus('https://other.example/new', '203.0.113.2')
+    ).not.toBe(429)
   })
 })

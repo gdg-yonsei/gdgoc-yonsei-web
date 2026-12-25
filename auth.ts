@@ -8,7 +8,7 @@ import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { passkey } from '@better-auth/passkey'
 import { jwt } from 'better-auth/plugins/jwt'
 import { mcp } from '@better-auth/mcp'
-import { cimd } from '@better-auth/cimd'
+import { createCimdClientDiscovery } from '@better-auth/cimd'
 import { fetchClientMetadataResource } from '@better-auth/cimd/node'
 import { headers } from 'next/headers'
 import { cache } from 'react'
@@ -31,6 +31,7 @@ import {
 } from '@/db/schema/oauth'
 import { ipAddressOptions } from '@/lib/server/client-address'
 import { getAuthEnv } from '@/lib/server/env-core'
+import { reserveFetchesForApprovedClients } from '@/lib/mcp/client-discovery'
 import {
   registrationRejection,
   withLoopbackApplicationType,
@@ -167,16 +168,23 @@ export const auth = betterAuth({
       accessTokenExpiresIn: MCP_ACCESS_TOKEN_TTL,
       refreshTokenExpiresIn: MCP_REFRESH_TOKEN_TTL,
       scopeExpirations: { 'gyms:admin': MCP_ADMIN_ACCESS_TOKEN_TTL },
-    }),
-    cimd({
-      fetchClientMetadataResource,
-      metadataProfile: 'mcp-2026-07-28',
-      onClientRefreshed: ({ client, previousClient }) =>
-        revokeGrantsOnRedirectChange(
-          client.clientId,
-          previousClient.redirectUris ?? [],
-          client.redirectUris ?? []
-        ),
+      // `cimd()` 플러그인이 하는 등록과 같다. 문서를 받는 단계를 감싸려고 직접 넣는다.
+      extensions: [
+        {
+          clientDiscovery: reserveFetchesForApprovedClients(
+            createCimdClientDiscovery({
+              fetchClientMetadataResource,
+              metadataProfile: 'mcp-2026-07-28',
+              onClientRefreshed: ({ client, previousClient }) =>
+                revokeGrantsOnRedirectChange(
+                  client.clientId,
+                  previousClient.redirectUris ?? [],
+                  client.redirectUris ?? []
+                ),
+            })
+          ),
+        },
+      ],
     }),
     // 반드시 마지막에 둔다. 그래야 Better Auth가 설정한 응답 쿠키가 Route Handler뿐 아니라
     // Next.js Server Action 응답에도 복사된다.

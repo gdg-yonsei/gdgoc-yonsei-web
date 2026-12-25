@@ -35,6 +35,7 @@ MCP 클라이언트(Claude.ai·Claude Desktop 커넥터, Claude Code, Codex, Cha
   커스텀 스킴은 가능). `backchannel_logout_uri`와 지나치게 긴 필드·목록도 거절한다.
 - 동의 행에는 redirect 대상이 없다. 그래서 redirect 대상(https origin, 루프백, 커스텀 스킴)이 둘 이상인
   클라이언트는 저장된 동의를 조용히 재사용하지 않고 매번 동의 화면을 거친다.
+- CIMD 문서 받기에는 1분 한도가 있다. 승인한 멤버가 있는 클라이언트의 몫을 남겨 두고, 처음 보는 클라이언트는 주소·호스트별로 적게 받는다(넘으면 `temporarily_unavailable`).
 - CIMD 문서의 redirect 대상이 바뀌면 그 클라이언트의 동의를 지우고 토큰을 폐기한다.
 - 클라이언트 생성·수정·삭제·비밀 재발급 엔드포인트는 닫혀 있다(`disabledPaths`).
 

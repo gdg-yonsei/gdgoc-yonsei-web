@@ -170,6 +170,7 @@ Better Auth의 `jwt()` + `@better-auth/mcp` + `@better-auth/cimd` 플러그인�
 - 액세스 토큰: JWT, `/api/mcp`에만 쓸 수 있게 audience가 묶여 있다. 수명 1시간(`gyms:admin` 포함 시 15분).
 - 리프레시 토큰: 30일.
 - 클라이언트 등록: 동적 등록(DCR) 또는 CIMD(클라이언트 id가 메타데이터 URL). DCR은 before 훅에서 redirect 호스트, back-channel logout, 필드 크기를 검사한다.
+  CIMD 문서를 받는 횟수는 모두가 나눠 쓰므로, 멤버가 승인한 적 없는 클라이언트는 그 일부만 쓴다(`lib/mcp/client-discovery.ts`).
 - 동의 화면: `/auth/mcp-consent`: 역할로 실제 쓸 수 있는 스코프만 체크박스로 보여 준다(`gyms:admin`은 꺼진 채로 시작). 동의는 redirect 대상에 묶인다.
 
 자세한 흐름과 도구 목록은 [`mcp.md`](./mcp.md).
