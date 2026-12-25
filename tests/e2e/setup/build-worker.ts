@@ -16,4 +16,5 @@ const config = JSON.parse(readFileSync(CONFIG, 'utf8')) as {
 }
 config.env.BETTER_AUTH_URL = { type: 'secret' }
 config.env.NEXT_PUBLIC_SITE_URL = { type: 'secret' }
+config.env.RESEND_BASE_URL = { type: 'secret' }
 writeFileSync(CONFIG, JSON.stringify(config))

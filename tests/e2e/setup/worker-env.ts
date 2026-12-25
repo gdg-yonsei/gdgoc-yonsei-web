@@ -15,6 +15,9 @@ export const E2E_STATE_DIR = path.resolve(
   E2E_PORT.toString()
 )
 
+export const FAKE_RESEND_PORT = E2E_PORT + 400
+export const FAKE_RESEND_URL = `http://localhost:${FAKE_RESEND_PORT.toString()}`
+
 export const E2E_AUTH_SECRET = 'test-secret-at-least-32-characters-long'
 
 export const E2E_WORKER_ENV = {
@@ -31,6 +34,8 @@ export const E2E_WORKER_ENV = {
   R2_SECRET_KEY: 'test-secret-key',
   R2_BUCKET_NAME: 'test-bucket',
   RESEND_API_KEY: 'test-resend-key',
+  // resend SDK가 읽는 이름이다. 배포 설정에는 없다(build-worker.ts가 e2e 빌드에만 더한다).
+  RESEND_BASE_URL: FAKE_RESEND_URL,
   // Search Console은 연결하지 않는다. 셸에 값이 있어도 넘기지 않는다.
   GSC_CLIENT_EMAIL: undefined,
   GSC_PRIVATE_KEY: undefined,

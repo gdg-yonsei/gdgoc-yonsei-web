@@ -56,3 +56,45 @@ export async function openDeleteModalAndCancel(page: Page) {
   ).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
 }
+
+export const localizedSessionsListPath = /\/(?:en|ko)\/admin\/sessions$/
+
+/** 세션 만들기 화면을 채워 저장하고 목록으로 돌아온다. */
+export async function createSession(
+  page: Page,
+  sessionName: string,
+  { partId, participantId }: { partId: number; participantId: string }
+) {
+  await page.goto('/admin/sessions/create', { waitUntil: 'domcontentloaded' })
+  await page.locator('input[name="name"]').fill(sessionName)
+  await page
+    .getByRole('tab', { name: /^(Korean|한국어)/ })
+    .nth(0)
+    .click()
+  await page.locator('input[name="nameKo"]').fill('CRUD 세션')
+  await page.locator('input[name="location"]').fill('Room 501')
+  await page
+    .getByRole('tab', { name: /^(Korean|한국어)/ })
+    .nth(1)
+    .click()
+  await page.locator('input[name="locationKo"]').fill('501호')
+  await page.locator('textarea[name="description"]').fill('Session description')
+  await page
+    .getByRole('tab', { name: /^(Korean|한국어)/ })
+    .nth(2)
+    .click()
+  await page.locator('textarea[name="descriptionKo"]').fill('세션 설명입니다.')
+  await page.locator('input[name="maxCapacity"]').fill('20')
+  await page.locator('input[name="startAt"]').fill('2027-03-20T10:00')
+  await page.locator('input[name="endAt"]').fill('2027-03-20T12:00')
+
+  await setHiddenInputValue(page, 'partId', partId.toString())
+  await setHiddenInputValue(
+    page,
+    'participantId',
+    JSON.stringify([participantId])
+  )
+
+  await page.getByRole('button', { name: 'Submit' }).click()
+  await expect(page).toHaveURL(localizedSessionsListPath)
+}

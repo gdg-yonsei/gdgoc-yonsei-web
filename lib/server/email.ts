@@ -32,14 +32,18 @@ export async function sendEmails(
     return
   }
 
-  const { Resend } = await import('resend')
+  const [{ Resend }, { renderMailHtml }] = await Promise.all([
+    import('resend'),
+    import('@/lib/server/mail-html'),
+  ])
   const resend = new Resend(getResendEnv().RESEND_API_KEY)
 
   await Promise.all(
-    messages.map(async (message) => {
+    messages.map(async ({ react, ...message }) => {
       const { error } = await resend.emails.send({
         from: EMAIL_SENDER,
         ...message,
+        html: await renderMailHtml(react),
       })
       if (error) {
         logger.error('email.send', new Error(error.name), {
