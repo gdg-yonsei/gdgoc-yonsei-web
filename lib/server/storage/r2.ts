@@ -24,6 +24,7 @@ import {
   logSkippedRemoval,
   mayRemoveImages,
 } from '@/lib/server/storage/removal-gate'
+import { recordRemovedImages } from '@/lib/server/uploads/upload-records'
 
 /** 사전 서명 업로드 URL 유효 시간(초). 웹과 MCP 모두 크기·형식을 서명에 넣고 15분만 연다. */
 export const PRESIGNED_UPLOAD_TTL_SECONDS = 900
@@ -215,7 +216,7 @@ export async function deleteImage(key: string): Promise<void> {
 }
 
 // 삭제 요청 실패는 예외 대신 false다. true는 요청 처리만 뜻하며 모든 객체 삭제를 보장하지 않는다.
-// 아직 지울 수 없어 남긴 것도 실패가 아니라 true다. 전환한 뒤 고아 정리가 다룬다.
+// 아직 지울 수 없어 남긴 것도 실패가 아니라 true다. 적어 두면 전환한 뒤 업로드 정리가 지운다. 적지 못하면 false다.
 export async function deleteImages(keys: readonly string[]): Promise<boolean> {
   if (keys.length === 0) {
     return true
@@ -224,6 +225,7 @@ export async function deleteImages(keys: readonly string[]): Promise<boolean> {
   try {
     if (!(await mayRemoveImages())) {
       logSkippedRemoval(keys.length)
+      await recordRemovedImages(keys)
       return true
     }
     await r2Client.send(
@@ -275,17 +277,16 @@ export async function deleteRemovedImages({
     ),
   ]
   if (imageKeys.length === 0) return
-  if (!(await mayRemoveImages())) {
-    logSkippedRemoval(imageKeys.length)
-    return
-  }
 
   const referencedKeys = await findReferencedKeys(imageKeys)
-  await Promise.all(
-    imageKeys
-      .filter((imageKey) => !referencedKeys.has(imageKey))
-      .map((imageKey) => deleteImage(imageKey))
-  )
+  const unusedKeys = imageKeys.filter((key) => !referencedKeys.has(key))
+  if (unusedKeys.length === 0) return
+  if (!(await mayRemoveImages())) {
+    logSkippedRemoval(unusedKeys.length)
+    await recordRemovedImages(unusedKeys)
+    return
+  }
+  await Promise.all(unusedKeys.map((imageKey) => deleteImage(imageKey)))
 }
 
 // 5MB 파트(R2의 최소 크기)를 하나씩 스트리밍한다. maxBytes 초과 시 abort하고 미완성 멀티파트도 정리한다.

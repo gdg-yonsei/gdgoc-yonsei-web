@@ -16,11 +16,15 @@ vi.mock('@/lib/server/env', () => ({
   getImageEnv: () => ({ NEXT_PUBLIC_IMAGE_URL: 'https://cdn.example/' }),
 }))
 
-import { sql } from 'drizzle-orm'
+import { isNull, sql } from 'drizzle-orm'
 import { maintenanceTasks } from '@/db/schema/maintenance-tasks'
+import { mcpImageUpload } from '@/db/schema/mcp-image-upload'
+import { users } from '@/db/schema/users'
 import { completionMark } from '@/scripts/migrate/transfer'
 
 const { db } = await getTestDb()
+const HOUR = 60 * 60 * 1000
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const KEY = 'projects/4ef0a326-52ec-4da5-b204-9a67c7332a0f.webp'
 const sent = () =>
   r2.send.mock.calls.map(([command]) => command.constructor.name)
@@ -31,8 +35,16 @@ async function load() {
   return {
     ...(await import('@/lib/server/storage/removal-gate')),
     ...(await import('@/lib/server/storage/r2')),
+    ...(await import('@/lib/server/services/admin/images/lifecycle')),
   }
 }
+
+const url = (key: string) => `https://cdn.example/${key}`
+const deleted = () =>
+  r2.send.mock.calls
+    .map(([command]) => command as { input: { Key: string } })
+    .filter((command) => command.constructor.name === 'DeleteObjectCommand')
+    .map((command) => command.input.Key)
 
 async function markComplete() {
   const mark = completionMark(
@@ -100,6 +112,111 @@ describe('without the completion mark', () => {
     expect(await mayRemoveImages()).toBe(false)
     restore()
     expect(await mayRemoveImages()).toBe(true)
+  })
+})
+
+// 지운 사진은 공개 주소에서도 없어져야 한다. 막혀 있는 동안 지운 것은 표시가 생긴 뒤 업로드 정리가 이어서 지운다.
+describe('images removed while the bucket is locked', () => {
+  const PHOTO = 'users/u1/4ef0a326-52ec-4da5-b204-9a67c7332a0f.webp'
+  const REPLACED = 'sessions/4ef0a326-52ec-4da5-b204-9a67c7332a0f.webp'
+
+  it.each([0, HOUR])(
+    'are deleted by the cleanup once the mark is there, %i ms later',
+    async (wait) => {
+      const images = await load()
+      expect(await images.deleteImages([KEY, PHOTO])).toBe(true)
+      await images.deleteRemovedImages({
+        previousImages: [url(REPLACED)],
+        nextImages: [],
+        prefix: 'sessions',
+        findReferencedKeys: () => Promise.resolve(new Set()),
+      })
+      await images.cleanUpAllAbandonedUploads(new Date(Date.now() + 1000))
+      expect(sent()).toEqual([])
+
+      await markComplete()
+      await images.cleanUpAllAbandonedUploads(
+        new Date(Date.now() + 1000 + wait)
+      )
+      expect(deleted().sort()).toEqual([KEY, REPLACED, PHOTO].sort())
+      const open = await db
+        .select()
+        .from(mcpImageUpload)
+        .where(isNull(mcpImageUpload.rejectedAt))
+      // 15분이 안 된 기록은 다른 업로드와 똑같이 다음 정리가 닫는다.
+      expect(open).toHaveLength(wait ? 0 : 3)
+    }
+  )
+
+  it('are kept when a row uses them again', async () => {
+    const images = await load()
+    await images.deleteImages([PHOTO])
+    await db.insert(users).values({
+      id: 'u1',
+      name: 'A',
+      email: 'a@example.com',
+      image: url(PHOTO),
+    })
+    await markComplete()
+    r2.send.mockImplementation(async (command) =>
+      command.constructor.name === 'GetObjectCommand'
+        ? { Body: { transformToByteArray: async () => PNG } }
+        : { ContentLength: 8, ETag: '"e"' }
+    )
+    await images.cleanUpAllAbandonedUploads(new Date(Date.now() + HOUR))
+    expect(deleted()).toEqual([])
+  })
+
+  it('are not recorded when a row still uses them', async () => {
+    const images = await load()
+    await images.deleteRemovedImages({
+      previousImages: [url(KEY)],
+      nextImages: [],
+      prefix: 'projects',
+      findReferencedKeys: (keys) => Promise.resolve(new Set(keys)),
+    })
+    expect(await db.select().from(mcpImageUpload)).toEqual([])
+  })
+
+  it('are found again when their upload record was already closed', async () => {
+    const old = new Date(Date.now() - 24 * HOUR)
+    await db.insert(mcpImageUpload).values({
+      kind: 'copy',
+      objectKey: KEY,
+      createdAt: old,
+      expiresAt: old,
+      completedAt: old,
+      claimedAt: old,
+      rejectedAt: old,
+    })
+    const images = await load()
+    await images.deleteImages([KEY])
+    await images.deleteImages([KEY])
+    await markComplete()
+    await images.cleanUpAllAbandonedUploads(new Date(Date.now() + 1000))
+    expect(deleted()).toEqual([KEY])
+  })
+
+  // 열린 기록의 객체는 정리가 이미 맡고 있다. 저장하려고 미뤄 둔 만료를 당기면 안 된다.
+  it('leave an open upload record as it is', async () => {
+    const expiresAt = new Date(Date.now() + HOUR)
+    await db.insert(mcpImageUpload).values({
+      kind: 'web',
+      objectKey: KEY,
+      expiresAt,
+      completedAt: new Date(),
+    })
+    const before = await db.select().from(mcpImageUpload)
+    await (await load()).deleteImages([KEY])
+    expect(await db.select().from(mcpImageUpload)).toEqual(before)
+  })
+
+  // false면 부른 쪽이 키를 로그에 남긴다.
+  it('are reported as not removed when they cannot be recorded', async () => {
+    const images = await load()
+    const restore = failQueries(/mcp_image_upload/)
+    expect(await images.deleteImages([KEY])).toBe(false)
+    restore()
   })
 })
 

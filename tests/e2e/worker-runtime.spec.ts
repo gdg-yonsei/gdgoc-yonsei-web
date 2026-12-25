@@ -15,7 +15,13 @@ test('the built Worker runs its dependencies in production mode', async ({
 test('a host other than the real address stays out of search results', async ({
   request,
 }) => {
-  for (const path of ['/en', '/robots.txt', '/en/project/no-such-generation']) {
+  for (const path of [
+    '/en',
+    '/robots.txt',
+    '/en/project/no-such-generation',
+    '/_next/image?url=%2Fdefault-image.png&w=64&q=75',
+    '/_next/static/missing-chunk.js',
+  ]) {
     const { 'x-robots-tag': robots } = (await request.get(path)).headers()
     expect(robots, path).toContain('noindex')
   }
@@ -65,7 +71,15 @@ test('images are resized to the sizes we use, and to no other', async ({
   expect(small.headers()['content-type']).toBe('image/webp')
   expect((await sharp(await small.body()).metadata()).width).toBe(64)
 
+  // 다르게 적은 주소도 같은 규칙을 거친다. vinext의 이미지 기능은 아무 품질이나 받는다.
+  const { search } = new URL(small.url())
+  for (const path of ['/_next/im%61ge', '/%5Fnext/image']) {
+    const other = await request.get(path + search.replace('q=75', 'q=80'))
+    expect(other.status(), path).toBe(400)
+  }
+
   expect((await image(65)).status()).toBe(400)
+  expect((await image(64, '/logos//yonsei-university.svg')).status()).toBe(400)
   expect((await image(64, '/en')).status()).toBe(404)
   expect(
     (await image(64, 'https://avatars.githubusercontent.com/u/1?v=4')).status()

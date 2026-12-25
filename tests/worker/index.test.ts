@@ -85,7 +85,7 @@ describe('worker entry', () => {
         headers: {
           'cf-connecting-ip': '198.51.100.7',
           'x-cutover-proxy-secret': 'shared',
-          'x-forwarded-for': '203.0.113.9, 198.51.100.7',
+          'x-forwarded-for': '203.0.113.9',
         },
       }),
       { CUTOVER_PROXY_SECRET: 'shared' },
@@ -128,18 +128,49 @@ describe('build files', () => {
   })
 })
 
-// vinext의 이미지 기능은 아무 품질이나 받아 변환을 훨씬 많이 시킬 수 있다.
-it.each(['/_next/image', '/_next/image/', '/_vinext/image', '/_vinext/image/'])(
-  'resizes images for %s itself',
+// vinext의 이미지 기능은 아무 품질이나 받아 변환을 훨씬 많이 시킬 수 있다. vinext는 `%61` 같은 표기를 풀어서 읽는다.
+it.each([
+  '/_next/image',
+  '/_next/image/',
+  '/_vinext/image',
+  '/_vinext/image/',
+  '/_next/im%61ge',
+  '/%5Fnext/image',
+])('resizes images for %s itself', async (path) => {
+  vinextFetch.mockReset()
+  const response = await worker.default.fetch(
+    new Request(`https://gdgoc.yonsei.ac.kr${path}?url=%2Fa.png&w=640&q=1`),
+    {},
+    'ctx'
+  )
+  expect(await response.text()).toBe('resized')
+  expect(vinextFetch).not.toHaveBeenCalled()
+})
+
+it('leaves an address that cannot be decoded to vinext', async () => {
+  vinextFetch.mockReset().mockResolvedValue(new Response('bad request'))
+  await worker.default.fetch(
+    new Request('https://gdgoc.yonsei.ac.kr/_next/image%'),
+    {},
+    'ctx'
+  )
+  expect(vinextFetch).toHaveBeenCalledOnce()
+})
+
+it.each(['/_next/image?url=%2Fa.png&w=640&q=75', '/_next/static/chunk-abc.js'])(
+  'keeps %s out of search results on every host but the real one',
   async (path) => {
-    vinextFetch.mockReset()
-    const response = await worker.default.fetch(
-      new Request(`https://gdgoc.yonsei.ac.kr${path}?url=%2Fa.png&w=640&q=1`),
-      {},
-      'ctx'
-    )
-    expect(await response.text()).toBe('resized')
-    expect(vinextFetch).not.toHaveBeenCalled()
+    const robots = async (host: string) => {
+      const response = await worker.default.fetch(
+        new Request(`https://${host}${path}`),
+        { ASSETS: { fetch: async () => new Response('code') } },
+        'ctx'
+      )
+      return response.headers.get('X-Robots-Tag')
+    }
+    expect(await robots('gdgoc-preview.moveto.kr')).toContain('noindex')
+    expect(await robots('gdgoc.moveto.kr')).toContain('noindex')
+    expect(await robots('gdgoc.yonsei.ac.kr')).toBeNull()
   }
 )
 

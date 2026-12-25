@@ -178,8 +178,9 @@ SSRF 방어가 핵심이다(`lib/server/uploads/remote-fetch.ts`).
 | MCP 직접 업로드  | `presigned` | 발급한 키    | 선언한 크기            | 1시간 뒤(완료 토큰과 같다) |
 | MCP URL 가져오기 | `import`    | 형식을 안 뒤 | 다 받은 뒤의 실제 크기 | 15분 뒤                    |
 | 저장할 때의 복사 | `copy`      | 복사본의 키  | 없음                   | 복사 1시간 뒤              |
+| 잠긴 동안의 삭제 | `removed`   | 지운 키      | 없음                   | 바로(5절)                  |
 
-`copy` 기록에는 사용자가 없어 개수·용량 한도에 들어가지 않는다(한도는 올린 원본으로 이미 셌다). `kind`는 DB에서 text다.
+`copy`와 `removed` 기록에는 사용자가 없어 개수·용량 한도에 들어가지 않는다(한도는 올린 원본으로 이미 셌다). `kind`는 DB에서 text다.
 
 ### 한도
 
@@ -271,7 +272,7 @@ SSRF 방어가 핵심이다(`lib/server/uploads/remote-fetch.ts`).
 하루 한 번 도는 Cron이 부르며, 끝난 작업은 다시 하지 않는다.
 
 PostgreSQL에서 마지막으로 옮긴 데이터가 확인됐다는 표시(`maintenance_tasks`의 `postgres-copy` 행)가 D1에 없으면 운영 버킷의 이미지는 지우지도
-고치지도 않는다(`lib/server/storage/removal-gate.ts`). 하루 한 번 도는 정리뿐 아니라 관리자가 바꾸거나 지운 이미지도 남긴다. 다른 버킷에는 걸리지 않는다. 덜 옮긴 DB를 기준으로 지우면 옛 사이트가 쓰는 이미지가 없어지기 때문이다. 표시는 [`../cloudflare-cutover.md`](../cloudflare-cutover.md)의 순서로만 넣는다.
+고치지도 않는다(`lib/server/storage/removal-gate.ts`). 하루 한 번 도는 정리뿐 아니라 관리자가 바꾸거나 지운 이미지도 남긴다. 그 키는 만료된 업로드로 적어 두고(`recordRemovedImages`), 표시가 생긴 뒤 3절의 정리가 참조를 다시 확인하고 지운다. `users/`도 같다. 아래의 한 번짜리 작업은 옛 서버에서 이미 끝났으면 다시 돌지 않으므로 거기에 기대지 않는다. 다른 버킷에는 걸리지 않는다. 덜 옮긴 DB를 기준으로 지우면 옛 사이트가 쓰는 이미지가 없어지기 때문이다. 표시는 [`../cloudflare-cutover.md`](../cloudflare-cutover.md)의 순서로만 넣는다.
 
 | 작업 (`maintenance_tasks.name`)   | 하는 일                                                                                   |
 | --------------------------------- | ----------------------------------------------------------------------------------------- |
