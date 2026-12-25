@@ -38,6 +38,12 @@ MCP 클라이언트(Claude.ai·Claude Desktop 커넥터, Claude Code, Codex, Cha
 - CIMD 문서 받기에는 1분 한도가 있다. 승인된 클라이언트, 등록만 된 클라이언트, 처음 보는 클라이언트가 한도를 따로 쓰고, 처음 보는 클라이언트는 보낸 주소마다 1분에 10번까지다(넘으면 `temporarily_unavailable`). 등록된 클라이언트가 한도에 걸리면 한 시간 안에 확인한 저장 정보를 쓴다.
 - CIMD 문서의 redirect 대상이 바뀌면 그 클라이언트의 동의를 지우고 토큰을 폐기한다.
 - 클라이언트 생성·수정·삭제·비밀 재발급 엔드포인트는 닫혀 있다(`disabledPaths`).
+- 아무도 승인하지 않은 DCR 등록은 1,000개까지다(`lib/mcp/client-registry.ts`). 상한에 닿으면 등록할 때 한 시간 넘은
+  것 가운데 가장 오래된 것을 지워 자리를 만들고, 만들 수 없으면 503 `temporarily_unavailable`로 거절한다.
+  개수는 메모리에 기억해 상한에 못 미치는 동안은 1분에 한 번만 센다(단일 인스턴스 기준).
+- `pruneUnusedOauthClients`는 동의도 살아 있는 토큰도 없이 30일이 지난 클라이언트를 지운다. 연결을 끊으면 DCR
+  등록의 `updatedAt`을 그때로 바꿔, 끊은 때부터 30일을 센다(CIMD의 `updatedAt`은 문서를 확인한 시각이라 그대로 둔다).
+  지워진 DCR 클라이언트로 다시 연결하면 `invalid_client`를 받고 앱이 새로 등록한다.
 
 ## 구조
 

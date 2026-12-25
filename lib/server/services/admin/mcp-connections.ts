@@ -223,6 +223,18 @@ export async function revokeMcpConnection(
               isNull(oauthAccessToken.revoked)
             )
           )
+        // 앱은 발급받은 client_id를 기억했다가 다시 연결한다. 쓰이지 않는 등록의 정리(client-registry.ts)가
+        // 끊은 때부터 30일을 세도록 DCR 등록의 updatedAt을 지금으로 바꾼다. CIMD는 라이브러리가
+        // 문서를 확인한 시각으로 쓰는 열이라 두고, 다른 사람의 동의가 남은 클라이언트는 정리 대상이 아니다.
+        await tx
+          .update(oauthClient)
+          .set({ updatedAt: now })
+          .where(
+            and(
+              eq(oauthClient.clientId, clientId),
+              isNull(oauthClient.clientDiscoveryId)
+            )
+          )
         // 끊은 연결이 남긴 요청은 확정할 수 없게 한다.
         await tx
           .update(mcpActionRequest)

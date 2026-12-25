@@ -32,6 +32,7 @@ import {
 import { ipAddressOptions } from '@/lib/server/client-address'
 import { getAuthEnv } from '@/lib/server/env-core'
 import { separateClientDiscovery } from '@/lib/mcp/client-discovery'
+import { makeRoomForRegistration } from '@/lib/mcp/client-registry'
 import {
   registrationRejection,
   withLoopbackApplicationType,
@@ -129,6 +130,14 @@ export const auth = betterAuth({
         throw new APIError('BAD_REQUEST', {
           error: rejection.error,
           error_description: rejection.description,
+        })
+      }
+      // 승인되지 않은 등록이 상한에 닿았고 지울 만큼 오래된 것도 없으면 받지 않는다.
+      if (!(await makeRoomForRegistration())) {
+        throw new APIError('SERVICE_UNAVAILABLE', {
+          error: 'temporarily_unavailable',
+          error_description:
+            'Too many clients are waiting for approval. Try again later.',
         })
       }
       const body = withLoopbackApplicationType<unknown>(ctx.body)
