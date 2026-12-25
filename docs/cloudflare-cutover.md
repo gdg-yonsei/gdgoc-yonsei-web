@@ -232,11 +232,14 @@ Worker가 보는 접속 주소는 옛 서버 하나가 된다. 방문자 주소�
 옛 서버만 아는 비밀값과 함께 방문자 주소를 헤더로 보낸다.
 
 Traefik의 헤더 설정은 정해진 값만 보낼 수 있어 방문자 주소를 새 헤더에 옮겨 담지 못한다. 대신 Traefik이 스스로 적는 `X-Forwarded-For`를 쓴다.
-Cloudflare가 거기에 옛 서버의 주소를 덧붙이므로, Worker([`worker/cutover-proxy.ts`](../worker/cutover-proxy.ts))는 비밀값이 맞을 때만 **끝에서 두 번째** 주소를 방문자로 본다.
+Worker([`worker/cutover-proxy.ts`](../worker/cutover-proxy.ts))는 비밀값이 맞을 때만, 거기 적힌 주소 가운데 **옛 서버의 주소가 아닌 마지막 것**을 방문자로 본다.
+
+Cloudflare는 Worker에 넘기기 전에 옛 서버의 주소를 덧붙이지 **않는다**. 2026-12-25에 시험 배포에서 쟀다. `198.51.100.7`을 보내면 그대로, `192.0.2.9, 198.51.100.7`을
+보내도 그대로 오고, 보내지 않으면 없다. 덧붙이도록 바뀌어도 위 규칙은 같은 방문자를 찾는다.
 
 **먼저 볼 것(Traefik의 정적 설정).** 방문자가 들어오는 entrypoint에 아래 둘이 없어야 한다. 기본값은 둘 다 꺼져 있다.
 
-- `forwardedHeaders.insecure: true`. 있으면 방문자가 지어낸 `X-Forwarded-For`가 지워지지 않는다. Worker는 끝에서 두 번째만 보므로 주소를 속이지는 못하지만, 끄는 것이 맞다.
+- `forwardedHeaders.insecure: true`. 있으면 방문자가 지어낸 `X-Forwarded-For`가 지워지지 않는다. Worker는 옛 서버의 것이 아닌 마지막 주소만 보므로 주소를 속이지는 못하지만, 끄는 것이 맞다.
 - `forwardedHeaders.trustedIPs`에 방문자의 주소가 들어가는 넓은 대역(예: `0.0.0.0/0`).
 
 Traefik의 접속 로그에 방문자의 진짜 공인 IP가 보이는지도 확인한다. `10.…`이나 `172.…` 같은 도커 안쪽 주소만 보이면 넘길 주소가 없는 것이므로 여기서 멈춘다.
@@ -247,7 +250,10 @@ Traefik의 접속 로그에 방문자의 진짜 공인 IP가 보이는지도 확
 umask 077
 openssl rand -hex 32 > ~/cutover-proxy-secret
 npx wrangler secret put CUTOVER_PROXY_SECRET --name gdgoc-yonsei-web < ~/cutover-proxy-secret
+npx wrangler versions list --name gdgoc-yonsei-web      # 방금 생긴 버전의 ID를 적어 둔다
 ```
+
+`secret put`은 같은 코드에 비밀값을 더한 새 버전을 만들어 바로 배포한다. **8단계 뒤에 Worker를 되돌릴 때는 이 버전보다 앞으로 가지 않는다**([되돌리기](#되돌리기)).
 
 옛 서버의 Traefik 동적 설정(파일)에 더한다. `entryPoints`와 `certResolver`의 이름은 그 서버의 기존 라우터와 같게 쓴다. `priority`가 기존 라우터보다 높아야 한다.
 
@@ -291,12 +297,21 @@ node scripts/ci/smoke-test.mjs https://gdgoc.yonsei.ac.kr
 ```
 
 - [ ] 평소 브라우저로 로그인하고 관리자 화면에서 하나를 고쳐 공개 페이지에 바로 보이는지
-- [ ] 두 곳(예: 학교 와이파이와 휴대폰)에서 접속해 방문자 주소가 따로 세어지는지
+- [ ] 두 곳(예: 학교 와이파이와 휴대폰)에서 **새로 로그인**하고, 앱이 쓴 방문자 주소가 서로 다르고 각자의 공인 IP와 같은지 본다. IPv6는 앞 네 묶음(/64)만 같다
+
+```bash
+npx wrangler d1 execute gdgoc-yonsei-db --remote --command 'select "ipAddress", datetime("createdAt" / 1000, '"'unixepoch', '+9 hours'"') from session order by "createdAt" desc limit 2'
+```
+
+옛 서버의 주소(`129.154.50.184`)가 나오면 비밀값이 다르거나 `X-Forwarded-For`가 오지 않는 것이다. 그대로 두면 몇 사람의 로그인만으로 모두가 막히므로 다음으로 가지 않고 먼저 고친다.
 
 ## 9. 복사 완료 표시 (승인)
 
 D1에 이 표시가 없으면 Worker는 운영 버킷의 이미지를 지우거나 고치지 않는다(`lib/server/storage/removal-gate.ts`). 하루 한 번 도는 정리도 아무것도
 하지 않고, 관리자가 바꾸거나 지운 이미지도 버킷에 그대로 남는다. 새 이미지는 올릴 수 있다. 그동안 남긴 이미지의 수는 Worker 로그의 `r2.removal-gate`에 나온다.
+
+남긴 이미지는 D1에 적어 두고, 표시를 넣은 뒤 처음 도는 정리(03:17)가 아직 쓰이는 곳이 없는지 다시 보고 지운다. **그때까지는 지운 사진도 주소를 아는 사람이 볼 수 있으므로** 8단계와
+9단계 사이를 길게 두지 않는다.
 
 표시를 넣으면 바로 관리자의 이미지 교체·삭제가, 다음 03:17(서울)부터 정리가 **운영 버킷의 이미지를 지운다.** 그래서 8단계의 확인이 모두 끝나고 옛 서버로 되돌리지 않기로 한 뒤, 맨 마지막에 넣는다.
 
@@ -330,7 +345,7 @@ rm -r "$D"
 | 언제                           | 방법                                                                              | 잃는 것                                                 |
 | ------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | 4~7단계                        | Postgres의 읽기 전용을 풀고 Dokploy에서 앱을 재시작한다(아래)                     | 없음(시험으로 D1에 쓴 것만)                             |
-| 8단계 뒤, 코드만 잘못됐을 때   | Worker를 앞 버전으로 되돌린다. D1은 그대로다                                      | 없음                                                    |
+| 8단계 뒤, 코드만 잘못됐을 때   | Worker를 8단계에서 적은 버전이나 그 뒤의 버전으로 되돌린다. D1은 그대로다         | 없음                                                    |
 | 8단계 뒤, 데이터가 잘못됐을 때 | D1을 Time Travel로 그 전 시점으로 되돌리고, 새 Worker 버전을 배포해 캐시를 비운다 | 그 시점 뒤의 모든 쓰기                                  |
 | 8단계 뒤, 옛 서버로            | Traefik의 넘기기 설정을 지우고 읽기 전용을 푼 뒤 앱을 재시작한다                  | **D1에 쓴 것 전부.** D1 → Postgres로 옮기는 도구는 없다 |
 | 10단계 뒤                      | 옛 서버로 돌아가려면 학교 DNS도 다시 바꿔야 한다. Worker나 D1만 되돌린다          | 위와 같음                                               |
@@ -348,6 +363,10 @@ npx wrangler versions list --name gdgoc-yonsei-web
 npx wrangler rollback <버전 id> --name gdgoc-yonsei-web
 npx wrangler d1 time-travel restore gdgoc-yonsei-db --timestamp 2026-01-01T00:00:00Z      # 되돌릴 시각(UTC), 30일 안
 ```
+
+비밀값은 Worker 버전에 묶여 있다. 8단계 앞의 버전으로 되돌리면 `CUTOVER_PROXY_SECRET`이 없어져, 방문자 모두가 옛 서버의 주소 하나로 세어지고 몇 사람의 로그인만으로
+모두가 막힌다. `wrangler rollback`이 `The following secrets have changed`라고 물으면 `n`으로 멈추고 버전을 다시 고른다. 되돌린 뒤에는 `secret put`으로 다시 넣을 수도 없다. 최신 버전이
+배포된 상태가 아니면 wrangler가 거절한다. 더 오래된 코드가 필요하면 그 커밋을 빌드해 새로 배포한다(2-2). 옛 서버가 넘기기를 멈춘 뒤(11-3)에는 상관없다.
 
 9단계의 표시를 넣은 뒤 옛 서버로 돌아갈 때는, 그 사이에 정리가 지운 이미지가 옛 DB에 남아 있을 수 있다. R2에서 지운 객체는 되살릴 수 없다.
 
