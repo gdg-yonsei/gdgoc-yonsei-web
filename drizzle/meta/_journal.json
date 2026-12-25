@@ -281,6 +281,20 @@
       "when": 1798157079979,
       "tag": "0039_add_upload_size",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798169042679,
+      "tag": "0040_add_mcp_requests_and_maintenance",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798169045083,
+      "tag": "0041_analytics_unique_sequence",
+      "breakpoints": true
     }
   ]
 }
