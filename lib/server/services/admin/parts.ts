@@ -6,6 +6,7 @@ import { db } from '@/db'
 import { parts } from '@/db/schema/parts'
 import { users } from '@/db/schema/users'
 import { usersToParts } from '@/db/schema/users-to-parts'
+import { savedVersionKey } from '@/lib/admin/form-version'
 import { invalidatePartPublicCache } from '@/lib/server/cache'
 import { getPart } from '@/lib/server/fetcher/admin/get-part'
 import {
@@ -18,6 +19,7 @@ import { withDbErrors } from '@/lib/server/services/admin/db-errors'
 import {
   authorize,
   authorizeRole,
+  canAccessGeneration,
   canNonLeadAddToPart,
   loadAccessibleGenerations,
 } from '@/lib/server/services/admin/authorize'
@@ -37,9 +39,13 @@ import {
 } from '@/lib/server/services/admin/cache-context'
 import { partValidation } from '@/lib/validations/part'
 
-export type PartInput = z.input<typeof partValidation>
+/** `version`은 수정할 때만 쓴다. 고치려는 사람이 본 파트의 `savedVersionKey(updatedAt)`이다. */
+export type PartInput = z.input<typeof partValidation> & { version?: string }
 
 const NOT_FOUND = 'Part not found'
+const CHANGED_SINCE_READ =
+  'This part changed after you opened it. Reload it and try again.'
+const GENERATION_DENIED = 'You cannot manage parts of this generation.'
 
 type PartMembership = {
   userId: string
@@ -180,6 +186,8 @@ async function loadPartDetail(partId: number) {
   const { usersToParts: memberships, generation, ...fields } = part
   return {
     ...fields,
+    /** 구성원 목록을 바꿀 때 `updatePart`에 돌려준다. */
+    version: savedVersionKey(fields.updatedAt),
     generationName: generation?.name ?? null,
     members: memberships.map((row) => ({
       ...toPublicUser(row.user),
@@ -215,6 +223,7 @@ export function partToInput(detail: PartDetail): PartInput {
     description: detail.description,
     displayOrder: detail.displayOrder,
     generationId: detail.generationsId ?? 0,
+    version: detail.version,
     membersList: detail.members
       .filter((member) => member.userType === 'Primary')
       .map((member) => member.id),
@@ -288,6 +297,8 @@ export async function createPart(
 }
 
 // 기수는 바꿀 수 없다. 파트 수정은 Core 소속을 보존하고 주 소속·겸임만 교체한다.
+// 구성원 목록을 통째로 바꾸므로, 요청자가 본 뒤에 파트가 바뀌었으면(`version`) 저장하지 않는다.
+// 그러지 않으면 그 사이에 뺀 사람이 오래된 목록과 함께 다시 들어가 기수 접근 권한을 되찾는다.
 export async function updatePart(
   actor: Actor,
   partId: number,
@@ -309,7 +320,7 @@ export async function updatePart(
 
   const access = await authorizeAccess(actor, 'put', 'parts', {
     generationId: existingPart.generationsId,
-    generationDenied: 'You cannot manage parts of this generation.',
+    generationDenied: GENERATION_DENIED,
   })
   if (!access.ok) return access
 
@@ -324,6 +335,8 @@ export async function updatePart(
     membersList,
     doubleBoardMembersList,
   } = parsed.data
+
+  const version = (input as { version?: unknown }).version
 
   if (existingPart.generationsId !== generationId) {
     return fail(
@@ -346,7 +359,21 @@ export async function updatePart(
       const previousGenerationName = await getGenerationNameForPartId(partId)
       const nextGeneration = await getGenerationNameById(generationId)
 
-      await db.transaction(async (tx) => {
+      const saved = await db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ updatedAt: parts.updatedAt })
+          .from(parts)
+          .where(eq(parts.id, partId))
+          .for('update')
+        if (!locked) return fail('NOT_FOUND', NOT_FOUND)
+        if (savedVersionKey(locked.updatedAt) !== version) {
+          return fail('CONFLICT', CHANGED_SINCE_READ)
+        }
+        // 위의 권한 확인 뒤에 요청자가 이 기수에서 빠졌을 수 있다.
+        if (!(await canAccessGeneration(actor, generationId, tx))) {
+          return fail('FORBIDDEN', GENERATION_DENIED)
+        }
+
         await tx
           .update(parts)
           .set({
@@ -367,7 +394,9 @@ export async function updatePart(
           )
 
         await insertMemberships(tx, partId, memberships.data)
+        return ok(undefined)
       })
+      if (!saved.ok) return saved
 
       invalidatePartPublicCache(
         uniqueStrings([previousGenerationName, nextGeneration?.name])
@@ -400,7 +429,7 @@ export async function deletePart(
 
   const access = await authorizeAccess(actor, 'delete', 'parts', {
     generationId: existingPart.generationsId,
-    generationDenied: 'You cannot manage parts of this generation.',
+    generationDenied: GENERATION_DENIED,
   })
   if (!access.ok) return access
 

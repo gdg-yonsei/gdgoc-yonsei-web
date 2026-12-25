@@ -282,6 +282,41 @@ export const ko = {
   mcpAuditOk: '성공',
   mcpAuditError: '실패',
   mcpAuditEmpty: 'MCP 활동 기록이 없습니다.',
+  mcpRequests: 'AI 도구가 요청한 작업',
+  mcpRequestsDescription:
+    'AI 도구로 요청한 승인, 역할 변경, 삭제는 여기서 확정해야 실행됩니다. 요청마다 대상을 확인한 뒤 확정하세요. 요청은 1시간이 지나면 만료됩니다.',
+  mcpRequestsEmpty: '확정을 기다리는 요청이 없습니다.',
+  mcpRequestsEmptyHint:
+    'AI 도구가 가입 승인, 역할 변경, 삭제를 요청하면 여기에 나타납니다.',
+  mcpRequestsWaiting:
+    'AI 도구가 요청한 작업이 확정을 기다리고 있습니다: {count}건',
+  mcpRequestsReview: '요청 확인하기',
+  mcpRequestApproveMember: '가입 승인',
+  mcpRequestChangeMemberRole: '멤버 역할 변경',
+  mcpRequestDeleteMember: '멤버 삭제',
+  mcpRequestDeleteGeneration: '기수 삭제',
+  mcpRequestDeletePart: '파트 삭제',
+  mcpRequestDeleteProject: '프로젝트 삭제',
+  mcpRequestDeleteSession: '세션 삭제',
+  mcpRequestIrreversible: '삭제하면 되돌릴 수 없습니다.',
+  mcpRequestDeleteGenerationNote:
+    '이 기수의 파트와 프로젝트도 함께 삭제됩니다.',
+  mcpRequestStartsAt: '시작 시각',
+  mcpRequestOpenTarget: '상세 화면에서 확인하기',
+  mcpRequestEditedByTool:
+    '지난 24시간 안에 AI 도구가 이 대상을 수정했습니다. 이름이 바뀌었을 수 있으니 상세 화면에서 맞는 대상인지 확인하세요.',
+  mcpRequestRoleNow: '현재 역할',
+  mcpRequestRoleAfter: '바뀔 역할',
+  mcpRequestFrom: '요청한 연결',
+  mcpRequestedAt: '요청 시각',
+  mcpRequestConfirm: '확정',
+  mcpRequestReject: '거절',
+  mcpRequestTargetGone: '대상이 이미 없습니다. 이 요청은 확정할 수 없습니다.',
+  mcpRequestNotAllowed: '지금은 이 요청을 실행할 수 없습니다.',
+  mcpRequestGone: '요청이 없거나, 만료됐거나, 이미 처리됐습니다.',
+  mcpRequestForbidden:
+    '아무것도 바뀌지 않았습니다. 이 작업을 할 권한이 지금은 없습니다.',
+  mcpRequestFailed: '요청을 실행하지 못했습니다.',
   mcpGuideTitle: 'GYMS MCP',
   mcpGuideDescription:
     'Claude, ChatGPT, Codex 같은 AI 도구에 GYMS를 연결하면, 페이지를 오가지 않고 대화로 일정을 확인하고 정보를 고칠 수 있습니다.',
@@ -304,7 +339,7 @@ export const ko = {
   mcpGuideExample3: '내 프로필의 GitHub 아이디를 바꿔 줘.',
   mcpGuideManageTitle: '이미 연결했나요?',
   mcpGuideManageHint:
-    '내 계정을 쓰는 AI 도구와 그 도구가 한 작업을 확인하고, 필요 없는 연결은 끊을 수 있습니다.',
+    '내 계정을 쓰는 AI 도구와 그 도구가 한 작업을 확인하고, 필요 없는 연결은 끊을 수 있습니다. 다시 연결되지 않으면 AI 도구에 저장된 연결을 지우고 새로 추가하세요.',
   mcpGuideManageLink: '연결된 AI 도구 관리',
   announcement: '공지',
   announcements: '공지',
@@ -328,6 +363,12 @@ export const ko = {
   analytics: '분석',
   analyticsDescription:
     '방문자가 공개 사이트를 어떻게 찾고 이용하는지 봅니다. 멤버 방문은 포함하지 않으면 빠집니다.',
+  analyticsStorageFull:
+    '분석 기록이 용량 상한에 닿아 새 방문을 저장하지 않고 있습니다. docs/architecture/analytics.md의 "용량 상한"을 보세요.',
+  analyticsStorageAlmostFull:
+    '분석 기록이 용량 상한의 80%를 넘었습니다. 상한에 닿으면 새 방문을 저장하지 않습니다.',
+  analyticsEventsDropped:
+    '최근 24시간 동안 사이트 전체 수집 한도에 닿아 일부 방문이 저장되지 않았습니다. 누군가 가짜 방문을 보내고 있을 수 있습니다.',
   analyticsTabOverview: '개요',
   analyticsTabAcquisition: '유입',
   analyticsTabEngagement: '참여',

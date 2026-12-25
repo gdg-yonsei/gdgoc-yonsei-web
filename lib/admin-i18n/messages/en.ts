@@ -289,6 +289,43 @@ export const en = {
   mcpAuditOk: 'OK',
   mcpAuditError: 'Error',
   mcpAuditEmpty: 'No MCP activity yet.',
+  mcpRequests: 'Requests from AI tools',
+  mcpRequestsDescription:
+    'Approvals, role changes and deletions asked for through an AI tool run only after you confirm them here. Check the target of each request before you confirm. A request expires after one hour.',
+  mcpRequestsEmpty: 'No requests are waiting.',
+  mcpRequestsEmptyHint:
+    'When an AI tool asks to approve a member, change a role or delete something, the request appears here.',
+  mcpRequestsWaiting:
+    'Requests from AI tools are waiting for your confirmation: {count}',
+  mcpRequestsReview: 'Review requests',
+  mcpRequestApproveMember: 'Approve member',
+  mcpRequestChangeMemberRole: 'Change member role',
+  mcpRequestDeleteMember: 'Delete member',
+  mcpRequestDeleteGeneration: 'Delete generation',
+  mcpRequestDeletePart: 'Delete part',
+  mcpRequestDeleteProject: 'Delete project',
+  mcpRequestDeleteSession: 'Delete session',
+  mcpRequestIrreversible: 'A deletion cannot be undone.',
+  mcpRequestDeleteGenerationNote:
+    'The parts and projects of this generation are deleted with it.',
+  mcpRequestStartsAt: 'Starts',
+  mcpRequestOpenTarget: 'Open its page to check',
+  mcpRequestEditedByTool:
+    'An AI tool edited this in the last 24 hours, so its name may have changed. Open its page and make sure it is the right one.',
+  mcpRequestRoleNow: 'Current role',
+  mcpRequestRoleAfter: 'New role',
+  mcpRequestFrom: 'Requested through',
+  mcpRequestedAt: 'Requested',
+  mcpRequestConfirm: 'Confirm',
+  mcpRequestReject: 'Reject',
+  mcpRequestTargetGone:
+    'The target no longer exists. This request cannot be confirmed.',
+  mcpRequestNotAllowed: 'This request can no longer be run.',
+  mcpRequestGone:
+    'This request does not exist, has expired or was already handled.',
+  mcpRequestForbidden:
+    'Nothing was changed. You no longer have permission for this action.',
+  mcpRequestFailed: 'The request was not carried out.',
   mcpGuideTitle: 'GYMS MCP',
   mcpGuideDescription:
     'Connect GYMS to an AI tool such as Claude, ChatGPT or Codex, then check schedules and update records by chatting instead of clicking through pages.',
@@ -312,7 +349,7 @@ export const en = {
   mcpGuideExample3: 'Change the GitHub ID on my profile.',
   mcpGuideManageTitle: 'Already connected?',
   mcpGuideManageHint:
-    'See which AI tools can use your account, review what they did, and disconnect any of them.',
+    'See which AI tools can use your account, review what they did, and disconnect any of them. If a tool cannot reconnect, remove the saved connection in that tool and add it again.',
   mcpGuideManageLink: 'Manage connected AI tools',
   announcement: 'Announcement',
   announcements: 'Announcements',
@@ -336,6 +373,12 @@ export const en = {
   analytics: 'Analytics',
   analyticsDescription:
     'How visitors find and use the public site. Member visits are excluded unless you include them.',
+  analyticsStorageFull:
+    'New visits are not being recorded: the analytics tables reached their size limit. See "Size limits" in docs/architecture/analytics.md.',
+  analyticsStorageAlmostFull:
+    'The analytics tables are over 80% of their size limit. New visits stop being recorded when they are full.',
+  analyticsEventsDropped:
+    'Some visits of the last 24 hours were not recorded because the site-wide collection limit was reached. Someone may be sending fake visits.',
   analyticsTabOverview: 'Overview',
   analyticsTabAcquisition: 'Acquisition',
   analyticsTabEngagement: 'Engagement',

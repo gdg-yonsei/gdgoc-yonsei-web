@@ -10,6 +10,7 @@ import {
   smallint,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
 
@@ -74,7 +75,8 @@ export const analyticsPageViews = pgTable(
       table.path,
       table.occurredAt
     ),
-    index('analytics_page_views_sessionId_sequence_idx').on(
+    // 앞뒤 조회를 순번으로 잇는 보고서가 조회마다 이웃을 하나만 만나게 한다.
+    uniqueIndex('analytics_page_views_sessionId_sequence_key').on(
       table.sessionId,
       table.sequence
     ),

@@ -99,7 +99,7 @@ vi.mock('@/db', () => {
 
 // 새 이미지의 R2 객체 확인은 services/image-verify.test.ts가 검증한다. 여기서는 통과시킨다.
 vi.mock('@/lib/server/services/admin/images/verify', () => ({
-  verifyUploadedImages: vi.fn(async () => ({ ok: true, data: undefined })),
+  verifyUploadedImages: vi.fn(async () => ({ ok: true, data: new Map() })),
 }))
 
 vi.mock('@/lib/server/storage/image-references', () => ({
@@ -149,7 +149,10 @@ describe('sessions CRUD server actions', () => {
     mockDelete.mockReturnValue({ where: mockDeleteWhere })
 
     mockSelectLimit.mockResolvedValue([])
-    mockSelectWhere.mockReturnValue({ limit: mockSelectLimit })
+    mockSelectWhere.mockReturnValue({
+      limit: mockSelectLimit,
+      for: mockSelectLimit,
+    })
     mockSelectFrom.mockReturnValue({ where: mockSelectWhere })
     mockSelect.mockReturnValue({ from: mockSelectFrom })
 
@@ -251,6 +254,19 @@ describe('sessions CRUD server actions', () => {
       displayOnWebsite: 'true',
     })
 
+    // 새 이미지는 저장할 때 발급된 적 없는 키로 복사되고, 복사본의 URL이 저장된다.
+    const { verifyUploadedImages } =
+      await import('@/lib/server/services/admin/images/verify')
+    vi.mocked(verifyUploadedImages).mockResolvedValueOnce({
+      ok: true,
+      data: new Map([
+        [
+          'https://cdn.example/sessions/crud-session.webp',
+          'https://cdn.example/sessions/copy.webp',
+        ],
+      ]),
+    })
+
     await createSessionAction({ error: '' }, formData)
 
     expect(sessionValues).toHaveBeenCalledWith(
@@ -259,7 +275,7 @@ describe('sessions CRUD server actions', () => {
         nameKo: 'CRUD 세션',
         description: 'pSession Description/p',
         descriptionKo: 'p세션 설명/p',
-        mainImage: 'https://cdn.example/sessions/crud-session.webp',
+        mainImage: 'https://cdn.example/sessions/copy.webp',
         partId: 2,
         publicOpen: true,
       })
@@ -326,21 +342,21 @@ describe('sessions CRUD server actions', () => {
   })
 
   it('updates session and refreshes participant mappings', async () => {
-    mockSelectLimit.mockResolvedValue([
-      {
-        images: [
-          'https://cdn.example/sessions/keep.png',
-          'https://cdn.example/sessions/remove.png',
-        ],
-        mainImage: 'https://cdn.example/sessions/old-main.png',
-      },
-    ])
+    const saved = {
+      images: [
+        'https://cdn.example/sessions/keep.png',
+        'https://cdn.example/sessions/remove.png',
+      ],
+      mainImage: 'https://cdn.example/sessions/old-main.png',
+    }
+    mockSelectLimit.mockResolvedValue([saved])
 
     const participantValues = vi.fn().mockResolvedValue(undefined)
     mockInsert.mockReturnValue({
       values: participantValues,
     })
     mockQuery.sessions.findFirst.mockResolvedValue({
+      ...saved,
       id: '00000000-0000-4000-8000-000000000444',
       part: {
         generationsId: 1,
@@ -410,13 +426,13 @@ describe('sessions CRUD server actions', () => {
   })
 
   it('publishes a hidden session that still uses the default main image', async () => {
-    mockSelectLimit.mockResolvedValue([
-      { images: [], mainImage: '/session-default.png' },
-    ])
+    const saved = { images: [], mainImage: '/session-default.png' }
+    mockSelectLimit.mockResolvedValue([saved])
     mockInsert.mockReturnValue({
       values: vi.fn().mockResolvedValue(undefined),
     })
     mockQuery.sessions.findFirst.mockResolvedValue({
+      ...saved,
       id: '00000000-0000-4000-8000-000000000555',
       displayOnWebsite: false,
       part: {

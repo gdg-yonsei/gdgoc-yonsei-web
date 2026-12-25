@@ -1,5 +1,6 @@
 /**
- * 수집 요청 처리 순서: 출처 → 크기 → 스키마 → 봇 → 속도 제한(주소별, 사이트 전체) → 저장(동시 실행 제한) → 응답 뒤 정리.
+ * 수집 요청 처리 순서: 출처 → 크기 → 스키마 → 봇 → 속도 제한(주소별, 사이트 전체) → 용량 상한 → 저장(동시 실행 제한) →
+ * 응답 뒤 정리.
  * 거부 이유를 드러내지 않고 항상 204를 돌려줘 트래커가 재시도하지 않게 한다(중복보다 손실을 택함).
  */
 import 'server-only'
@@ -9,17 +10,20 @@ import { MAX_BODY_BYTES } from '@/lib/analytics/constants'
 import { hasApprovedSession } from '@/lib/server/admin-route-exists'
 import { runAfterResponse } from '@/lib/server/after-response'
 import {
+  getStorageGauge,
+  storageCost,
+  type StorageGauge,
+} from '@/lib/server/analytics/collect/capacity'
+import {
   GLOBAL_RATE_LIMIT_KEY,
+  getCollectByteLimiters,
   getCollectGlobalRateLimiters,
   getCollectRateLimiter,
   getCollectSlots,
   rateLimitKey,
   type RateLimiter,
 } from '@/lib/server/analytics/collect/rate-limit'
-import {
-  claimPruneSlot,
-  pruneExpiredAnalytics,
-} from '@/lib/server/analytics/collect/retention'
+import { claimMaintenanceSlot } from '@/lib/server/analytics/collect/retention'
 import { analyticsBatchSchema } from '@/lib/server/analytics/collect/schema'
 import { storeAnalyticsBatch } from '@/lib/server/analytics/collect/store'
 import {
@@ -30,12 +34,15 @@ import type { ConcurrencyLimiter } from '@/lib/server/analytics/concurrency'
 import { getClientAddress } from '@/lib/server/client-address'
 import { getSiteEnv } from '@/lib/server/env'
 import { logger } from '@/lib/server/logger'
+import { runDailyMaintenance } from '@/lib/server/maintenance'
 
 /** 테스트에서 저장·제한·로그인 확인을 바꿔 끼울 수 있게 모았다. */
 export type CollectDependencies = {
   store: typeof storeAnalyticsBatch
   rateLimiter: RateLimiter
   globalRateLimiters: RateLimiter[]
+  byteLimiters: { address: RateLimiter; site: RateLimiter }
+  storage: Pick<StorageGauge, 'isFull' | 'noteDropped'>
   slots: ConcurrencyLimiter
   isInternal: (request: NextRequest) => Promise<boolean>
   now: () => Date
@@ -46,6 +53,8 @@ function defaultDependencies(): CollectDependencies {
     store: storeAnalyticsBatch,
     rateLimiter: getCollectRateLimiter(),
     globalRateLimiters: getCollectGlobalRateLimiters(),
+    byteLimiters: getCollectByteLimiters(),
+    storage: getStorageGauge(),
     slots: getCollectSlots(),
     isInternal: hasApprovedSession,
     now: () => new Date(),
@@ -76,13 +85,10 @@ function isSameOrigin(request: NextRequest, siteOrigin: string) {
 let nextLimitWarningAt = 0
 
 // 전체 한도가 차면 실제 방문 기록도 버려진다. 응답은 204라 겉으로 드러나지 않으므로 분당 한 번 로그를 남긴다.
-function warnSiteWideLimit(now: Date) {
+function warnDropped(message: string, now: Date) {
   if (now.getTime() < nextLimitWarningAt) return
   nextLimitWarningAt = now.getTime() + 60_000
-  logger.warn(
-    'analytics.collect',
-    'Site-wide event limit reached; dropping events'
-  )
+  logger.warn('analytics.collect', `${message}; dropping events`)
 }
 
 /** 상한을 넘으면 나머지를 받지 않고 `null`을 돌려준다. Content-Length가 없거나 틀려도 본문을 메모리에 쌓지 않는다. */
@@ -112,6 +118,11 @@ function parseJson(body: string): unknown {
   }
 }
 
+function runMaintenanceOnceADay(now: Date) {
+  if (claimMaintenanceSlot(now))
+    runAfterResponse('maintenance', () => runDailyMaintenance(now))
+}
+
 /** `/api/pulse`의 본체. 항상 204 응답을 돌려준다. */
 export async function handleCollectRequest(
   request: NextRequest,
@@ -133,20 +144,31 @@ export async function handleCollectRequest(
   if (isBotUserAgent(userAgent)) return noContent()
 
   const { events } = parsed.data
+  const cost = storageCost(events)
+  const address = rateLimitKey(getClientAddress(request.headers) ?? 'unknown')
   if (
-    !dependencies.rateLimiter.consume(
-      rateLimitKey(getClientAddress(request.headers) ?? 'unknown'),
-      events.length
-    )
+    !dependencies.rateLimiter.consume(address, events.length) ||
+    !dependencies.byteLimiters.address.consume(address, cost)
   ) {
     return noContent()
   }
+
+  const now = dependencies.now()
   if (
     !dependencies.globalRateLimiters.every((limiter) =>
       limiter.consume(GLOBAL_RATE_LIMIT_KEY, events.length)
-    )
+    ) ||
+    !dependencies.byteLimiters.site.consume(GLOBAL_RATE_LIMIT_KEY, cost)
   ) {
-    warnSiteWideLimit(dependencies.now())
+    dependencies.storage.noteDropped(now)
+    warnDropped('Site-wide event limit reached', now)
+    return noContent()
+  }
+
+  if (await dependencies.storage.isFull(now)) {
+    warnDropped('Analytics tables reached their size limit', now)
+    // 오래된 기록을 지우는 정리는 수집을 멈춘 동안에도 돌아야 한다.
+    runMaintenanceOnceADay(now)
     return noContent()
   }
 
@@ -154,7 +176,6 @@ export async function handleCollectRequest(
   const release = await dependencies.slots.acquire()
   if (!release) return noContent()
 
-  const now = dependencies.now()
   let internal: Promise<boolean> | null = null
   try {
     await dependencies.store(events, {
@@ -171,12 +192,6 @@ export async function handleCollectRequest(
     release()
   }
 
-  if (claimPruneSlot(now)) {
-    runAfterResponse('analytics.prune', async () => {
-      const deleted = await pruneExpiredAnalytics(now)
-      if (deleted > 0)
-        logger.info('analytics.prune', 'Deleted expired sessions', { deleted })
-    })
-  }
+  runMaintenanceOnceADay(now)
   return noContent()
 }

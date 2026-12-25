@@ -80,8 +80,8 @@ function filteredViews(input: RangeInput, extra: SQL[] = []): SQL {
 }
 
 /**
- * 같은 세션에서 순번이 `sequence`인 조회 하나(별칭 `alias`, 없으면 NULL). 순번은 브라우저가 매긴 값이라
- * 한 세션에 같은 순번이 여러 번 저장될 수 있다. 그대로 조인하면 행이 곱으로 늘어나므로 하나만 고른다.
+ * 같은 세션에서 순번이 `sequence`인 조회 하나(별칭 `alias`, 없으면 NULL).
+ * 순번은 세션 안에서 유일해(유니크 인덱스) 조회마다 이웃이 하나를 넘지 않는다.
  */
 function neighbourView(alias: string, sequence: SQL): SQL {
   const n = sql.raw(`"${alias}"`)

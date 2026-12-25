@@ -1,17 +1,18 @@
 import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { pruneExpiredAnalytics } = vi.hoisted(() => ({
-  pruneExpiredAnalytics: vi.fn(async () => 0),
+const { claimMaintenanceSlot, runDailyMaintenance } = vi.hoisted(() => ({
+  claimMaintenanceSlot: vi.fn(() => true),
+  runDailyMaintenance: vi.fn(async () => {}),
 }))
 
 vi.mock('@/lib/server/admin-route-exists', () => ({
   hasApprovedSession: vi.fn(async () => false),
 }))
 vi.mock('@/lib/server/analytics/collect/retention', () => ({
-  claimPruneSlot: vi.fn(() => true),
-  pruneExpiredAnalytics,
+  claimMaintenanceSlot,
 }))
+vi.mock('@/lib/server/maintenance', () => ({ runDailyMaintenance }))
 
 import {
   handleCollectRequest,
@@ -63,6 +64,11 @@ function dependencies(
     store: vi.fn(async () => {}),
     rateLimiter: { consume: vi.fn(() => true) },
     globalRateLimiters: [{ consume: vi.fn(() => true) }],
+    byteLimiters: {
+      address: { consume: vi.fn(() => true) },
+      site: { consume: vi.fn(() => true) },
+    },
+    storage: { isFull: vi.fn(async () => false), noteDropped: vi.fn() },
     slots: createConcurrencyLimiter({ limit: 2, maxWaiting: 2 }),
     isInternal: vi.fn(async () => false),
     now: () => new Date('2026-10-14T05:00:00.000Z'),
@@ -89,7 +95,7 @@ describe('handleCollectRequest', () => {
         userAgent: { deviceType: 'desktop', browser: 'Chrome', os: 'Windows' },
       })
     )
-    expect(pruneExpiredAnalytics).toHaveBeenCalledTimes(1)
+    expect(runDailyMaintenance).toHaveBeenCalledTimes(1)
   })
 
   it.each([
@@ -243,6 +249,63 @@ describe('handleCollectRequest', () => {
     await handleCollectRequest(request(), at('2030-01-01T00:01:01Z'))
     expect(warn).toHaveBeenCalledTimes(2)
     warn.mockRestore()
+  })
+
+  // 이벤트 수는 적어도 긴 값으로 채우면 하루에 1GB가 넘게 쌓였다.
+  it('charges a site-wide byte budget and tells the admin page when it is used up', async () => {
+    const site = { consume: vi.fn(() => false) }
+    const deps = dependencies({
+      byteLimiters: { address: { consume: () => true }, site },
+    })
+    await handleCollectRequest(request(), deps)
+    expect(site.consume).toHaveBeenCalledWith(
+      'all',
+      JSON.stringify(batch.events).length * 2 + 400
+    )
+    expect(deps.store).not.toHaveBeenCalled()
+    expect(deps.storage.noteDropped).toHaveBeenCalledTimes(1)
+  })
+
+  // 한 주소가 사이트 전체의 하루치를 다 쓰면 모든 방문 기록이 멈춘다.
+  it('stops one address before it can use up the budget of the whole site', async () => {
+    const byteLimiters = {
+      address: { consume: vi.fn(() => false) },
+      site: { consume: vi.fn(() => true) },
+    }
+    const deps = dependencies({ byteLimiters })
+    await handleCollectRequest(request(), deps)
+    expect(byteLimiters.address.consume).toHaveBeenCalledWith(
+      '203.0.113.7',
+      expect.any(Number)
+    )
+    expect(byteLimiters.site.consume).not.toHaveBeenCalled()
+    expect(deps.store).not.toHaveBeenCalled()
+  })
+
+  it('charges only what the schema keeps', async () => {
+    const costOf = async (body: object) => {
+      const deps = dependencies()
+      await handleCollectRequest(request(JSON.stringify(body)), deps)
+      return vi.mocked(deps.byteLimiters.site.consume).mock.calls[0]![1]
+    }
+    const [event] = batch.events
+    const plain = await costOf(batch)
+    await expect(
+      costOf({
+        junk: 'x'.repeat(5_000),
+        events: [{ ...event, junk: 'x'.repeat(5_000) }],
+      })
+    ).resolves.toBe(plain)
+  })
+
+  it('stops storing but keeps cleaning up when the tables are full', async () => {
+    const deps = dependencies({
+      storage: { isFull: vi.fn(async () => true), noteDropped: vi.fn() },
+    })
+    const response = await handleCollectRequest(request(), deps)
+    expect(response.status).toBe(204)
+    expect(deps.store).not.toHaveBeenCalled()
+    expect(claimMaintenanceSlot).toHaveBeenCalled()
   })
 
   it('does not charge the site-wide limit for a batch its address may not send', async () => {

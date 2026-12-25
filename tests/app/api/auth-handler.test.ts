@@ -189,6 +189,30 @@ describe('dynamic client registration', () => {
   })
 })
 
+// 한 시간이 안 된 등록은 지우지 않으므로, 주소 몇 개로 상한을 채우면 새 연결이 모두 막힌다.
+describe('registrations from one address', () => {
+  it('limits one address without affecting another', async () => {
+    const { REGISTRATIONS_PER_ADDRESS, registrationsByAddress } =
+      await import('@/lib/mcp/client-registry')
+    const register = (address: string) => {
+      const init = post({ redirect_uris: ['https://client.example/cb'] })
+      return call('/oauth2/register', {
+        ...init,
+        headers: { ...init.headers, 'x-forwarded-for': address },
+      })
+    }
+    registrationsByAddress.consume('203.0.113.9', REGISTRATIONS_PER_ADDRESS - 1)
+
+    expect((await register('203.0.113.9')).status).toBe(201)
+    const refused = await register('203.0.113.9')
+    expect(refused.status).toBe(429)
+    await expect(refused.json()).resolves.toMatchObject({
+      error: 'temporarily_unavailable',
+    })
+    expect((await register('203.0.113.10')).status).toBe(201)
+  })
+})
+
 describe('request body size', () => {
   it('rejects an oversized body before Better Auth stores it', async () => {
     const { db } = await getAuthTestDb()

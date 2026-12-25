@@ -1,6 +1,11 @@
 import 'server-only'
 
 import { z } from 'zod'
+import {
+  confirmApproveMember,
+  confirmDeleteMember,
+  confirmMemberRoleChange,
+} from '@/lib/mcp/confirmations'
 import { defineTool, idOf } from '@/lib/mcp/registry'
 import {
   generationArg,
@@ -96,6 +101,7 @@ export const memberTools = [
     description:
       'Updates a member profile. Send only the fields to change. Roles are changed with update_member_role. The login email cannot be changed through MCP.',
     scope: 'gyms:write',
+    annotations: { destructiveHint: true },
     gate: [{ action: 'put', resource: 'members' }],
     input: z.object({ memberId: z.string(), ...memberPatchFields }),
     run: (actor, { memberId, ...patch }) =>
@@ -130,6 +136,7 @@ export const memberTools = [
       userId: z.string(),
       role: z.enum(['member', 'core', 'alumni']),
     }),
+    confirmation: { action: 'approveMember', check: confirmApproveMember },
     run: (actor, input) => approveMember(actor, input),
     targetId: idOf,
   }),
@@ -140,6 +147,10 @@ export const memberTools = [
     scope: 'gyms:admin',
     gate: [{ action: 'put', resource: 'membersRole' }],
     input: z.object({ userId: z.string(), role: z.enum(ROLES) }),
+    confirmation: {
+      action: 'changeMemberRole',
+      check: confirmMemberRoleChange,
+    },
     run: (actor, input) => updateMemberRole(actor, input),
     targetId: idOf,
   }),
@@ -151,6 +162,7 @@ export const memberTools = [
     scope: 'gyms:admin',
     gate: [{ action: 'put', resource: 'membersRole' }],
     input: z.object({ userId: z.string() }),
+    confirmation: { action: 'deleteMember', check: confirmDeleteMember },
     run: (actor, input) => deleteMember(actor, input.userId),
     targetId: idOf,
   }),
@@ -172,6 +184,7 @@ export const profileTools = [
     description:
       'Updates your own profile. Send only the fields to change. sessionNotificationEmail turns new-session emails on or off. The login email cannot be changed through MCP.',
     scope: 'gyms:write',
+    annotations: { destructiveHint: true },
     gate: [{ action: 'put', resource: 'members' }],
     input: z.object({
       ...memberPatchFields,

@@ -22,6 +22,11 @@ import type { AdminMessages } from '@/lib/admin-i18n'
 import type { Locale } from '@/lib/i18n'
 import { cn } from '@/lib/cn'
 import { formatInstantDateTime } from '@/lib/format/datetime'
+import { fillTemplate } from '@/lib/format/text'
+import {
+  ACTION_REQUESTS_PATH,
+  countLiveActionRequests,
+} from '@/lib/mcp/action-requests'
 import {
   metadataDocumentHost,
   type RedirectDestination,
@@ -53,9 +58,10 @@ export default async function McpConnectionsPage({
   if (!actor) forbidden()
 
   const showAll = query.audit === 'all' && actor.role === 'LEAD'
-  const [connections, audit] = await Promise.all([
+  const [connections, audit, waitingRequests] = await Promise.all([
     listMcpConnections(actor),
     listMcpAuditLog(actor, { allUsers: showAll }),
+    countLiveActionRequests(actor.userId),
   ])
 
   if (!connections.ok) throw new Error(connections.message)
@@ -71,6 +77,23 @@ export default async function McpConnectionsPage({
       <p className={'type-body-sm text-ink-muted max-w-prose'}>
         {t.mcpConnectionsDescription}
       </p>
+      {waitingRequests > 0 && (
+        <div
+          className={
+            'admin-card flex flex-wrap items-center justify-between gap-3'
+          }
+        >
+          <p className={'type-body-sm text-ink'}>
+            {fillTemplate(t.mcpRequestsWaiting, { count: waitingRequests })}
+          </p>
+          <Link
+            href={localizeAdminHref(ACTION_REQUESTS_PATH, locale)}
+            className={'admin-btn-secondary'}
+          >
+            {t.mcpRequestsReview}
+          </Link>
+        </div>
+      )}
       <ConnectionList connections={connections.data} locale={locale} t={t} />
 
       <section

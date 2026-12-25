@@ -578,7 +578,9 @@ describe('upload limits and cleanup', () => {
     const bad = await issued()
     await completeImageUpload(core, bad)
     expect(r2.deleteImage).toHaveBeenCalledWith(bad.objectKey)
-    expect(records.markUploadRejected).toHaveBeenCalledWith({
+    // 업로드 URL이 아직 살아 있어 닫지 않는다. 정리가 다시 지운 뒤에 닫는다.
+    expect(records.markUploadRejected).not.toHaveBeenCalled()
+    expect(records.expireUploadNow).toHaveBeenCalledWith({
       objectKey: bad.objectKey,
     })
   })
@@ -608,10 +610,11 @@ describe('upload limits and cleanup', () => {
   })
 
   it('removes a cleanup record only after its object is deleted', async () => {
+    const createdAt = new Date(Date.now() - 2 * 60 * 60 * 1000)
     records.claimExpiredUploads.mockResolvedValue([
-      { id: 'a', objectKey: 'sessions/old.png' },
-      { id: 'b', objectKey: null },
-      { id: 'c', objectKey: 'projects/old.png' },
+      { id: 'a', objectKey: 'sessions/old.png', createdAt },
+      { id: 'b', objectKey: null, createdAt },
+      { id: 'c', objectKey: 'projects/old.png', createdAt },
     ])
     r2.deleteImage.mockImplementation(async (key: string) => {
       if (key === 'sessions/old.png') throw new Error('R2 timeout')
@@ -626,13 +629,17 @@ describe('upload limits and cleanup', () => {
   })
 
   it('keeps the object of an expired upload that a saved row uses', async () => {
+    const createdAt = new Date(Date.now() - 2 * 60 * 60 * 1000)
     records.claimExpiredUploads.mockResolvedValue([
-      { id: 'a', objectKey: 'sessions/used.png' },
-      { id: 'b', objectKey: 'sessions/unused.png' },
+      { id: 'a', objectKey: 'sessions/used.png', createdAt },
+      { id: 'b', objectKey: 'sessions/unused.png', createdAt },
     ])
     references.findReferencedImageKeysOrThrow.mockResolvedValue(
       new Set(['sessions/used.png'])
     )
+    // 쓰이는 객체는 이미지일 때만 남긴다(image-copy-on-save.test.ts).
+    r2.headImage.mockResolvedValue({ ContentLength: 100, ETag: '"e"' })
+    r2.readImageHead.mockResolvedValue(PNG)
     await createImageUpload(core, request)
     await runCleanup()
     expect(r2.deleteImage).toHaveBeenCalledExactlyOnceWith(
@@ -645,8 +652,8 @@ describe('upload limits and cleanup', () => {
   it('leaves every claimed record open when the reference check fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     records.claimExpiredUploads.mockResolvedValue([
-      { id: 'a', objectKey: 'sessions/old.png' },
-      { id: 'b', objectKey: null },
+      { id: 'a', objectKey: 'sessions/old.png', createdAt: new Date() },
+      { id: 'b', objectKey: null, createdAt: new Date() },
     ])
     references.findReferencedImageKeysOrThrow.mockRejectedValue(
       new Error('db down')

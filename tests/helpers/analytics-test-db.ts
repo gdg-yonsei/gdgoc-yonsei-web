@@ -1,4 +1,4 @@
-/** 분석 SQL을 실제 Postgres 문법으로 검증하는 메모리 DB. 생성된 분석 마이그레이션 파일만 적용해 빠르게 뜬다. */
+/** 분석 SQL을 실제 Postgres 문법으로 검증하는 메모리 DB. 분석 표를 다루는 마이그레이션 파일만 적용해 빠르게 뜬다. */
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
@@ -14,7 +14,7 @@ async function analyticsMigrationSql(): Promise<string[]> {
   const statements: string[] = []
   for (const file of files.sort()) {
     const content = await readFile(path.join(MIGRATIONS_DIR, file), 'utf8')
-    if (content.includes('CREATE TABLE "analytics_')) {
+    if (/"analytics_\w+"/.test(content)) {
       statements.push(...content.split('--> statement-breakpoint'))
     }
   }

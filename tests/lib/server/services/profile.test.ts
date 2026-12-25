@@ -85,7 +85,7 @@ const profileInput = {
 beforeEach(() => {
   vi.clearAllMocks()
   findUser.mockResolvedValue({ email: 'me@example.com', image: null })
-  verifyUploadedImages.mockResolvedValue({ ok: true, data: undefined })
+  verifyUploadedImages.mockResolvedValue({ ok: true, data: new Map() })
 })
 
 describe('profile service', () => {
@@ -249,6 +249,25 @@ describe('profile service', () => {
         mainImage: oldPhoto,
       })
     )
+  })
+
+  // 새 사진은 저장할 때 발급된 적 없는 키로 복사된다. 업로드 URL로는 저장된 사진을 바꿀 수 없다.
+  it('stores the copy of a new photo, not the URL it was uploaded to', async () => {
+    const uploaded = 'https://cdn.example/users/me/uploaded.png'
+    const copy = 'https://cdn.example/users/me/copy.png'
+    findUser.mockResolvedValue({ email: 'me@example.com', image: null })
+    verifyUploadedImages.mockResolvedValue({
+      ok: true,
+      data: new Map([[uploaded, copy]]),
+    })
+
+    const result = await updateMyProfile(alumnus, {
+      ...profileInput,
+      profileImage: uploaded,
+    })
+
+    expect(result.ok).toBe(true)
+    expect(updateSet.mock.calls[0]![0]).toMatchObject({ image: copy })
   })
 
   it('leaves the photo alone when it did not change', async () => {

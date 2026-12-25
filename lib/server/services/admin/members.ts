@@ -28,6 +28,7 @@ import { authorizeAccess } from '@/lib/server/services/admin/authorize-access'
 import {
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
+  storedImage,
 } from '@/lib/server/services/admin/images/shared'
 import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
 import { resolveRequestedGenerationScope } from '@/lib/server/services/admin/generation-scope'
@@ -286,6 +287,8 @@ export async function updateMember(
     'users'
   )
   if (!stored.ok) return stored
+  // 새 사진은 새 키로 복사됐다. 제출한 URL이 아니라 복사본의 URL을 저장한다.
+  const profileImage = storedImage(stored.data, parsed.data.profileImage)
   // 확인이 필요한 변경은 본인 기록에서만 나온다(`resolveEmailChange`).
   const pendingEmail =
     emailChange.data?.kind === 'confirm' ? emailChange.data.email : null
@@ -308,7 +311,6 @@ export async function updateMember(
     telephone,
     role,
     isForeigner,
-    profileImage,
   } = parsed.data
 
   const canChangeRole = authorize(actor, 'put', 'membersRole').ok
@@ -379,21 +381,25 @@ export async function updateMemberProfileImage(
 
   const parsed = updateMemberProfileImageValidation.safeParse(input)
   if (!parsed.success) return fromZodError(parsed.error)
-  const { profileImage } = parsed.data
   if (
-    findUnacceptableImages([profileImage], [editable.data.image], 'users')
-      .length > 0
+    findUnacceptableImages(
+      [parsed.data.profileImage],
+      [editable.data.image],
+      'users'
+    ).length > 0
   ) {
     return fail('VALIDATION', UNACCEPTABLE_IMAGE, {
       profileImage: [UNACCEPTABLE_IMAGE],
     })
   }
   const stored = await verifyUploadedImages(
-    [profileImage],
+    [parsed.data.profileImage],
     [editable.data.image],
     'users'
   )
   if (!stored.ok) return stored
+  // 새 사진은 새 키로 복사됐다. 제출한 URL이 아니라 복사본의 URL을 저장한다.
+  const profileImage = storedImage(stored.data, parsed.data.profileImage)
 
   return withDbErrors(
     'api.admin.members.profile-image',

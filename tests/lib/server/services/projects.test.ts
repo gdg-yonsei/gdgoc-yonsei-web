@@ -28,10 +28,16 @@ vi.mock('@/lib/server/services/admin/authorize', async (importOriginal) => ({
 vi.mock('@/lib/server/cache', () => ({
   invalidateProjectPublicCache: vi.fn(),
 }))
-const r2 = vi.hoisted(() => ({ headImage: vi.fn(), readImageHead: vi.fn() }))
-// 저장 확인은 업로드 기록의 만료를 미룬다. 기록과 정리는 upload-lifecycle.test.ts가 실제 DB로 검증한다.
+const r2 = vi.hoisted(() => ({
+  headImage: vi.fn(),
+  readImageHead: vi.fn(),
+  copyImage: vi.fn(),
+}))
+// 저장 확인은 업로드 기록의 만료를 미루고 복사본을 기록한다. 기록과 정리는 upload-lifecycle.test.ts와
+// image-copy-on-save.test.ts가 실제 DB로 검증한다.
 vi.mock('@/lib/server/uploads/upload-records', () => ({
   holdUploadsForSave: vi.fn(async () => []),
+  recordImageCopies: vi.fn(async () => undefined),
 }))
 vi.mock('@/lib/server/storage/r2', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/storage/r2')>()),
@@ -75,7 +81,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 beforeEach(() => {
   vi.clearAllMocks()
   canAccessGeneration.mockResolvedValue(true)
-  r2.headImage.mockResolvedValue({ ContentLength: 100 })
+  r2.headImage.mockResolvedValue({ ContentLength: 100, ETag: '"e"' })
   r2.readImageHead.mockResolvedValue(PNG)
 })
 
@@ -213,42 +219,53 @@ describe('projects service', () => {
     // 스크립트로 프로젝트를 끝없이 만들거나 고쳐 공개 목록과 DB를 채울 수 없어야 한다.
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const scripted: Actor = { ...member, userId: 'scripted' }
+    // 같은 업로드를 되풀이해 저장하면 복사 한도에 먼저 걸리므로 정적 이미지를 쓴다.
+    const project = {
+      ...validProject,
+      mainImage: '/project-default.png',
+      contentImages: ['/project-default.png'],
+    }
     findProject.mockResolvedValue({
       id: PID,
       authorId: 'scripted',
       generationId: 7,
-      mainImage: validProject.mainImage,
-      images: validProject.contentImages,
+      mainImage: project.mainImage,
+      images: project.contentImages,
     })
 
     // 이 테스트의 DB는 쓰기를 받지 않아 저장은 실패하지만, 시도한 횟수는 센다.
     for (let attempt = 0; attempt < PROJECT_WRITES_PER_HOUR; attempt++) {
       const result =
         attempt % 2 === 0
-          ? await createProject(scripted, validProject)
-          : await updateProject(scripted, PID, validProject)
+          ? await createProject(scripted, project)
+          : await updateProject(scripted, PID, project)
       expect(result).not.toMatchObject({ code: 'RATE_LIMITED' })
     }
 
-    await expect(createProject(scripted, validProject)).resolves.toMatchObject({
+    await expect(createProject(scripted, project)).resolves.toMatchObject({
       ok: false,
       code: 'RATE_LIMITED',
     })
-    await expect(
-      updateProject(scripted, PID, validProject)
-    ).resolves.toMatchObject({ ok: false, code: 'RATE_LIMITED' })
+    await expect(updateProject(scripted, PID, project)).resolves.toMatchObject({
+      ok: false,
+      code: 'RATE_LIMITED',
+    })
 
     // 다른 사용자의 한도는 따로다.
-    await expect(
-      createProject(member, validProject)
-    ).resolves.not.toMatchObject({ code: 'RATE_LIMITED' })
+    await expect(createProject(member, project)).resolves.not.toMatchObject({
+      code: 'RATE_LIMITED',
+    })
   })
 
   it('does not limit a LEAD, who may tidy up many projects at once', async () => {
     const lead: Actor = { ...member, userId: 'lead', role: 'LEAD' }
     for (let attempt = 0; attempt <= PROJECT_WRITES_PER_HOUR; attempt++) {
       await expect(
-        createProject(lead, validProject)
+        createProject(lead, {
+          ...validProject,
+          mainImage: '/project-default.png',
+          contentImages: ['/project-default.png'],
+        })
       ).resolves.not.toMatchObject({ code: 'RATE_LIMITED' })
     }
   })

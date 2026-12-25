@@ -29,7 +29,10 @@ import {
   type SearchAnalyticsRow,
   type SearchDimension,
 } from '@/lib/server/analytics/search-console/client'
-import { fetchSearchAnalytics } from '@/lib/server/analytics/search-console/reports'
+import {
+  fetchLocalSearchAnalytics,
+  fetchSharedSearchAnalytics,
+} from '@/lib/server/analytics/search-console/reports'
 import { getSearchConsoleEnv } from '@/lib/server/env'
 import { logger } from '@/lib/server/logger'
 import { authorize } from '@/lib/server/services/admin/authorize'
@@ -73,8 +76,8 @@ export type SeoOpportunities =
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
- * 사용자 한 명이 1분에 할 수 있는 Search Console 읽기 수. 경로·기간·개수를 바꾸면 캐시 키가 달라져
- * Google API를 새로 부르고 공유 캐시에 항목이 쌓인다. 검색 탭 한 번이 읽기 두 번이다.
+ * 사용자 한 명이 1분에 할 수 있는 Search Console 읽기 수. 경로·기간을 바꾸면 캐시에 없어
+ * Google API를 새로 부른다. 검색 탭 한 번이 읽기 두 번이다.
  */
 export const SEARCH_READS_PER_MINUTE = 30
 
@@ -82,6 +85,10 @@ const searchReadLimiter = createMemoryRateLimiter({
   limit: SEARCH_READS_PER_MINUTE,
   windowMs: 60_000,
 })
+
+// 표 한 장에 받는 행 수. 요청한 개수로 자르는 일은 받은 뒤에 한다. 개수마다 캐시 항목이 따로 생기지 않는다.
+export const TABLE_ROWS = 500
+
 const EMPTY_METRICS: SearchMetrics = {
   clicks: 0,
   impressions: 0,
@@ -111,6 +118,13 @@ function requestFilters(
       : undefined,
     pageContains: filter.path ?? undefined,
   }
+}
+
+/** 경로와 직접 고른 날짜는 가짓수가 정해져 있지 않아 공유 캐시에 넣지 않는다. */
+function searchReader(filter: AnalyticsFilter) {
+  return filter.path || filter.range === 'custom'
+    ? fetchLocalSearchAnalytics
+    : fetchSharedSearchAnalytics
 }
 
 function metricsOf(row: SearchAnalyticsRow | undefined): SearchMetrics {
@@ -184,6 +198,7 @@ export function getSearchConsoleOverview(
     endDate: window.endDate,
     ...requestFilters(filter),
   }
+  const fetchSearchAnalytics = searchReader(filter)
   const by = (dimension: SearchDimension, rowLimit: number) =>
     fetchSearchAnalytics({ ...base, dimensions: [dimension], rowLimit })
 
@@ -232,6 +247,7 @@ export function getSeoOpportunities(
     endDate: window.endDate,
     ...requestFilters(filter),
   }
+  const fetchSearchAnalytics = searchReader(filter)
 
   return runSearchRead(
     actor,
@@ -301,18 +317,18 @@ export function getSearchConsoleTable(
 > {
   const window = searchDateWindow(filter, now)
   return runSearchRead(actor, 'analytics.search-console.table', async () => {
-    const rows = await fetchSearchAnalytics({
+    const rows = await searchReader(filter)({
       startDate: window.startDate,
       endDate: window.endDate,
       dimensions: [dimension],
-      rowLimit: limit,
+      rowLimit: TABLE_ROWS,
       ...requestFilters(filter),
     })
     return {
       configured: true as const,
       dataThrough: window.endDate,
       rows: keyed(
-        rows,
+        rows.slice(0, limit),
         dimension,
         dimension === 'page' ? pathFromSearchConsolePage : undefined
       ),

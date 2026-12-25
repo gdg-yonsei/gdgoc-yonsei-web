@@ -131,7 +131,8 @@ function targetFromInput(input: unknown): string | undefined {
   return undefined
 }
 
-async function clientNameOf(clientId: string | undefined) {
+/** 클라이언트가 등록할 때 알려 준 이름. 확인된 값이 아니다. */
+export async function clientNameOf(clientId: string | undefined) {
   if (!clientId) return null
   const client = await db.query.oauthClient.findFirst({
     where: eq(oauthClient.clientId, clientId),

@@ -30,10 +30,16 @@ vi.mock('@/db', () => ({
   },
 }))
 vi.mock('@/lib/server/after-response', () => ({ runAfterResponse }))
-const r2 = vi.hoisted(() => ({ headImage: vi.fn(), readImageHead: vi.fn() }))
-// 저장 확인은 업로드 기록의 만료를 미룬다. 기록과 정리는 upload-lifecycle.test.ts가 실제 DB로 검증한다.
+const r2 = vi.hoisted(() => ({
+  headImage: vi.fn(),
+  readImageHead: vi.fn(),
+  copyImage: vi.fn(),
+}))
+// 저장 확인은 업로드 기록의 만료를 미루고 복사본을 기록한다. 기록과 정리는 upload-lifecycle.test.ts와
+// image-copy-on-save.test.ts가 실제 DB로 검증한다.
 vi.mock('@/lib/server/uploads/upload-records', () => ({
   holdUploadsForSave: vi.fn(async () => []),
+  recordImageCopies: vi.fn(async () => undefined),
 }))
 vi.mock('@/lib/server/storage/r2', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/storage/r2')>()),
@@ -231,7 +237,7 @@ describe('sessions service', () => {
 
   it('refuses to store an upload URL whose object is not an image', async () => {
     // 브라우저가 R2로 바로 올리므로 URL 모양이 맞아도 내용은 이미지가 아닐 수 있다.
-    r2.headImage.mockResolvedValue({ ContentLength: 100 })
+    r2.headImage.mockResolvedValue({ ContentLength: 100, ETag: '"e"' })
     r2.readImageHead.mockResolvedValue(new Uint8Array([0x4d, 0x5a, 0x90, 0x00]))
     const input = {
       name: 'S',

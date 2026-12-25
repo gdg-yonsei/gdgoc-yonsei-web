@@ -27,6 +27,12 @@ vi.mock('@/db', () => {
     update: dbUpdate,
     delete: dbDelete,
     insert: dbInsert,
+    // 저장 직전에 잠그고 다시 읽는 파트 행.
+    select: () => ({
+      from: () => ({
+        where: () => ({ for: async () => [{ updatedAt: null }] }),
+      }),
+    }),
   }
   return {
     db: {
@@ -69,6 +75,7 @@ const validPart = {
   generationId: 9,
   membersList: [],
   doubleBoardMembersList: [],
+  version: 'new',
 }
 
 const lead: Actor = { ...core, userId: 'l', role: 'LEAD' }

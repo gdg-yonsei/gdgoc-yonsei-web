@@ -13,8 +13,11 @@ import {
 import { findReferencedImageKeys } from '@/lib/server/storage/image-references'
 import { deleteRemovedImages } from '@/lib/server/storage/r2'
 import {
+  IMAGES_CHANGED,
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
+  imagesChanged,
+  storedImage,
 } from '@/lib/server/services/admin/images/shared'
 import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
 import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
@@ -160,8 +163,6 @@ export async function createProject(
     descriptionKo,
     content,
     contentKo,
-    mainImage,
-    contentImages,
     participants,
     generationId,
     repoUrl,
@@ -176,8 +177,11 @@ export async function createProject(
   if (!access.ok) return access
 
   if (
-    findUnacceptableImages([mainImage, ...contentImages], [], 'projects')
-      .length > 0
+    findUnacceptableImages(
+      [parsed.data.mainImage, ...parsed.data.contentImages],
+      [],
+      'projects'
+    ).length > 0
   ) {
     return fail('VALIDATION', UNACCEPTABLE_IMAGE, {
       mainImage: [UNACCEPTABLE_IMAGE],
@@ -188,11 +192,16 @@ export async function createProject(
   if (!limit.ok) return limit
 
   const stored = await verifyUploadedImages(
-    [mainImage, ...contentImages],
+    [parsed.data.mainImage, ...parsed.data.contentImages],
     [],
     'projects'
   )
   if (!stored.ok) return stored
+  // 확인한 이미지는 새 키로 복사됐다. 제출한 URL이 아니라 복사본의 URL을 저장한다.
+  const mainImage = storedImage(stored.data, parsed.data.mainImage)
+  const contentImages = parsed.data.contentImages.map((image) =>
+    storedImage(stored.data, image)
+  )
 
   let projectId = ''
   return withDbErrors('admin.projects.create', async () => {
@@ -287,8 +296,6 @@ export async function updateProject(
     descriptionKo,
     content,
     contentKo,
-    contentImages,
-    mainImage,
     participants,
     generationId,
     repoUrl,
@@ -305,7 +312,7 @@ export async function updateProject(
   // 이미 이 프로젝트에 있던 이미지는 유지할 수 있고, 새 이미지는 우리 업로드 URL이어야 한다.
   if (
     findUnacceptableImages(
-      [mainImage, ...contentImages],
+      [parsed.data.mainImage, ...parsed.data.contentImages],
       [existingProject.mainImage, ...(existingProject.images ?? [])],
       'projects'
     ).length > 0
@@ -319,30 +326,33 @@ export async function updateProject(
   if (!limit.ok) return limit
 
   const stored = await verifyUploadedImages(
-    [mainImage, ...contentImages],
+    [parsed.data.mainImage, ...parsed.data.contentImages],
     [existingProject.mainImage, ...(existingProject.images ?? [])],
     'projects'
   )
   if (!stored.ok) return stored
+  // 새 이미지는 복사본의 URL을 저장한다. 아래 교체된 이미지 정리도 저장한 값으로 비교한다.
+  const mainImage = storedImage(stored.data, parsed.data.mainImage)
+  const contentImages = parsed.data.contentImages.map((image) =>
+    storedImage(stored.data, image)
+  )
 
   return withDbErrors(
     'admin.projects.update',
     async () => {
       const previousProject = await getProjectCacheContext(projectId)
 
-      const prevImages = (
-        await db
+      const denied = await db.transaction(async (tx) => {
+        const [current] = await tx
           .select({ images: projects.images, mainImage: projects.mainImage })
           .from(projects)
           .where(eq(projects.id, projectId))
-          .limit(1)
-      )[0]
+          .for('update')
+        if (!current) return fail('NOT_FOUND', NOT_FOUND)
+        if (imagesChanged(existingProject, current)) {
+          return fail('CONFLICT', IMAGES_CHANGED)
+        }
 
-      if (!prevImages) {
-        return fail('NOT_FOUND', NOT_FOUND)
-      }
-
-      await db.transaction(async (tx) => {
         await tx
           .update(projects)
           .set({
@@ -373,14 +383,16 @@ export async function updateProject(
           insertRows: (rows) => tx.insert(usersToProjects).values(rows),
         })
         await syncProjectTags(projectId, tags, tx)
+        return null
       })
+      if (denied) return denied
 
       // R2는 트랜잭션에 묶을 수 없으므로 커밋이 끝난 뒤 지운다. 실패해도 쓰지 않는
       // 이미지가 남을 뿐이라 수정은 성공으로 처리한다.
       await deleteRemovedImages({
-        previousImages: prevImages.images,
+        previousImages: existingProject.images,
         nextImages: contentImages,
-        previousMainImage: prevImages.mainImage,
+        previousMainImage: existingProject.mainImage,
         nextMainImage: mainImage,
         prefix: 'projects',
         findReferencedKeys: findReferencedImageKeys,

@@ -27,6 +27,7 @@ const r2 = vi.hoisted(() => ({
   presignSizedImageUpload: vi.fn(),
   headImage: vi.fn(),
   readImageHead: vi.fn(),
+  copyImage: vi.fn(),
   deleteImage: vi.fn(),
 }))
 vi.mock('@/lib/server/storage/r2', () => r2)
@@ -45,6 +46,7 @@ import {
   UPLOAD_BYTES_PER_DAY,
   beginUpload,
   cleanUpAbandonedUploads,
+  cleanUpAllAbandonedUploads,
   rejectUpload,
 } from '@/lib/server/services/admin/images/lifecycle'
 import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
@@ -76,8 +78,9 @@ beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   r2.presignSizedImageUpload.mockResolvedValue('https://r2.example/put')
   r2.deleteImage.mockResolvedValue(undefined)
-  r2.headImage.mockResolvedValue({ ContentLength: 100 })
+  r2.headImage.mockResolvedValue({ ContentLength: 100, ETag: '"e"' })
   r2.readImageHead.mockResolvedValue(PNG)
+  r2.copyImage.mockResolvedValue(undefined)
 
   const { db, client } = testDb.current!
   await client.exec(
@@ -333,7 +336,42 @@ describe('MCP uploads', () => {
 
     await cleanUpAbandonedUploads(after(60 * 1000))
     expect(r2.deleteImage).toHaveBeenCalledTimes(2)
+  })
+
+  // 업로드 URL은 15분 동안 살아 있어, 지운 뒤에도 같은 키에 다시 올릴 수 있다. 바로 닫으면 그 파일을 아무도 지우지 않는다.
+  it('deletes a rejected upload again after its upload URL has expired', async () => {
+    const key = `projects/${crypto.randomUUID()}.png`
+    await beginUpload(
+      { userId },
+      { kind: 'presigned', objectKey: key, sizeBytes: 10, ttlMs: HOUR }
+    )
+    await rejectUpload({ objectKey: key }, key)
+    // 같은 토큰으로 다시 완료해 다시 쓰기를 되풀이시킬 수 없다.
+    await expect(markUploadCompleted(key)).resolves.toBe(false)
+    await cleanUpAbandonedUploads(after(60 * 1000))
+    expect((await recordOf(key))?.rejectedAt).toBeNull()
+
+    r2.deleteImage.mockClear()
+    await cleanUpAbandonedUploads(after(16 * 60 * 1000))
+    expect(r2.deleteImage).toHaveBeenCalledExactlyOnceWith(key)
     expect((await recordOf(key))?.rejectedAt).not.toBeNull()
+  })
+
+  it('leaves no expired upload behind in the daily clean-up', async () => {
+    for (let index = 0; index < 45; index += 1) {
+      await beginUpload(
+        { userId },
+        {
+          kind: 'presigned',
+          objectKey: `projects/${crypto.randomUUID()}.png`,
+          sizeBytes: 10,
+          ttlMs: HOUR,
+        }
+      )
+    }
+
+    await cleanUpAllAbandonedUploads(after(2 * HOUR))
+    expect(r2.deleteImage).toHaveBeenCalledTimes(45)
   })
 
   it('keeps a completed upload that was saved', async () => {
@@ -471,16 +509,18 @@ describe('saving while the cleanup runs', () => {
 
     await expect(
       verifyUploadedImages([url(key)], [], 'projects')
-    ).resolves.toEqual({ ok: true, data: undefined })
+    ).resolves.toMatchObject({ ok: true })
 
     // 확인과 DB 저장 사이에 만료 시각이 지나도 객체는 남아 있어야 한다.
-    await cleanUpAbandonedUploads(after(HOUR))
+    await cleanUpAbandonedUploads(after(HOUR / 2))
     expect(r2.deleteImage).not.toHaveBeenCalled()
     const expiresAt = (await recordOf(key))!.expiresAt.getTime()
     expect(expiresAt).toBeGreaterThan(Date.now() + 23 * HOUR)
 
+    // 어디에도 저장하지 않았으므로 원본과 복사본(image-copy-on-save.test.ts)이 함께 지워진다.
     await cleanUpAbandonedUploads(after(25 * HOUR))
-    expect(r2.deleteImage).toHaveBeenCalledExactlyOnceWith(key)
+    expect(r2.deleteImage).toHaveBeenCalledTimes(2)
+    expect(r2.deleteImage).toHaveBeenCalledWith(key)
   })
 
   it('refuses an image whose record the cleanup has already claimed', async () => {
@@ -491,7 +531,7 @@ describe('saving while the cleanup runs', () => {
       10 * 60 * 1000,
       after(-23 * HOUR)
     )
-    expect(claimed).toEqual([{ id: expect.any(String), objectKey: key }])
+    expect(claimed).toMatchObject([{ id: expect.any(String), objectKey: key }])
 
     await expect(
       verifyUploadedImages([url(key)], [], 'projects')
@@ -510,7 +550,7 @@ describe('saving while the cleanup runs', () => {
 
     await expect(
       verifyUploadedImages([url(key)], [], 'projects')
-    ).resolves.toEqual({ ok: true, data: undefined })
+    ).resolves.toMatchObject({ ok: true })
   })
 
   it('does not save when the upload records cannot be read', async () => {
@@ -567,7 +607,7 @@ describe('records written before object keys and sizes were recorded', () => {
     // 예전 코드가 발급한 URL로 올린 객체에는 기록이 없다. 지금처럼 객체만 보고 받는다.
     await expect(
       verifyUploadedImages([url('projects/legacy.png')], [], 'projects')
-    ).resolves.toEqual({ ok: true, data: undefined })
+    ).resolves.toMatchObject({ ok: true })
   })
 
   it('removes settled records after two days but keeps open ones', async () => {

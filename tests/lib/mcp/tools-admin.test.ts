@@ -156,6 +156,7 @@ describe('part tools', () => {
         description: null,
         displayOrder: 1,
         generationsId: 3,
+        version: '2026-12-25T00:00:00.000Z',
         members: [
           { id: 'a', userType: 'Primary' },
           { id: 'b', userType: 'Secondary' },
@@ -175,10 +176,35 @@ describe('part tools', () => {
       description: null,
       displayOrder: 1,
       generationId: 3,
+      version: '2026-12-25T00:00:00.000Z',
       membersList: ['a'],
       doubleBoardMembersList: ['b'],
     })
   })
+
+  // 모델이 몇 분 전에 읽은 목록을 보내면 그사이에 뺀 사람이 다시 들어간다. 읽은 때의 버전을 함께 받아 가린다.
+  it.each(['memberIds', 'doubleBoardMemberIds'])(
+    'update_part takes %s only with the version they were read at',
+    async (list) => {
+      const { input: schema, run } = tool('update_part')
+      expect(schema.safeParse({ partId: 7, [list]: ['a'] }).success).toBe(false)
+
+      services.getPartDetail.mockResolvedValue({
+        ok: true,
+        data: { name: 'Web', version: 'now', members: [] },
+      })
+      services.updatePart.mockResolvedValue({ ok: true, data: { id: 7 } })
+      await run(
+        lead,
+        schema.parse({ partId: 7, [list]: ['a'], version: 'then' })
+      )
+      expect(services.updatePart).toHaveBeenCalledWith(
+        lead,
+        7,
+        expect.objectContaining({ version: 'then' })
+      )
+    }
+  )
 })
 
 describe('tool metadata', () => {

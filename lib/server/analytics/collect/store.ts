@@ -5,7 +5,7 @@
  */
 import 'server-only'
 
-import { eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, max, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import {
   analyticsEvents,
@@ -87,6 +87,65 @@ function sessionValues(
     timezone: view.timezone ?? null,
     country: countryFromTimezone(view.timezone),
   }
+}
+
+/**
+ * 조회 id별로 저장할 순번. 순번은 브라우저가 세므로 탭 두 개를 함께 쓴 방문이나 조작된 요청에서는 겹친다.
+ * 이미 쓰인 순번이면 그 세션의 마지막 순번 뒤로 옮긴다. 세션 행을 잠근 뒤에 불러야 그사이에 새로 겹치지 않는다.
+ */
+async function assignSequences(
+  tx: Pick<typeof db, 'select'>,
+  views: ParsedPageView[]
+): Promise<Map<string, number>> {
+  const { sessionId, sequence } = analyticsPageViews
+  const inSessions = inArray(sessionId, [
+    ...new Set(views.map((view) => view.sessionId)),
+  ])
+  const taken = await tx
+    .select({ sessionId, sequence })
+    .from(analyticsPageViews)
+    .where(
+      and(
+        inSessions,
+        inArray(sequence, [...new Set(views.map((view) => view.sequence))])
+      )
+    )
+  const used = new Set(taken.map((row) => `${row.sessionId} ${row.sequence}`))
+
+  const assigned = new Map<string, number>()
+  const moved: ParsedPageView[] = []
+  for (const view of views) {
+    const key = `${view.sessionId} ${view.sequence}`
+    if (used.has(key)) {
+      moved.push(view)
+      continue
+    }
+    used.add(key)
+    assigned.set(view.pageViewId, view.sequence)
+  }
+  if (moved.length === 0) return assigned
+
+  const lasts = await tx
+    .select({ sessionId, last: max(sequence) })
+    .from(analyticsPageViews)
+    .where(inSessions)
+    .groupBy(sessionId)
+  const lastBySession = new Map(
+    lasts.map((row) => [row.sessionId, row.last ?? 0])
+  )
+  for (const view of views) {
+    const last = lastBySession.get(view.sessionId) ?? 0
+    lastBySession.set(
+      view.sessionId,
+      Math.max(last, assigned.get(view.pageViewId) ?? 0)
+    )
+  }
+  for (const view of moved) {
+    const next = lastBySession.get(view.sessionId)! + 1
+    lastBySession.set(view.sessionId, next)
+    assigned.set(view.pageViewId, next)
+  }
+  return assigned
 }
 
 /** 저장 실패는 호출자(수집 핸들러)가 로그로 남긴다. 부분 저장 없이 배치 전체가 롤백된다. */
@@ -216,6 +275,14 @@ export async function storeAnalyticsBatch(
     }
 
     if (acceptedViews.length > 0) {
+      // 순번은 배치에 적힌 순서대로 정한다. `acceptedViews`는 id 순이다.
+      const sequences = await assignSequences(
+        tx,
+        events.filter(
+          (event): event is ParsedPageView =>
+            event.type === 'page_view' && accepted.has(event)
+        )
+      )
       await tx
         .insert(analyticsPageViews)
         .values(
@@ -226,7 +293,7 @@ export async function storeAnalyticsBatch(
               sessionId: view.sessionId,
               visitorId: view.visitorId,
               occurredAt: occurredAt(context.now, view.ageMs),
-              sequence: view.sequence,
+              sequence: sequences.get(view.pageViewId)!,
               path,
               locale: localeFromPath(path),
               title: view.title ?? null,
@@ -234,7 +301,7 @@ export async function storeAnalyticsBatch(
             }
           })
         )
-        .onConflictDoNothing({ target: analyticsPageViews.id })
+        .onConflictDoNothing()
     }
 
     // 같은 조회의 체류 이벤트는 큰 값 하나로 합쳐 조회 행을 id 순서로 한 번씩만 갱신한다.

@@ -4,6 +4,7 @@ import GenerationField from '@/app/components/admin/generation-field'
 import PartMembersInput, {
   type PartMemberOption,
 } from '@/app/components/admin/part-members-input'
+import { savedVersionKey } from '@/lib/admin/form-version'
 import type { AdminMessages } from '@/lib/admin-i18n'
 import type { getPart } from '@/lib/server/fetcher/admin/get-part'
 
@@ -30,6 +31,13 @@ export default function PartFormFields({
 }) {
   return (
     <>
+      {part && (
+        <input
+          type={'hidden'}
+          name={'version'}
+          value={savedVersionKey(part.updatedAt)}
+        />
+      )}
       <DataInput
         title={t.name}
         defaultValue={part?.name ?? ''}

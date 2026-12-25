@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { z } from 'zod'
+import { confirmDeleteProject } from '@/lib/mcp/confirmations'
 import { defineTool, idOf } from '@/lib/mcp/registry'
 import {
   generationArg,
@@ -118,6 +119,7 @@ export const projectTools = [
     description:
       'Updates a project you wrote (or any project in your generation for CORE/LEAD). Send only the fields to change; list fields replace the current lists when given.',
     scope: 'gyms:write',
+    annotations: { destructiveHint: true },
     gate: [{ action: 'put', resource: 'projects' }],
     input: z.object({
       projectId,
@@ -151,6 +153,7 @@ export const projectTools = [
     scope: 'gyms:admin',
     gate: [{ action: 'delete', resource: 'projects' }],
     input: z.object({ projectId }),
+    confirmation: { action: 'deleteProject', check: confirmDeleteProject },
     run: (actor, input) => deleteProject(actor, input.projectId),
     targetId: idOf,
   }),
