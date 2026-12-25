@@ -13,8 +13,7 @@ async function createProject(
   projectName: string,
   projectNameKo = 'CRUD 프로젝트'
 ) {
-  // 스크립트가 준비되기 전에 누르면 클릭이 사라진다. Worker는 화면을 Next보다 먼저 보여 줘 그 틈이 드러난다.
-  await page.goto('/admin/projects/create', { waitUntil: 'networkidle' })
+  await page.goto('/admin/projects/create', { waitUntil: 'domcontentloaded' })
   await page.locator('input[name="name"]').fill(projectName)
   await page
     .getByRole('tab', { name: /^(Korean|한국어)/ })

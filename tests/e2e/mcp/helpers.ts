@@ -150,6 +150,8 @@ export async function connectAs(
           .innerText()
         throw new Error(`consent refused: ${reason}`)
       }
+      // 스크립트가 준비되기 전에 켠 권한은 준비되면서 다시 꺼진다.
+      await page.waitForLoadState('networkidle')
       // gyms:admin은 기본으로 꺼져 있다. 요청한 권한 중 화면에 나온 것은 직접 켠다.
       for (const scope of scopes) {
         const checkbox = page.getByRole('checkbox', { name: scope })

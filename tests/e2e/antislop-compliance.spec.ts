@@ -97,7 +97,7 @@ for (const theme of ['light', 'dark'] as const) {
     test('filter count contrast remains readable after selection and hover', async ({
       page,
     }) => {
-      // 스크립트가 준비되기 전에 누르면 클릭이 사라진다. Worker는 화면을 Next보다 먼저 보여 줘 그 틈이 드러난다.
+      // 스크립트가 준비되기 전에 누르면 클릭이나 키 입력이 사라진다.
       await page.goto('/en/project', { waitUntil: 'networkidle' })
       expect(
         (await ratio(page.getByRole('searchbox'), 'color', '::placeholder'))
@@ -247,10 +247,7 @@ for (const theme of ['light', 'dark'] as const) {
       page,
     }) => {
       const seeded = await readSeededData()
-      // 스크립트가 준비되기 전에 누르면 클릭이 사라진다. Worker는 화면을 Next보다 먼저 보여 줘 그 틈이 드러난다.
-      await page.goto(`/admin/generations/${seeded.generationId.toString()}`, {
-        waitUntil: 'networkidle',
-      })
+      await page.goto(`/admin/generations/${seeded.generationId.toString()}`)
       const trigger = page.getByRole('button', { name: /Delete/i }).first()
       await trigger.click()
       const dialog = page.getByRole('dialog')
@@ -514,7 +511,7 @@ test.describe('admin loading and gallery accessibility', () => {
       generationId === seeded.generationId.toString()
         ? seeded.generationName
         : seeded.secondGenerationName
-    // 스크립트가 준비되기 전에 누르면 클릭이 사라진다. Worker는 화면을 Next보다 먼저 보여 줘 그 틈이 드러난다.
+    // 스크립트가 준비되기 전에 누르면 클릭이나 키 입력이 사라진다.
     await page.goto(`/en/project/${generation}/${projectId}`, {
       waitUntil: 'networkidle',
     })
