@@ -10,7 +10,11 @@ import {
 } from '@/app/(admin)/auth/mcp-consent/messages'
 
 /** 동의 API 응답. Better Auth 버전에 따라 이동 주소 필드 이름이 다르다. */
-type ConsentResponse = { redirect_uri?: string; url?: string } | null
+type ConsentResponse = {
+  redirect_uri?: string
+  url?: string
+  redirect?: boolean
+} | null
 
 function redirectTarget(data: ConsentResponse): string | undefined {
   return data?.redirect_uri ?? data?.url
@@ -119,11 +123,15 @@ export default function ConsentForm({
       const result = await authClient.oauth2.consent(
         accept ? { accept, scope } : { accept }
       )
-      const target = redirectTarget(result.data)
+      const data: ConsentResponse = result.data
+      const target = redirectTarget(data)
       if (result.error || !target) {
         setError(result.error?.message ?? t.requestFailed)
         return
       }
+      // `url`과 `redirect: true`가 함께 오면 인증 클라이언트가 이미 이동을 시작했다. 여기서 또 이동하면
+      // 한 번만 쓸 수 있는 코드가 앱에 두 번 가서, 연결되고도 실패한 것으로 보인다.
+      if (data?.url && data.redirect) return
       window.location.assign(target)
     })
   }
