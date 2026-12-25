@@ -19,7 +19,7 @@ import {
   isPreconditionFailed,
   readImageHead,
 } from '@/lib/server/storage/r2'
-import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
+import { createRateLimiter } from '@/lib/server/rate-limit'
 import { fail, ok, type ServiceResult } from '@/lib/server/services/admin/types'
 import {
   IMAGE_TYPE_EXTENSIONS,
@@ -51,7 +51,7 @@ const COPY_HOLD_MS = HOUR_MS
  * 되풀이해 버킷을 채우지 못하게 원본마다 묶는다(원본의 수와 크기는 업로드 한도가 묶는다).
  */
 export const COPIES_PER_HOUR = 20
-const copyLimiter = createMemoryRateLimiter({
+const copyLimiter = createRateLimiter('image-copies', {
   limit: COPIES_PER_HOUR,
   windowMs: HOUR_MS,
 })
@@ -167,7 +167,10 @@ export async function verifyUploadedImages(
   if (sources.size === 0) return ok(new Map())
 
   const keys = [...sources.values()]
-  if (!keys.map((key) => copyLimiter.consume(key, 1)).every(Boolean)) {
+  const allowed = await Promise.all(
+    keys.map((key) => copyLimiter.consume(key, 1))
+  )
+  if (!allowed.every(Boolean)) {
     return fail(
       'RATE_LIMITED',
       'These images were saved too many times. Try again in an hour or upload them again.'

@@ -4,6 +4,7 @@ import {
   privateJson,
   serviceFailureResponse,
 } from '@/lib/server/http'
+import { readJsonBody } from '@/lib/server/request-body'
 import { presignWebImageUploads } from '@/lib/server/services/admin/images/web-upload'
 import { authorizeMemberEdit } from '@/lib/server/services/admin/members'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
@@ -13,7 +14,7 @@ export async function POST(request: Request) {
   // 권한 검사에 memberId 가 필요하므로 본문 검증이 먼저다.
   const body = parseRequestBody(
     memberProfileImageUploadValidation,
-    await request.json().catch(() => null)
+    await readJsonBody(request)
   )
   if (!body.ok) {
     return body.response

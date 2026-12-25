@@ -8,7 +8,7 @@ const { actorFromClaims, mcpFetch, isRouteHandlerInvalidation } = vi.hoisted(
   })
 )
 
-vi.mock('@/auth', () => ({ auth: {} }))
+vi.mock('@/auth', () => ({ getAuth: async () => ({}) }))
 vi.mock('@better-auth/mcp', () => ({
   // 토큰 검증은 플러그인 몫이다. 여기서는 검증을 통과한 클레임을 넘긴다고 가정한다.
   requireMcpAuth:

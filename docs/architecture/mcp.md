@@ -40,8 +40,9 @@ MCP 클라이언트(Claude.ai·Claude Desktop 커넥터, Claude Code, Codex, Cha
 - 클라이언트 생성·수정·삭제·비밀 재발급 엔드포인트는 닫혀 있다(`disabledPaths`).
 - 아무도 승인하지 않은 DCR 등록은 1,000개까지다(`lib/mcp/client-registry.ts`). 상한에 닿으면 등록할 때 한 시간 넘은
   것 가운데 가장 오래된 것을 지워 자리를 만들고, 만들 수 없으면 503 `temporarily_unavailable`로 거절한다.
-  개수는 메모리에 기억해 상한에 못 미치는 동안은 1분에 한 번만 센다(단일 인스턴스 기준).
-  한 주소는 한 시간에 50개까지 등록할 수 있다(넘으면 429). 주소를 많이 가진 쪽은 그래도 상한을 채울 수 있지만,
+  개수는 isolate마다 기억해 상한에 못 미치는 동안은 1분에 한 번만 센다. 그 사이 다른 isolate가 받은 만큼 상한을 잠깐 넘을 수 있고,
+  다음에 셀 때 넘친 만큼 지운다.
+  한 주소는 한 시간에 50개까지 등록할 수 있다(넘으면 429, 모든 isolate가 함께 센다). 주소를 많이 가진 쪽은 그래도 상한을 채울 수 있지만,
   막히는 것은 새 DCR 등록뿐이다. 승인된 연결과 CIMD 클라이언트는 그대로 쓴다.
 - `pruneUnusedOauthClients`는 동의도 살아 있는 토큰도 없이 30일이 지난 클라이언트를 지운다. 연결을 끊으면 DCR
   등록의 `updatedAt`을 그때로 바꿔, 끊은 때부터 30일을 센다(CIMD의 `updatedAt`은 문서를 확인한 시각이라 그대로 둔다).
@@ -192,10 +193,10 @@ MCP 클라이언트 ──► POST /api/mcp (토큰 없음) ─► 401 + WWW-Aut
 
 ### 요청 한도
 
-웹 사이트와 같은 프로세스에서 돌기 때문에 `lib/mcp/server.ts`가 요청 크기를 묶는다.
+웹 사이트와 같은 Worker에서 돌기 때문에 `lib/mcp/server.ts`가 요청 크기를 묶는다.
 
 - 요청 본문 2MiB(넘으면 413), 한 호출의 배열 항목·객체 키 합계 2,000개.
-- 사용자당 분당 120회 호출(배치는 호출마다 센다). 넘으면 `RATE_LIMITED`이고 감사 기록에는 남지 않는다.
+- 사용자당 분당 120회 호출(배치는 호출마다 센다. 모든 isolate가 함께 센다). 넘으면 `RATE_LIMITED`이고 감사 기록에는 남지 않는다.
 - 도구 목록 변경 알림은 내지 않는다(`listChanged: false`). `subscriptions/listen` 요청은 확인 응답만 받고 바로 끝난다.
 
 ### 이미지 (최대 200MB, Cloudflare R2)
@@ -228,14 +229,14 @@ client_id(CIMD는 호스트)를 함께 보여 구분하게 한다. 끊으면 동
 만든 연결이다. 거절한 요청은 아무것도 실행하지 않으므로 남기지 않는다.
 
 ```sql
-select "createdAt", tool, outcome, "errorCode", "targetId", "clientId"
+select datetime("createdAt" / 1000, 'unixepoch', '+9 hours'), tool, outcome, "errorCode", "targetId", "clientId"
 from mcp_audit_log
-where "userId" = $1
+where "userId" = '…'
 order by "createdAt" desc
 limit 50;
 ```
 
 ## 알려진 한계
 
-- 아주 큰 원본 이미지도 `next/image`로 제공하므로, 200MB 이미지의 첫 최적화 요청은 느리다.
+- 아주 큰 원본 이미지는 Cloudflare가 줄이지 못할 수 있다(변환이 받는 원본 크기에 상한이 있다). 이때는 원본이 그대로 나간다.
 - 감사 로그 화면은 최근 50건만 보여 준다. 더 오래된 기록은 위 SQL로 본다.

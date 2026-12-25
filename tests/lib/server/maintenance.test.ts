@@ -11,6 +11,9 @@ vi.mock('@/lib/server/services/admin/images/maintenance', () => tasks)
 vi.mock('@/lib/server/analytics/collect/retention', () => tasks)
 vi.mock('@/lib/server/services/admin/images/lifecycle', () => tasks)
 
+const gate = vi.hoisted(() => ({ mayRemoveImages: vi.fn(async () => true) }))
+vi.mock('@/lib/server/storage/removal-gate', () => gate)
+
 import { runDailyMaintenance } from '@/lib/server/maintenance'
 
 describe('runDailyMaintenance', () => {
@@ -26,5 +29,15 @@ describe('runDailyMaintenance', () => {
     }
     expect(error).toHaveBeenCalledTimes(Object.keys(tasks).length)
     error.mockRestore()
+  })
+
+  it('does nothing until the final data copy is marked complete', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    for (const task of Object.values(tasks)) task.mockClear()
+    gate.mayRemoveImages.mockResolvedValueOnce(false)
+    await runDailyMaintenance(new Date())
+    for (const task of Object.values(tasks)) expect(task).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
   })
 })

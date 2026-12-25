@@ -22,14 +22,14 @@
 | ---------- | ---------------------------------------------------------------------------------------------- |
 | 프레임워크 | Next.js 16 (App Router, Cache Components, Proxy), React 19 (React Compiler)                    |
 | 언어       | TypeScript                                                                                     |
-| 데이터     | PostgreSQL + Drizzle ORM, Redis(공유 캐시, 선택)                                               |
+| 데이터     | Cloudflare D1(SQLite) + Drizzle ORM                                                            |
 | 인증       | Better Auth (GitHub·Google 로그인, 패스키, MCP용 OAuth 2.1 인가 서버)                          |
 | 저장소     | Cloudflare R2 (presigned URL 직접 업로드)                                                      |
 | 메일       | Resend + React Email                                                                           |
 | UI         | Tailwind CSS 4, Jotai(관리자 전역 UI 상태), anime.js·WebGL(홈 연출), motion(관리자 애니메이션) |
 | 검증       | Zod                                                                                            |
 | 테스트     | Vitest, Testing Library, Playwright                                                            |
-| 배포       | Dokploy(Nixpacks)                                                                              |
+| 배포       | Cloudflare Workers(vinext로 빌드)                                                              |
 
 ## 빠른 시작
 
@@ -38,25 +38,24 @@ git clone https://github.com/gdg-yonsei/gdgoc-yonsei-web.git
 cd gdgoc-yonsei-web
 pnpm install
 cp .env.example .env   # 값 채우기
-pnpm db:migrate        # 로컬 DB에만!
+pnpm db:migrate        # 이 컴퓨터의 로컬 D1
 pnpm db:seed           # (선택) 개발용 데이터
 pnpm dev               # http://localhost:3000
 ```
 
-> `.env`가 운영 DB를 가리키는 상태에서 `pnpm db:migrate`·`pnpm build:production`을 실행하면 운영 DB에
-> 마이그레이션이 적용된다(`pnpm build`는 마이그레이션을 하지 않는다). 자세한 내용은 [`docs/development.md`](./docs/development.md).
+> `pnpm db:*` 명령은 이 컴퓨터의 D1 파일만 연다. 운영 DB는 건드리지 않는다. 자세한 내용은
+> [`docs/development.md`](./docs/development.md).
 
 ## 주요 명령
 
-| 명령                                          | 설명                               |
-| --------------------------------------------- | ---------------------------------- |
-| `pnpm dev`                                    | 개발 서버                          |
-| `pnpm test` / `pnpm test:types` / `pnpm lint` | 단위 테스트 / 타입 검사 / 린트     |
-| `pnpm test:e2e`                               | Playwright(일회용 로컬 DB 필요)    |
-| `pnpm db:generate` / `pnpm db:migrate`        | 마이그레이션 생성 / 적용           |
-| `pnpm db:seed`                                | 개발용 데이터(로컬 DB만)           |
-| `pnpm build`                                  | 운영 빌드(마이그레이션 없음)       |
-| `pnpm build:production`                       | **배포 전용**: 마이그레이션 + 빌드 |
+| 명령                                          | 설명                                        |
+| --------------------------------------------- | ------------------------------------------- |
+| `pnpm dev`                                    | 개발 서버                                   |
+| `pnpm test` / `pnpm test:types` / `pnpm lint` | 단위 테스트 / 타입 검사 / 린트              |
+| `pnpm test:e2e`                               | Playwright(빌드한 Worker를 로컬에서 띄운다) |
+| `pnpm db:generate` / `pnpm db:migrate`        | 마이그레이션 생성 / 로컬 D1에 적용          |
+| `pnpm db:seed`                                | 개발용 데이터(로컬 D1)                      |
+| `pnpm build`                                  | 운영 빌드(마이그레이션 없음)                |
 
 ## 문서
 
@@ -67,10 +66,11 @@ pnpm dev               # http://localhost:3000
 | [`docs/architecture/overview.md`](./docs/architecture/overview.md)                         | 시스템 구성, 계층, 요청 흐름, 디렉터리 지도             |
 | [`docs/architecture/code-organization.md`](./docs/architecture/code-organization.md)       | 코드 배치 규칙, 작성 규칙(주석·export·React)            |
 | [`docs/architecture/auth-and-permissions.md`](./docs/architecture/auth-and-permissions.md) | 로그인, 역할, 권한 표, 기수 범위                        |
-| [`docs/architecture/caching.md`](./docs/architecture/caching.md)                           | 캐시 태그·수명·무효화, Redis                            |
+| [`docs/architecture/caching.md`](./docs/architecture/caching.md)                           | 캐시 태그·수명·무효화                                   |
 | [`docs/architecture/uploads.md`](./docs/architecture/uploads.md)                           | 이미지 업로드(웹, MCP), SSRF 방어                       |
 | [`docs/architecture/mcp.md`](./docs/architecture/mcp.md)                                   | GYMS MCP 서버, OAuth, 도구                              |
 | [`docs/architecture/ci-cd.md`](./docs/architecture/ci-cd.md)                               | CI 작업, 배포, 마이그레이션 규칙                        |
+| [`docs/cloudflare-cutover.md`](./docs/cloudflare-cutover.md)                               | Dokploy에서 Cloudflare로 옮기는 순서와 되돌리기         |
 
 ## GYMS MCP 연결
 

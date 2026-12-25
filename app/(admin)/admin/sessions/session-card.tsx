@@ -1,6 +1,6 @@
 import { type AdminSessionListItem } from '@/lib/server/fetcher/admin/get-sessions'
 import Link from 'next/link'
-import Image from 'next/image'
+import SiteImage from '@/app/components/site-image'
 import {
   formatAdminDate,
   getAdminMessages,
@@ -27,14 +27,12 @@ export default function SessionCard({
         'border-hairline bg-surface hover:border-primary/40 hover:shadow-soft flex flex-col overflow-hidden rounded-lg border transition-all'
       }
     >
-      <Image
+      <SiteImage
         src={session.mainImage}
         alt={'Main Image'}
         width={600}
         height={400}
         className={'aspect-3/2 w-full object-cover'}
-        placeholder={'blur'}
-        blurDataURL={'/default-image.png'}
       />
       <div className={'flex h-full flex-col items-start gap-2 p-3'}>
         <div className={'flex min-w-0 flex-col gap-1'}>

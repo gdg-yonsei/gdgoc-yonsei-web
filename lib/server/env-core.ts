@@ -18,13 +18,8 @@ function requiredUrlEnv(envName: string) {
   )
 }
 
-const redisUrlSchema = z
-  .string()
-  .regex(/^redis(s)?:\/\//, 'REDIS_URL must start with redis:// or rediss://')
-
 // 기능별 스키마가 필수 여부를 정하므로 기본 스키마에서는 모든 값을 선택으로 둔다.
 const baseServerEnvSchema = z.object({
-  AUTH_DRIZZLE_URL: z.string().min(1).optional(),
   BETTER_AUTH_SECRET: z.string().min(1).optional(),
   BETTER_AUTH_URL: z.string().url().optional(),
   GITHUB_CLIENT_ID: z.string().min(1).optional(),
@@ -38,7 +33,6 @@ const baseServerEnvSchema = z.object({
   CLOUDFLARE_ACCOUNT_ID: z.string().min(1).optional(),
   R2_BUCKET_NAME: z.string().min(1).optional(),
   RESEND_API_KEY: z.string().min(1).optional(),
-  REDIS_URL: redisUrlSchema.optional(),
   GSC_CLIENT_EMAIL: z.string().email().optional(),
   GSC_PRIVATE_KEY: z.string().min(1).optional(),
   GSC_SITE_URL: z.string().min(1).optional(),
@@ -53,10 +47,6 @@ const siteEnvSchema = z.object({
 
 const imageEnvSchema = z.object({
   NEXT_PUBLIC_IMAGE_URL: requiredUrlEnv('NEXT_PUBLIC_IMAGE_URL'),
-})
-
-const databaseEnvSchema = z.object({
-  AUTH_DRIZZLE_URL: requiredStringEnv('AUTH_DRIZZLE_URL'),
 })
 
 const authEnvSchema = z.object({
@@ -89,14 +79,23 @@ type BaseServerEnv = z.infer<typeof baseServerEnvSchema>
 
 let cachedBaseEnv: BaseServerEnv | null = null
 
+// 값이 빈 변수는 없는 것으로 본다. 쓰지 않는 기능의 빈 값 하나가 검증을 깨뜨려 사이트 전체를 멈추지 않게 한다.
+function parseBaseEnv(): BaseServerEnv {
+  return baseServerEnvSchema.parse(
+    Object.fromEntries(
+      Object.entries(process.env).filter(([, value]) => value !== '')
+    )
+  )
+}
+
 /** 기본 스키마로 검증한 환경변수. 운영에서는 한 번만 검증해 캐시한다. */
 function getBaseServerEnv(): BaseServerEnv {
   if (process.env.NODE_ENV === 'test') {
-    return baseServerEnvSchema.parse(process.env)
+    return parseBaseEnv()
   }
 
   if (!cachedBaseEnv) {
-    cachedBaseEnv = baseServerEnvSchema.parse(process.env)
+    cachedBaseEnv = parseBaseEnv()
   }
 
   return cachedBaseEnv
@@ -108,10 +107,6 @@ export function getSiteEnv() {
 
 export function getImageEnv() {
   return imageEnvSchema.parse(getBaseServerEnv())
-}
-
-export function getDatabaseEnv() {
-  return databaseEnvSchema.parse(getBaseServerEnv())
 }
 
 export function getAuthEnv() {

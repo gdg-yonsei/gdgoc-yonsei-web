@@ -1,18 +1,20 @@
+// @vitest-environment node
 /**
  * `/oauth2/authorize`의 오류 리다이렉트가 승인하지 않은 클라이언트의 주소로 나가지 않는지 실제 Better Auth로 확인한다.
  * 누구나 클라이언트를 등록할 수 있어, 그대로 두면 이 사이트의 링크가 등록자가 정한 주소로 넘어가는 통로가 된다.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { getAuthTestDb, signInTestUser } from '@/tests/helpers/auth-test-db'
+import { signInTestUser } from '@/tests/helpers/auth-test-db'
+import { getTestDb } from '@/tests/helpers/d1-test-db'
 
-vi.mock('@/db', async () => ({ db: (await getAuthTestDb()).db }))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
 const ORIGIN = 'http://localhost:3000'
 const WEB_REDIRECT = 'https://client.example/callback'
 const CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
 
 beforeAll(async () => {
-  await getAuthTestDb()
+  await getTestDb()
   await import('@/app/api/auth/[...all]/route')
 }, 60_000)
 

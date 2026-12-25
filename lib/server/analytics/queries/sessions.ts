@@ -16,7 +16,7 @@ import {
   bucketSql,
   contentGroupSql,
   pageConditions,
-  selectRows,
+  seoulTime,
   sessionConditions,
   timestampParam,
   whereAll,
@@ -51,7 +51,6 @@ export type SessionMetricRow = {
 }
 
 function dimensionSql(dimension: SessionDimension, bucket: TimeBucket): SQL {
-  const seoul = sql`(ss."startedAt" + interval '9 hours')`
   switch (dimension) {
     case 'date':
       return bucketSql(sql`ss."startedAt"`, bucket)
@@ -76,18 +75,20 @@ function dimensionSql(dimension: SessionDimension, bucket: TimeBucket): SQL {
     case 'os':
       return sql`ss.os`
     case 'screen':
-      return sql`coalesce(ss."screenWidth"::text || 'x' || ss."screenHeight"::text, 'unknown')`
+      return sql`coalesce(ss."screenWidth" || 'x' || ss."screenHeight", 'unknown')`
     case 'country':
       return sql`ss.country`
     case 'language':
-      return sql`lower(split_part(coalesce(ss.language, 'unknown'), '-', 1))`
+      // '-'를 덧붙이면 하위 태그가 없는 언어도 첫 '-' 앞까지가 언어다.
+      return sql`lower(substr(coalesce(ss.language, 'unknown'), 1, instr(coalesce(ss.language, 'unknown') || '-', '-') - 1))`
     case 'visitorType':
       return sql`CASE WHEN ss."isNewVisitor" THEN 'new' ELSE 'returning' END`
     case 'weekday':
       // 0 = 월요일
-      return sql`(extract(isodow from ${seoul})::int - 1)::text`
+      return sql`${seoulTime(sql`ss."startedAt"`, '%u')} - 1`
     case 'hour':
-      return sql`extract(hour from ${seoul})::int::text`
+      // 앞의 0을 뺀 글자
+      return sql`cast(cast(${seoulTime(sql`ss."startedAt"`, '%H')} as integer) as text)`
   }
 }
 
@@ -107,27 +108,34 @@ function sessionStatsCte(filter: AnalyticsFilter, start: Date, end: Date): SQL {
   // 페이지 필터가 있으면 조회수·참여 시간은 맞는 페이지만 센다(GA4와 같음). 참여 세션 판정은 세션 전체 기준이다.
   const matchesPage = whereAll(pageConditions(filter, 'pv'))
   return sql`
+    matched AS (
+      SELECT s.* FROM analytics_sessions s WHERE ${whereAll(conditions)}
+    ),
+    view_stats AS (
+      SELECT pv."sessionId",
+        count(*) AS all_views,
+        sum(pv."engagementMs") AS all_engagement_ms,
+        count(*) FILTER (WHERE ${matchesPage}) AS views,
+        sum(pv."engagementMs") FILTER (WHERE ${matchesPage}) AS engagement_ms
+      FROM matched JOIN analytics_page_views pv ON pv."sessionId" = matched.id
+      GROUP BY pv."sessionId"
+    ),
+    key_event_stats AS (
+      SELECT e."sessionId", count(*) AS key_events
+      FROM matched JOIN analytics_events e ON e."sessionId" = matched.id AND e.name = 'cta'
+      GROUP BY e."sessionId"
+    ),
     ss AS (
-      SELECT s.*,
+      SELECT matched.*,
         coalesce(v.views, 0) AS views,
         coalesce(v.engagement_ms, 0) AS engagement_ms,
         coalesce(e.key_events, 0) AS key_events,
         (coalesce(v.all_engagement_ms, 0) >= ${ENGAGED_MIN_ENGAGEMENT_MS}
           OR coalesce(v.all_views, 0) >= ${ENGAGED_MIN_VIEWS}
           OR coalesce(e.key_events, 0) > 0) AS engaged
-      FROM analytics_sessions s
-      LEFT JOIN LATERAL (
-        SELECT count(*) AS all_views,
-          sum(pv."engagementMs") AS all_engagement_ms,
-          count(*) FILTER (WHERE ${matchesPage}) AS views,
-          sum(pv."engagementMs") FILTER (WHERE ${matchesPage}) AS engagement_ms
-        FROM analytics_page_views pv WHERE pv."sessionId" = s.id
-      ) v ON TRUE
-      LEFT JOIN LATERAL (
-        SELECT count(*) AS key_events
-        FROM analytics_events WHERE "sessionId" = s.id AND name = 'cta'
-      ) e ON TRUE
-      WHERE ${whereAll(conditions)}
+      FROM matched
+      LEFT JOIN view_stats v ON v."sessionId" = matched.id
+      LEFT JOIN key_event_stats e ON e."sessionId" = matched.id
     )`
 }
 
@@ -169,25 +177,22 @@ export async function aggregateSessions(
     keyEvents: 'key_events',
   }[input.orderBy ?? 'sessions']
 
-  const rows = await selectRows<RawRow>(
-    executor,
-    sql`
+  const rows = await executor.all<RawRow>(sql`
       WITH ${sessionStatsCte(input.filter, input.start, input.end)}
       SELECT ${columns.length > 0 ? sql`${sql.join(columns, sql`, `)},` : sql``}
-        count(*)::int AS sessions,
-        count(DISTINCT ss."visitorId")::int AS users,
-        count(DISTINCT ss."visitorId") FILTER (WHERE ss."isNewVisitor")::int AS new_users,
-        count(*) FILTER (WHERE ss.engaged)::int AS engaged_sessions,
-        coalesce(sum(ss.views), 0)::float8 AS views,
-        coalesce(sum(ss.engagement_ms), 0)::float8 AS engagement_ms,
-        coalesce(sum(ss.key_events), 0)::float8 AS key_events
+        count(*) AS sessions,
+        count(DISTINCT ss."visitorId") AS users,
+        count(DISTINCT ss."visitorId") FILTER (WHERE ss."isNewVisitor") AS new_users,
+        count(*) FILTER (WHERE ss.engaged) AS engaged_sessions,
+        coalesce(sum(ss.views), 0) AS views,
+        coalesce(sum(ss.engagement_ms), 0) AS engagement_ms,
+        coalesce(sum(ss.key_events), 0) AS key_events
       FROM ss
       ${groupBy.length > 0 ? sql`GROUP BY ${sql.join(groupBy, sql`, `)}` : sql``}
       HAVING count(*) > 0
       ORDER BY ${sql.raw(orderColumn)} DESC${groupBy.length > 0 ? sql`, ${sql.join(groupBy, sql`, `)}` : sql``}
       ${input.limit ? sql`LIMIT ${input.limit}` : sql``}
-    `
-  )
+    `)
 
   return rows.map((row) => ({
     dimensions: Object.fromEntries(
@@ -212,9 +217,8 @@ export async function aggregateSessions(
 export async function collectingSince(
   executor: QueryExecutor
 ): Promise<Date | null> {
-  const [row] = await selectRows<{ since: string | null }>(
-    executor,
-    sql`SELECT to_char(min("startedAt"), 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS since FROM analytics_sessions`
+  const [row] = await executor.all<{ since: number | null }>(
+    sql`SELECT min("startedAt") / 1000 * 1000 AS since FROM analytics_sessions`
   )
-  return row?.since ? new Date(row.since) : null
+  return row?.since == null ? null : new Date(row.since)
 }

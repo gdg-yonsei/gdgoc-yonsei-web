@@ -1,10 +1,16 @@
+// @vitest-environment node
+
 import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import sharp from 'sharp'
+import { env } from 'cloudflare:workers'
 import { createSocialImageResponse } from '@/lib/seo/social-image'
+import { openWorkerBindings } from '@/tests/helpers/worker-bindings'
 
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ cacheLife: vi.fn() }))
+
+Object.assign(env, await openWorkerBindings())
 
 describe('social image renderer', () => {
   it('emits a compressed 1200×630 JPEG with cache headers', async () => {

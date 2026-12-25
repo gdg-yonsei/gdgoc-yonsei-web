@@ -4,10 +4,9 @@
  */
 import 'server-only'
 
-import { sql } from 'drizzle-orm'
+import { sql, type SQL } from 'drizzle-orm'
 import type { AnalyticsFilter } from '@/lib/analytics/filters'
 import {
-  selectRows,
   sessionConditions,
   timestampParam,
   whereAll,
@@ -15,6 +14,11 @@ import {
 } from '@/lib/server/analytics/queries/sql'
 
 export type CohortRow = { cohort: string; size: number; rates: number[] }
+
+/** 서울 시각으로 월요일에 시작하는 주의 번호. 1970-01-01이 목요일이라 사흘을 더해 7로 나눈다. */
+function weekIndex(milliseconds: SQL): SQL {
+  return sql`(((${milliseconds} + 9 * 3600000) / 86400000 + 3) / 7)`
+}
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -28,15 +32,13 @@ export async function getRetention(
     sessionConditions({ ...input.filter, visitor: null }, 's')
   )
 
-  const rows = await selectRows<{
+  const rows = await executor.all<{
     cohort: string
     week: number
     visitors: number
-  }>(
-    executor,
-    sql`
+  }>(sql`
       WITH visits AS (
-        SELECT s."visitorId", date_trunc('week', s."startedAt" + interval '9 hours') AS week
+        SELECT s."visitorId", ${weekIndex(sql`s."startedAt"`)} AS week
         FROM analytics_sessions s
         WHERE s."startedAt" < ${timestampParam(input.end)} AND ${conditions}
         GROUP BY 1, 2
@@ -44,14 +46,13 @@ export async function getRetention(
       firsts AS (
         SELECT "visitorId", min(week) AS cohort FROM visits GROUP BY 1
       )
-      SELECT to_char(f.cohort, 'YYYY-MM-DD') AS cohort,
-        (extract(epoch from (v.week - f.cohort)) / 604800)::int AS week,
-        count(DISTINCT v."visitorId")::int AS visitors
+      SELECT date((f.cohort * 7 - 3) * 86400, 'unixepoch') AS cohort,
+        v.week - f.cohort AS week,
+        count(DISTINCT v."visitorId") AS visitors
       FROM firsts f JOIN visits v ON v."visitorId" = f."visitorId"
-      WHERE f.cohort >= date_trunc('week', ${timestampParam(since)} + interval '9 hours')
+      WHERE f.cohort >= ${weekIndex(timestampParam(since))}
       GROUP BY 1, 2 ORDER BY 1, 2
-    `
-  )
+    `)
 
   const cohorts = new Map<string, Map<number, number>>()
   for (const row of rows) {

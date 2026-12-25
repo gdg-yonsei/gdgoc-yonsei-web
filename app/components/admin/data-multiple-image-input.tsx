@@ -2,7 +2,7 @@
 
 /** 미리보기·공개 URL을 같은 항목으로 관리해 업로드 중 삭제도 같은 이미지를 가리킨다. */
 import { ReactNode, useRef, useState } from 'react'
-import Image from 'next/image'
+import SiteImage from '@/app/components/site-image'
 import { TrashIcon } from '@heroicons/react/24/outline'
 import { useAtom } from 'jotai'
 import { uploadMultipleImagesState } from '@/lib/admin/atoms'
@@ -126,14 +126,12 @@ export default function DataMultipleImageInput({
               >
                 <TrashIcon className={'size-5'} aria-hidden={'true'} />
               </button>
-              <Image
+              <SiteImage
                 src={image.previewUrl}
                 alt={'Project Main Image'}
                 width={600}
                 height={400}
                 className={'w-full'}
-                placeholder={'blur'}
-                blurDataURL={'/default-image.png'}
               />
             </div>
           ))}

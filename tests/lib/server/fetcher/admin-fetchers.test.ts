@@ -9,11 +9,9 @@ const mockSessionsFindFirst = vi.fn()
 const mockUsersFindFirst = vi.fn()
 
 const mockSelect = vi.fn()
-const mockSelectDistinctOn = vi.fn()
 
 const mockDb = {
   select: mockSelect,
-  selectDistinctOn: mockSelectDistinctOn,
   query: {
     generations: {
       findMany: mockGenerationsFindMany,
@@ -47,18 +45,6 @@ function createSelectChainWithOrderByResult(result: unknown) {
     leftJoin: vi.fn(() => chain),
     where: vi.fn(() => chain),
     groupBy: vi.fn(() => chain),
-    orderBy: vi.fn(async () => result),
-  }
-
-  return chain
-}
-
-function createDistinctOnChainWithOrderByResult(result: unknown) {
-  const chain = {
-    from: vi.fn(() => chain),
-    innerJoin: vi.fn(() => chain),
-    leftJoin: vi.fn(() => chain),
-    where: vi.fn(() => chain),
     orderBy: vi.fn(async () => result),
   }
 
@@ -165,7 +151,7 @@ describe('admin fetchers', () => {
   })
 
   it('fetches admin members scoped by generation and keeps one row per user per generation', async () => {
-    const chain = createDistinctOnChainWithOrderByResult([
+    const chain = createSelectChainWithOrderByResult([
       {
         id: 'user-2',
         name: 'Beta',
@@ -195,7 +181,7 @@ describe('admin fetchers', () => {
         isForeigner: false,
       },
     ])
-    mockSelectDistinctOn.mockReturnValue(chain)
+    mockSelect.mockReturnValue(chain)
 
     const { getMembers } =
       await import('@/lib/server/fetcher/admin/get-members')
@@ -265,7 +251,6 @@ describe('admin fetchers', () => {
     await expect(getSessions(null)).resolves.toEqual([])
 
     expect(mockSelect).not.toHaveBeenCalled()
-    expect(mockSelectDistinctOn).not.toHaveBeenCalled()
     expect(mockProjectsFindMany).not.toHaveBeenCalled()
   })
 

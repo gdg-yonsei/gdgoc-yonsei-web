@@ -2,7 +2,7 @@
 
 /** 선택 즉시 presigned URL로 R2에 올리고, 공개 URL을 숨은 필드에 넣는다. 업로드 중에는 전역 제출 상태를 잠근다. */
 import { ReactNode, useRef, useState } from 'react'
-import Image from 'next/image'
+import SiteImage from '@/app/components/site-image'
 import { useAtom } from 'jotai'
 import { uploadSingleImageState } from '@/lib/admin/atoms'
 import { uploadSingleImage } from '@/lib/upload-image'
@@ -73,14 +73,12 @@ export default function DataImageInput({
         name={name}
       />
       {previewImageUrl && (
-        <Image
+        <SiteImage
           src={previewImageUrl}
           alt={'Project Main Image'}
           width={600}
           height={400}
           className={'notice-scale-enter w-full'}
-          placeholder={'blur'}
-          blurDataURL={'/default-image.png'}
         />
       )}
       <button

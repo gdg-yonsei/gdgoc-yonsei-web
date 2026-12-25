@@ -1,7 +1,9 @@
-// dev-seed- 마커가 있는 이전 시드만 지운다. TRUNCATE하지 않으며 일회용 DB가 아니면 실행을 거절한다.
-import 'dotenv/config'
-import { eq, inArray, like, sql } from 'drizzle-orm'
-import { db } from '../db'
+// 개발 서버가 쓰는 로컬 D1에 시드한다. dev-seed- 마커가 있는 이전 시드만 지우고 다른 행은 그대로 둔다.
+import { randomUUID } from 'node:crypto'
+import { eq, inArray, like } from 'drizzle-orm'
+import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
+import { createDatabase, type Database } from '../db/client'
+import { insertChunks } from '../db/rows'
 import {
   analyticsEvents,
   analyticsPageViews,
@@ -17,7 +19,7 @@ import { users } from '../db/schema/users'
 import { usersToParts } from '../db/schema/users-to-parts'
 import { usersToProjects } from '../db/schema/users-to-projects'
 import { userToSession } from '../db/schema/user-to-session'
-import { assertDisposableDatabase } from './lib/disposable-database'
+import { openLocalD1 } from './lib/local-d1'
 import { SEED_VISITOR_PREFIX, buildAnalyticsSeed } from './seed/analytics'
 import { buildSessionPlans } from './seed/helpers'
 
@@ -141,16 +143,8 @@ const SEED_PROJECTS = [
   },
 ]
 
-function assertLocalDatabase() {
-  // `--force`는 사람이 직접 고른 DB에 시드하기 위한 의도적인 우회 수단이다.
-  if (process.argv.includes('--force')) {
-    return
-  }
-  assertDisposableDatabase(process.env.AUTH_DRIZZLE_URL, 'db:seed')
-}
-
 /** 이전 시드 데이터만 마커 기반으로 제거 (TRUNCATE 금지) */
-async function cleanupPreviousSeed() {
+async function cleanupPreviousSeed(db: Database) {
   await db.delete(sessions).where(like(sessions.authorId, `${SEED_PREFIX}%`))
   await db.delete(projects).where(like(projects.authorId, `${SEED_PREFIX}%`))
 
@@ -166,15 +160,26 @@ async function cleanupPreviousSeed() {
   // 분석 시드는 방문자 ID 접두사로 구분한다. 세션을 지우면 조회·이벤트가 함께 지워진다.
   await db
     .delete(analyticsSessions)
-    .where(
-      like(sql`${analyticsSessions.visitorId}::text`, `${SEED_VISITOR_PREFIX}%`)
-    )
+    .where(like(analyticsSessions.visitorId, `${SEED_VISITOR_PREFIX}%`))
   // tags는 실데이터와 공유될 수 있으므로 삭제하지 않고 onConflictDoNothing으로 upsert한다.
 }
 
+/** 행이 많은 표를 매개변수 제한에 맞게 나눠 한 번에 저장한다. */
+async function insertRows<Table extends SQLiteTable>(
+  db: Database,
+  table: Table,
+  rows: readonly Table['$inferInsert'][]
+) {
+  const statements = insertChunks(table, rows).map((chunk) =>
+    db.insert(table).values(chunk)
+  )
+  await db.batch(statements as [(typeof statements)[0], ...typeof statements])
+}
+
 async function main() {
-  assertLocalDatabase()
-  await cleanupPreviousSeed()
+  const { d1, dispose } = await openLocalD1()
+  const db = createDatabase(d1)
+  await cleanupPreviousSeed(db)
 
   const generation = (
     await db
@@ -221,7 +226,7 @@ async function main() {
     lastNameKo: member.lastKo,
     isForeigner: false,
   }))
-  await db.insert(users).values([organizerRow, ...memberRows])
+  await insertRows(db, users, [organizerRow, ...memberRows])
 
   const organizerPartId = insertedParts.find(
     (part) => part.name === 'Organizer'
@@ -244,44 +249,41 @@ async function main() {
 
   const plans = buildSessionPlans()
   let partSessionCursor = 0
-  const insertedSessions = await db
-    .insert(sessions)
-    .values(
-      plans.map((plan) => ({
-        name: plan.name,
-        nameKo: plan.nameKo,
-        description: `${plan.name}, a GDGoC Yonsei activity.`,
-        descriptionKo: `${plan.nameKo}, GDGoC Yonsei 활동입니다.`,
-        authorId: organizerRow.id,
-        partId:
-          plan.category === 'part_session'
-            ? rotatingParts[partSessionCursor++ % rotatingParts.length]!.id
-            : organizerPartId,
-        internalOpen: true,
-        publicOpen: false,
-        maxCapacity: 40,
-        location: plan.location,
-        locationKo: plan.locationKo,
-        type:
-          plan.category === 'part_session'
-            ? ('Part Session' as const)
-            : ('General Session' as const),
-        category: plan.category,
-        displayOnWebsite: true,
-        startAt: plan.startAt,
-        endAt: plan.endAt,
-      }))
-    )
-    .returning({ id: sessions.id })
+  const sessionRows = plans.map((plan) => ({
+    id: randomUUID(),
+    name: plan.name,
+    nameKo: plan.nameKo,
+    description: `${plan.name}, a GDGoC Yonsei activity.`,
+    descriptionKo: `${plan.nameKo}, GDGoC Yonsei 활동입니다.`,
+    authorId: organizerRow.id,
+    partId:
+      plan.category === 'part_session'
+        ? rotatingParts[partSessionCursor++ % rotatingParts.length]!.id
+        : organizerPartId,
+    internalOpen: true,
+    publicOpen: false,
+    maxCapacity: 40,
+    location: plan.location,
+    locationKo: plan.locationKo,
+    type:
+      plan.category === 'part_session'
+        ? ('Part Session' as const)
+        : ('General Session' as const),
+    category: plan.category,
+    displayOnWebsite: true,
+    startAt: plan.startAt,
+    endAt: plan.endAt,
+  }))
+  await insertRows(db, sessions, sessionRows)
 
-  const attendanceRows = insertedSessions.flatMap((session, sessionIndex) => {
+  const attendanceRows = sessionRows.flatMap((session, sessionIndex) => {
     const attendeeCount = 5 + ((sessionIndex * 7) % 11)
     return Array.from({ length: attendeeCount }, (_, offset) => ({
       userId: memberRows[(sessionIndex + offset) % memberRows.length]!.id,
       sessionId: session.id,
     }))
   })
-  await db.insert(userToSession).values(attendanceRows)
+  await insertRows(db, userToSession, attendanceRows)
 
   await db
     .insert(tags)
@@ -293,26 +295,23 @@ async function main() {
     .where(inArray(tags.name, SEED_TAGS))
   const tagIdByName = new Map(tagRows.map((tag) => [tag.name, tag.id]))
 
-  const insertedProjects = await db
-    .insert(projects)
-    .values(
-      SEED_PROJECTS.map((project) => ({
-        name: project.name,
-        nameKo: project.nameKo,
-        description: project.description,
-        descriptionKo: project.descriptionKo,
-        content: `# ${project.name}\n\n${project.description}`,
-        contentKo: `# ${project.nameKo}\n\n${project.descriptionKo}`,
-        authorId: organizerRow.id,
-        generationId: generation.id,
-        repoUrl: project.repoUrl,
-        demoUrl: project.demoUrl,
-      }))
-    )
-    .returning({ id: projects.id })
+  const projectRows = SEED_PROJECTS.map((project) => ({
+    id: randomUUID(),
+    name: project.name,
+    nameKo: project.nameKo,
+    description: project.description,
+    descriptionKo: project.descriptionKo,
+    content: `# ${project.name}\n\n${project.description}`,
+    contentKo: `# ${project.nameKo}\n\n${project.descriptionKo}`,
+    authorId: organizerRow.id,
+    generationId: generation.id,
+    repoUrl: project.repoUrl,
+    demoUrl: project.demoUrl,
+  }))
+  await insertRows(db, projects, projectRows)
 
   await db.insert(projectsToTags).values(
-    insertedProjects.flatMap((project, index) =>
+    projectRows.flatMap((project, index) =>
       SEED_PROJECTS[index]!.tags.map((tagName) => ({
         projectId: project.id,
         tagId: tagIdByName.get(tagName)!,
@@ -320,7 +319,7 @@ async function main() {
     )
   )
   await db.insert(usersToProjects).values(
-    insertedProjects.flatMap((project, index) =>
+    projectRows.flatMap((project, index) =>
       [0, 1, 2].map((offset) => ({
         projectId: project.id,
         userId: memberRows[(index * 3 + offset) % memberRows.length]!.id,
@@ -342,29 +341,16 @@ async function main() {
       '/en/session',
     ],
   })
-  // 한 번에 너무 많은 파라미터를 보내지 않게 나눠 넣는다.
-  for (let index = 0; index < analyticsSeed.sessions.length; index += 500) {
-    await db
-      .insert(analyticsSessions)
-      .values(analyticsSeed.sessions.slice(index, index + 500))
-  }
-  for (let index = 0; index < analyticsSeed.pageViews.length; index += 500) {
-    await db
-      .insert(analyticsPageViews)
-      .values(analyticsSeed.pageViews.slice(index, index + 500))
-  }
-  for (let index = 0; index < analyticsSeed.events.length; index += 500) {
-    await db
-      .insert(analyticsEvents)
-      .values(analyticsSeed.events.slice(index, index + 500))
-  }
+  await insertRows(db, analyticsSessions, analyticsSeed.sessions)
+  await insertRows(db, analyticsPageViews, analyticsSeed.pageViews)
+  await insertRows(db, analyticsEvents, analyticsSeed.events)
 
   console.log(
     `Seeded: generation "${generation.name}", ${insertedParts.length} parts, ${
       memberRows.length + 1
-    } users, ${insertedSessions.length} sessions, ${attendanceRows.length} attendances, ${insertedProjects.length} projects, ${analyticsSeed.sessions.length} analytics sessions, ${analyticsSeed.pageViews.length} page views.`
+    } users, ${sessionRows.length} sessions, ${attendanceRows.length} attendances, ${projectRows.length} projects, ${analyticsSeed.sessions.length} analytics sessions, ${analyticsSeed.pageViews.length} page views.`
   )
-  process.exit(0)
+  await dispose()
 }
 
 main().catch((error) => {

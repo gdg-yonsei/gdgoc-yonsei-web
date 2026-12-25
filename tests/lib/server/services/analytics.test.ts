@@ -1,17 +1,9 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+// 가짜 @/db가 쓰므로 @/db를 읽는 모듈보다 먼저 불러온다.
+import { emptyTables, getTestDb, queryLog } from '@/tests/helpers/d1-test-db'
 
-const testDb = vi.hoisted(() => ({
-  current: null as null | Awaited<
-    ReturnType<
-      typeof import('@/tests/helpers/analytics-test-db').createAnalyticsTestDb
-    >
-  >,
-}))
-vi.mock('@/db', () => ({
-  get db() {
-    return testDb.current!.db
-  },
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
 import { DEFAULT_ANALYTICS_FILTER } from '@/lib/analytics/filters'
 import * as sessions from '@/lib/server/analytics/queries/sessions'
@@ -24,11 +16,10 @@ import type { Actor } from '@/lib/server/services/admin/types'
 import { sql } from 'drizzle-orm'
 import {
   isQueryTimeout,
-  selectRows,
+  type QueryExecutor,
   withAnalyticsTimeout,
 } from '@/lib/server/analytics/queries/sql'
 import { insertSession } from '@/tests/helpers/analytics-fixtures'
-import { createAnalyticsTestDb } from '@/tests/helpers/analytics-test-db'
 
 const NOW = new Date('2026-10-14T05:00:00.000Z')
 const actor = (
@@ -42,8 +33,8 @@ const actor = (
 })
 
 beforeEach(async () => {
-  testDb.current = await createAnalyticsTestDb()
-  await insertSession(testDb.current.client, {
+  await emptyTables()
+  await insertSession({
     id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e01',
     visitorId: '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d01',
     startedAt: '2026-10-13 01:00:00',
@@ -53,7 +44,7 @@ beforeEach(async () => {
       { path: '/ko/calendar', at: '2026-10-13 01:01:00', engagementMs: 9_000 },
     ],
   })
-  await insertSession(testDb.current.client, {
+  await insertSession({
     id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e02',
     visitorId: '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d02',
     startedAt: '2026-09-10 01:00:00',
@@ -117,7 +108,7 @@ describe('analytics service', () => {
     const spy = vi
       .spyOn(sessions, 'aggregateSessions')
       .mockRejectedValueOnce(
-        Object.assign(new Error('canceling statement'), { code: '57014' })
+        new Error('D1_ERROR: D1 DB storage operation exceeded timeout.')
       )
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     await expect(
@@ -200,34 +191,51 @@ describe('parseExploreInput', () => {
   })
 })
 
-// 문장마다 10초를 새로 주면 문장이 여럿인 보고서 하나가 연결을 90초까지 쥘 수 있었다.
+// 문장마다 제한 시간을 새로 주면 문장이 여럿인 보고서 하나가 DB를 90초까지 쥘 수 있었다.
 describe('withAnalyticsTimeout', () => {
-  it('gives each statement only what is left of the whole read', async () => {
+  it('sends no more statements once the whole read is out of time', async () => {
     let now = NOW.getTime()
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
-    const timeoutSetting = (tx: Parameters<typeof selectRows>[0]) =>
-      selectRows<{ value: string }>(
-        tx,
-        sql`select current_setting('statement_timeout') as value`
-      ).then((rows) => rows[0]!.value)
+    const read = (executor: QueryExecutor) =>
+      executor.all<{ value: number }>(sql`select 1 as value`)
 
     try {
-      const outcome = await withAnalyticsTimeout(async (tx) => {
-        const first = await timeoutSetting(tx)
+      const outcome = await withAnalyticsTimeout(async (executor) => {
+        const first = await read(executor)
         now += 15_000
-        const later = await timeoutSetting(tx)
+        const later = await read(executor)
         now += 6_000
-        const afterDeadline = await timeoutSetting(tx).catch(
+        queryLog.length = 0
+        const afterDeadline = await read(executor).catch(
           (error: unknown) => error
         )
         return { first, later, afterDeadline }
       })
-      expect(outcome.first).toBe('10s')
-      expect(outcome.later).toBe('5s')
+      expect(outcome.first).toEqual([{ value: 1 }])
+      expect(outcome.later).toEqual([{ value: 1 }])
       expect(isQueryTimeout(outcome.afterDeadline)).toBe(true)
+      expect(queryLog).toEqual([])
     } finally {
       clock.mockRestore()
     }
+  })
+
+  it('recognises the limits D1 itself puts on a statement', () => {
+    const wrapped = (message: string) =>
+      new Error('Failed query', { cause: new Error(message) })
+    expect(
+      isQueryTimeout(
+        wrapped(
+          'D1_ERROR: D1 DB storage operation exceeded timeout which caused object to be reset.'
+        )
+      )
+    ).toBe(true)
+    expect(
+      isQueryTimeout(
+        wrapped('D1_ERROR: D1 DB exceeded its CPU time limit and was reset.')
+      )
+    ).toBe(true)
+    expect(isQueryTimeout(wrapped('D1_ERROR: no such table: x'))).toBe(false)
   })
 
   it('runs a few reads at a time and turns away the overflow', async () => {

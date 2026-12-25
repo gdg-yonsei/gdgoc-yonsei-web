@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { expect, type Browser } from '@playwright/test'
-import postgres from 'postgres'
 
 export const REDIRECT_URI = 'http://127.0.0.1:9999/callback'
 
@@ -151,6 +150,8 @@ export async function connectAs(
           .innerText()
         throw new Error(`consent refused: ${reason}`)
       }
+      // 스크립트가 준비되기 전에 켠 권한은 준비되면서 다시 꺼진다.
+      await page.waitForLoadState('networkidle')
       // gyms:admin은 기본으로 꺼져 있다. 요청한 권한 중 화면에 나온 것은 직접 켠다.
       for (const scope of scopes) {
         const checkbox = page.getByRole('checkbox', { name: scope })
@@ -219,9 +220,4 @@ export async function connectAs(
       return body.result
     },
   }
-}
-
-/** 감사 로그와 역할 변경 확인용. 일회용 DB 가드는 Playwright 설정이 이미 통과시켰다. */
-export function e2eDatabase() {
-  return postgres(process.env.AUTH_DRIZZLE_URL!, { max: 1 })
 }

@@ -8,7 +8,6 @@ import type { AnalyticsFilter } from '@/lib/analytics/filters'
 import {
   bucketSql,
   pageConditions,
-  selectRows,
   sessionConditions,
   timestampParam,
   whereAll,
@@ -62,71 +61,73 @@ function vitalEvents(input: {
     )`
 }
 
-const P75 = sql`percentile_cont(0.75) WITHIN GROUP (ORDER BY ve.value)::float8`
+/** 지표마다, 그리고 묶음(`by`)마다 값에 순위를 매긴 CTE. SQLite에는 백분위 함수가 없어 `P75`가 이 순위로 계산한다. */
+function rankedVitals(input: Parameters<typeof vitalEvents>[0], by: SQL): SQL {
+  return sql`${vitalEvents(input)},
+    ranked AS (
+      SELECT ve.*, ${by} AS vital_group,
+        0.75 * (count(ve.value) OVER grouped - 1) AS p75_rank,
+        row_number() OVER (grouped ORDER BY ve.value NULLS LAST) - 1 AS value_rank
+      FROM ve WINDOW grouped AS (PARTITION BY ${by}, ve.metric)
+    )`
+}
+
+// percentile_cont(0.75)와 같이 순위가 정수로 떨어지지 않으면 앞뒤 값을 비율로 나눈다.
+const AT_FLOOR = sql`max(value) FILTER (WHERE value_rank = floor(p75_rank))`
+const AT_CEIL = sql`max(value) FILTER (WHERE value_rank = ceil(p75_rank))`
+const P75 = sql`(${AT_FLOOR} + (max(p75_rank) - floor(max(p75_rank))) * (${AT_CEIL} - ${AT_FLOOR}))`
 
 export async function getWebVitals(
   executor: QueryExecutor,
   input: { filter: AnalyticsFilter; start: Date; end: Date; bucket: TimeBucket }
 ): Promise<WebVitalsReport> {
-  const summaryRows = await selectRows<{
+  const summaryRows = await executor.all<{
     metric: WebVitalName
     p75: number
     good: number
     ni: number
     poor: number
     samples: number
-  }>(
-    executor,
-    sql`
-      WITH ${vitalEvents(input)}
-      SELECT ve.metric, ${P75} AS p75,
-        count(*) FILTER (WHERE ve.rating = 'good')::int AS good,
-        count(*) FILTER (WHERE ve.rating = 'needs-improvement')::int AS ni,
-        count(*) FILTER (WHERE ve.rating = 'poor')::int AS poor,
-        count(*)::int AS samples
-      FROM ve GROUP BY ve.metric
-    `
-  )
-  const series = await selectRows<{
+  }>(sql`
+      WITH ${rankedVitals(input, sql`NULL`)}
+      SELECT metric, ${P75} AS p75,
+        count(*) FILTER (WHERE rating = 'good') AS good,
+        count(*) FILTER (WHERE rating = 'needs-improvement') AS ni,
+        count(*) FILTER (WHERE rating = 'poor') AS poor,
+        count(*) AS samples
+      FROM ranked GROUP BY metric
+    `)
+  const series = await executor.all<{
     bucket: string
     metric: WebVitalName
     p75: number
-  }>(
-    executor,
-    sql`
-      WITH ${vitalEvents(input)}
-      SELECT ${bucketSql(sql`ve."occurredAt"`, input.bucket)} AS bucket, ve.metric, ${P75} AS p75
-      FROM ve GROUP BY 1, 2 ORDER BY 1, 2
-    `
-  )
-  const byDevice = await selectRows<{
+  }>(sql`
+      WITH ${rankedVitals(input, bucketSql(sql`ve."occurredAt"`, input.bucket))}
+      SELECT vital_group AS bucket, metric, ${P75} AS p75
+      FROM ranked GROUP BY 1, 2 ORDER BY 1, 2
+    `)
+  const byDevice = await executor.all<{
     deviceType: string
     metric: WebVitalName
     p75: number
     samples: number
-  }>(
-    executor,
-    sql`
-      WITH ${vitalEvents(input)}
-      SELECT ve."deviceType" AS "deviceType", ve.metric, ${P75} AS p75, count(*)::int AS samples
-      FROM ve GROUP BY 1, 2 ORDER BY 1, 2
-    `
-  )
-  const slowestPages = await selectRows<{
+  }>(sql`
+      WITH ${rankedVitals(input, sql`ve."deviceType"`)}
+      SELECT vital_group AS "deviceType", metric, ${P75} AS p75, count(*) AS samples
+      FROM ranked GROUP BY 1, 2 ORDER BY 1, 2
+    `)
+  const slowestPages = await executor.all<{
     path: string
     metric: WebVitalName
     p75: number
     samples: number
-  }>(
-    executor,
-    sql`
-      WITH ${vitalEvents(input)}
-      SELECT ve.path, ve.metric, ${P75} AS p75, count(*)::int AS samples
-      FROM ve WHERE ve.metric IN ('LCP', 'INP', 'CLS')
+  }>(sql`
+      WITH ${rankedVitals(input, sql`ve.path`)}
+      SELECT vital_group AS path, metric, ${P75} AS p75, count(*) AS samples
+      FROM ranked WHERE metric IN ('LCP', 'INP', 'CLS')
       GROUP BY 1, 2 HAVING count(*) >= ${MIN_PAGE_SAMPLES}
       ORDER BY p75 DESC LIMIT 20
-    `
-  )
+    `)
 
   const byMetric = new Map(summaryRows.map((row) => [row.metric, row]))
   return {

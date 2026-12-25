@@ -1,10 +1,11 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/test'
 import { readSeededData } from './helpers/read-seeded-data'
 
 test.describe('project showcase', () => {
   test('lists every generation and filters in place', async ({ page }) => {
     const seeded = await readSeededData()
-    await page.goto('/en/project', { waitUntil: 'domcontentloaded' })
+    // 스크립트가 준비되기 전의 클릭은 사라진다(Next에서도 같다).
+    await page.goto('/en/project', { waitUntil: 'networkidle' })
 
     await expect(
       page.getByRole('heading', { level: 1, name: 'Projects', exact: true })

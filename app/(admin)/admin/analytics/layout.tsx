@@ -5,7 +5,7 @@ import AnalyticsTabs from '@/app/(admin)/admin/analytics/_components/analytics-t
 import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
 import AdminPageHeader from '@/app/components/admin/page-header'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
-import { getStorageGauge } from '@/lib/server/analytics/collect/capacity'
+import { storageGauge } from '@/lib/server/analytics/collect/rate-limit'
 import { requirePermission } from '@/lib/server/permission/require-permission'
 
 const COLLECT_NOTICES = {
@@ -22,7 +22,7 @@ export default async function AnalyticsLayout({
   await requirePermission('get', 'analyticsPage')
   const [locale, notice] = await Promise.all([
     getAdminLocale(),
-    getStorageGauge().notice(new Date()),
+    storageGauge.notice(new Date()),
   ])
   const t = getAdminMessages(locale)
 

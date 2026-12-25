@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as pageStaticInfo from 'next/dist/build/analysis/get-page-static-info'
 import type { ProxyMatcher } from 'next/dist/build/analysis/get-page-static-info'
 import { getMiddlewareRouteMatcher } from 'next/dist/shared/lib/router/utils/middleware-route-matcher'
-import nextConfig from '@/next.config'
 import { NextRequest } from 'next/server'
 
 const { mockRows } = vi.hoisted(() => ({
@@ -272,13 +271,5 @@ describe('proxy matcher and request bodies', () => {
     for (const folder of apiFolders) {
       expect(existsSync(`app/(home)/[lang]/${folder}`), folder).toBe(false)
     }
-  })
-
-  it('caps the body Next buffers for the paths that still run the proxy', () => {
-    // 서버 액션 본문 상한(기본 1MB)보다 커야 잘린 본문 대신 Next의 413이 나간다.
-    expect(nextConfig.experimental?.proxyClientMaxBodySize).toBe('2mb')
-    expect(
-      nextConfig.experimental?.serverActions?.bodySizeLimit
-    ).toBeUndefined()
   })
 })

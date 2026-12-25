@@ -3,7 +3,7 @@ import AdminPageHeader from '@/app/components/admin/page-header'
 import AdminEmptyState from '@/app/components/admin/empty-state'
 import { getPendingMembers } from '@/lib/server/fetcher/admin/get-pending-members'
 import AcceptForm from '@/app/(admin)/admin/members/accept/accept-form'
-import Image from 'next/image'
+import SiteImage from '@/app/components/site-image'
 import { Metadata } from 'next'
 import DeleteForm from '@/app/(admin)/admin/members/accept/delete-form'
 import {
@@ -43,7 +43,7 @@ export default async function AcceptMemberPage() {
             }
           >
             <div className={'flex min-w-0 items-center gap-2.5'}>
-              <Image
+              <SiteImage
                 src={
                   // 승인 전 계정의 이미지 값은 누구나 정할 수 있어 허용 목록 밖이면 기본 이미지를 쓴다.
                   allowedUserImage(member.image) ?? '/default-user-profile.png'

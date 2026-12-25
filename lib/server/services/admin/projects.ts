@@ -3,23 +3,20 @@ import 'server-only'
 import { eq } from 'drizzle-orm'
 import type { z } from 'zod'
 import { db } from '@/db'
+import { guard, insertAll, isGuardFailure } from '@/db/batch'
 import { projects } from '@/db/schema/projects'
 import { usersToProjects } from '@/db/schema/users-to-projects'
-import {
-  insertRowsIfAny,
-  replaceRelationRows,
-  stripHtmlCharacters,
-} from '@/lib/server/services/admin/shared'
+import { stripHtmlCharacters } from '@/lib/server/services/admin/shared'
 import { findReferencedImageKeys } from '@/lib/server/storage/image-references'
 import { deleteRemovedImages } from '@/lib/server/storage/r2'
 import {
   IMAGES_CHANGED,
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
-  imagesChanged,
+  imagesUnchanged,
   storedImage,
 } from '@/lib/server/services/admin/images/shared'
-import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
+import { createRateLimiter } from '@/lib/server/rate-limit'
 import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
 import { invalidateProjectPublicCache } from '@/lib/server/cache'
 import { getProject } from '@/lib/server/fetcher/admin/get-project'
@@ -46,7 +43,7 @@ import {
   getGenerationNameById,
   getProjectCacheContext,
 } from '@/lib/server/services/admin/cache-context'
-import { syncProjectTags } from '@/lib/server/services/admin/project-tags'
+import { saveWithProjectTags } from '@/lib/server/services/admin/project-tags'
 import { projectValidation } from '@/lib/validations/project'
 
 export type ProjectInput = z.input<typeof projectValidation>
@@ -56,17 +53,16 @@ const NOT_FOUND = 'Project not found'
 /**
  * 사용자당 한 시간에 시도할 수 있는 프로젝트 생성·수정 수. 손으로 고치는 속도보다 훨씬 넉넉하다.
  * 공개 페이지는 프로젝트 전체를 읽으므로, 한 계정이 스크립트로 행과 태그를 끝없이 늘리지 못하게 한다.
- * 운영이 단일 인스턴스라 메모리로 충분하다.
  */
 export const PROJECT_WRITES_PER_HOUR = 60
-const projectWrites = createMemoryRateLimiter({
+const projectWrites = createRateLimiter('project-writes', {
   limit: PROJECT_WRITES_PER_HOUR,
   windowMs: 60 * 60 * 1000,
 })
 
 // LEAD는 여러 프로젝트를 한꺼번에 정리할 수 있어야 하므로 제한하지 않는다.
-function projectWriteLimit(actor: Actor): ServiceResult<void> {
-  return actor.role === 'LEAD' || projectWrites.consume(actor.userId, 1)
+async function projectWriteLimit(actor: Actor): Promise<ServiceResult<void>> {
+  return actor.role === 'LEAD' || (await projectWrites.consume(actor.userId, 1))
     ? ok(undefined)
     : fail(
         'RATE_LIMITED',
@@ -188,7 +184,7 @@ export async function createProject(
     })
   }
 
-  const limit = projectWriteLimit(actor)
+  const limit = await projectWriteLimit(actor)
   if (!limit.ok) return limit
 
   const stored = await verifyUploadedImages(
@@ -203,49 +199,32 @@ export async function createProject(
     storedImage(stored.data, image)
   )
 
-  let projectId = ''
   return withDbErrors('admin.projects.create', async () => {
     const nextGeneration = await getGenerationNameById(Number(generationId))
 
     // 프로젝트 행, 참가자, 태그는 함께 저장되거나 함께 실패해야 한다.
-    const createdProject = await db.transaction(async (tx) => {
-      const created = (
-        await tx
-          .insert(projects)
-          .values({
-            name,
-            nameKo,
-            description,
-            descriptionKo,
-            authorId: actor.userId,
-            generationId: Number(generationId),
-            images: contentImages,
-            mainImage,
-            content: stripHtmlCharacters(content),
-            contentKo: stripHtmlCharacters(contentKo),
-            repoUrl,
-            demoUrl,
-          })
-          .returning({ id: projects.id })
-      )[0]
-      if (!created) return undefined
-
-      await insertRowsIfAny(
-        participants.map((participant) => ({
-          projectId: created.id,
-          userId: participant,
-        })),
-        (rows) => tx.insert(usersToProjects).values(rows)
-      )
-      await syncProjectTags(created.id, tags, tx)
-      return created
-    })
-
-    if (!createdProject) {
-      return fail('INTERNAL', 'Failed to create project')
-    }
-
-    projectId = createdProject.id
+    const projectId = crypto.randomUUID()
+    await saveWithProjectTags(projectId, tags, [
+      db.insert(projects).values({
+        id: projectId,
+        name,
+        nameKo,
+        description,
+        descriptionKo,
+        authorId: actor.userId,
+        generationId: Number(generationId),
+        images: contentImages,
+        mainImage,
+        content: stripHtmlCharacters(content),
+        contentKo: stripHtmlCharacters(contentKo),
+        repoUrl,
+        demoUrl,
+      }),
+      ...insertAll(
+        usersToProjects,
+        participants.map((userId) => ({ projectId, userId }))
+      ),
+    ])
 
     invalidateProjectPublicCache({
       projectId,
@@ -322,7 +301,7 @@ export async function updateProject(
     })
   }
 
-  const limit = projectWriteLimit(actor)
+  const limit = await projectWriteLimit(actor)
   if (!limit.ok) return limit
 
   const stored = await verifyUploadedImages(
@@ -342,52 +321,42 @@ export async function updateProject(
     async () => {
       const previousProject = await getProjectCacheContext(projectId)
 
-      const denied = await db.transaction(async (tx) => {
-        const [current] = await tx
-          .select({ images: projects.images, mainImage: projects.mainImage })
-          .from(projects)
-          .where(eq(projects.id, projectId))
-          .for('update')
-        if (!current) return fail('NOT_FOUND', NOT_FOUND)
-        if (imagesChanged(existingProject, current)) {
-          return fail('CONFLICT', IMAGES_CHANGED)
-        }
+      try {
+        await saveWithProjectTags(projectId, tags, [
+          guard(imagesUnchanged(projects, projectId, existingProject)),
+          db
+            .update(projects)
+            .set({
+              name,
+              nameKo,
+              description,
+              descriptionKo,
+              content: stripHtmlCharacters(content),
+              contentKo: stripHtmlCharacters(contentKo),
+              images: contentImages,
+              mainImage,
+              generationId: Number(generationId),
+              repoUrl,
+              demoUrl,
+              updatedAt: new Date(),
+            })
+            .where(eq(projects.id, projectId)),
+          db
+            .delete(usersToProjects)
+            .where(eq(usersToProjects.projectId, projectId)),
+          ...insertAll(
+            usersToProjects,
+            participants.map((userId) => ({ projectId, userId }))
+          ),
+        ])
+      } catch (error) {
+        if (!isGuardFailure(error)) throw error
+        return (await db.$count(projects, eq(projects.id, projectId))) > 0
+          ? fail('CONFLICT', IMAGES_CHANGED)
+          : fail('NOT_FOUND', NOT_FOUND)
+      }
 
-        await tx
-          .update(projects)
-          .set({
-            name,
-            nameKo,
-            description,
-            descriptionKo,
-            content: stripHtmlCharacters(content),
-            contentKo: stripHtmlCharacters(contentKo),
-            images: contentImages,
-            mainImage,
-            generationId: Number(generationId),
-            repoUrl,
-            demoUrl,
-            updatedAt: new Date(),
-          })
-          .where(eq(projects.id, projectId))
-
-        await replaceRelationRows({
-          deleteRows: () =>
-            tx
-              .delete(usersToProjects)
-              .where(eq(usersToProjects.projectId, projectId)),
-          rows: participants.map((user) => ({
-            projectId,
-            userId: user,
-          })),
-          insertRows: (rows) => tx.insert(usersToProjects).values(rows),
-        })
-        await syncProjectTags(projectId, tags, tx)
-        return null
-      })
-      if (denied) return denied
-
-      // R2는 트랜잭션에 묶을 수 없으므로 커밋이 끝난 뒤 지운다. 실패해도 쓰지 않는
+      // R2는 DB 쓰기와 묶을 수 없으므로 저장이 끝난 뒤 지운다. 실패해도 쓰지 않는
       // 이미지가 남을 뿐이라 수정은 성공으로 처리한다.
       await deleteRemovedImages({
         previousImages: existingProject.images,

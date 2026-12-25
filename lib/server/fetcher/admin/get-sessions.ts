@@ -31,30 +31,36 @@ export type AdminSessionListItem = {
 export const getSessions = cache(async (scope: AdminGenerationScope | null) => {
   if (!scope) return []
 
-  return db
-    .select({
-      id: sessions.id,
-      name: sessions.name,
-      nameKo: sessions.nameKo,
-      mainImage: sessions.mainImage,
-      startAt: sessions.startAt,
-      endAt: sessions.endAt,
-      internalOpen: sessions.internalOpen,
-      publicOpen: sessions.publicOpen,
-      maxCapacity: sessions.maxCapacity,
-      participantCount: sql<number>`(select count(*)::int from ${userToSession} where ${userToSession.sessionId} = ${sessions.id})`,
-      partId: sessions.partId,
-      partName: parts.name,
-      generationId: generations.id,
-      generationName: generations.name,
-    })
-    .from(sessions)
-    .leftJoin(parts, eq(sessions.partId, parts.id))
-    .leftJoin(generations, eq(parts.generationsId, generations.id))
-    .where(
-      scope.kind === 'generation'
-        ? and(eq(parts.generationsId, scope.generationId))
-        : undefined
-    )
-    .orderBy(desc(sessions.startAt), desc(sessions.createdAt))
+  return (
+    db
+      .select({
+        id: sessions.id,
+        name: sessions.name,
+        nameKo: sessions.nameKo,
+        mainImage: sessions.mainImage,
+        startAt: sessions.startAt,
+        endAt: sessions.endAt,
+        internalOpen: sessions.internalOpen,
+        publicOpen: sessions.publicOpen,
+        maxCapacity: sessions.maxCapacity,
+        participantCount: sql<number>`(select count(*) from ${userToSession} where ${userToSession.sessionId} = ${sessions.id})`,
+        partId: sessions.partId,
+        partName: parts.name,
+        generationId: generations.id,
+        generationName: generations.name,
+      })
+      .from(sessions)
+      .leftJoin(parts, eq(sessions.partId, parts.id))
+      .leftJoin(generations, eq(parts.generationsId, generations.id))
+      .where(
+        scope.kind === 'generation'
+          ? and(eq(parts.generationsId, scope.generationId))
+          : undefined
+      )
+      // SQLite는 내림차순에서 NULL을 끝에 둔다. 시각을 정하지 않은 세션을 앞에 둔다.
+      .orderBy(
+        sql`${sessions.startAt} desc nulls first`,
+        desc(sessions.createdAt)
+      )
+  )
 })

@@ -1,0 +1,136 @@
+import { describe, expect, it, vi } from 'vitest'
+
+const { runDailyMaintenance, vinextFetch } = vi.hoisted(() => ({
+  runDailyMaintenance: vi.fn(async () => {}),
+  vinextFetch: vi.fn(),
+}))
+vi.mock('vinext/server/fetch-handler', () => ({
+  default: { fetch: vinextFetch },
+  CacheMetadata: 'durable object',
+}))
+vi.mock('@/lib/server/maintenance', () => ({ runDailyMaintenance }))
+
+import * as worker from '@/worker'
+
+describe('worker entry', () => {
+  it('runs the daily maintenance for the cron time and waits for it', async () => {
+    let finish = () => {}
+    runDailyMaintenance.mockReturnValueOnce(
+      new Promise<void>((resolve) => (finish = resolve))
+    )
+    const scheduledTime = Date.parse('2026-12-25T18:17:00Z')
+    let done = false
+    const run = worker.default.scheduled({ scheduledTime }).then(() => {
+      done = true
+    })
+    await vi.waitFor(() =>
+      expect(runDailyMaintenance).toHaveBeenCalledWith(new Date(scheduledTime))
+    )
+    expect(done).toBe(false)
+    finish()
+    await run
+  })
+
+  it('passes requests to vinext and keeps the Response Store exports', async () => {
+    const response = new Response('page')
+    vinextFetch.mockResolvedValueOnce(response)
+    const request = new Request('https://gdgoc.yonsei.ac.kr/ko')
+    expect(await worker.default.fetch(request, {}, 'ctx')).toBe(response)
+    expect(vinextFetch).toHaveBeenCalledWith(request, {}, 'ctx')
+    expect(worker).toHaveProperty('CacheMetadata')
+  })
+
+  it.each(['gdgoc-preview.moveto.kr', 'gdgoc.moveto.kr'])(
+    'keeps every response from %s out of search results',
+    async (host) => {
+      for (const status of [200, 304, 404, 500]) {
+        // fetch가 돌려준 응답처럼 헤더를 고칠 수 없는 응답이다.
+        const original = Response.redirect(`https://${host}/ko`, 302)
+        vinextFetch.mockResolvedValueOnce(
+          status === 200
+            ? original
+            : new Response(status === 304 ? null : 'body', { status })
+        )
+        const response = await worker.default.fetch(
+          new Request(`https://${host}/ko`),
+          {},
+          'ctx'
+        )
+        expect(response.status).toBe(status === 200 ? 302 : status)
+        expect(response.headers.get('X-Robots-Tag')).toContain('noindex')
+      }
+    }
+  )
+
+  it('leaves certificate checks and stricter robots headers as they are', async () => {
+    for (const [path, headers] of [
+      ['/.well-known/acme-challenge/token', {}],
+      ['/.well-known/pki-validation/file.txt', {}],
+      ['/admin', { 'X-Robots-Tag': 'noindex, noarchive' }],
+    ] as const) {
+      const response = new Response('body', { headers })
+      vinextFetch.mockResolvedValueOnce(response)
+      const request = new Request(`https://gdgoc.moveto.kr${path}`)
+      expect(await worker.default.fetch(request, {}, 'ctx')).toBe(response)
+    }
+  })
+
+  it('gives the app the visitor address that the old server forwards', async () => {
+    vinextFetch.mockResolvedValueOnce(new Response('page'))
+    await worker.default.fetch(
+      new Request('https://gdgoc.yonsei.ac.kr/ko', {
+        headers: {
+          'cf-connecting-ip': '198.51.100.7',
+          'x-cutover-proxy-secret': 'shared',
+          'x-forwarded-for': '203.0.113.9, 198.51.100.7',
+        },
+      }),
+      { CUTOVER_PROXY_SECRET: 'shared' },
+      'ctx'
+    )
+    const [request] = vinextFetch.mock.lastCall as [Request]
+    expect(request.headers.get('cf-connecting-ip')).toBe('203.0.113.9')
+    expect(request.headers.has('x-cutover-proxy-secret')).toBe(false)
+  })
+})
+
+describe('the CNAME target of the school domain', () => {
+  const visit = (url: string, setting: string, method = 'GET') => {
+    vinextFetch.mockReset().mockResolvedValue(new Response('page'))
+    return worker.default.fetch(
+      new Request(url, { method }),
+      { ALIAS_REDIRECT: setting },
+      'ctx'
+    )
+  }
+
+  it('sends visitors to the same page on the real address once switched on', async () => {
+    for (const method of ['GET', 'HEAD']) {
+      const response = await visit(
+        'https://gdgoc.moveto.kr/ko/project?q=a%20b',
+        'on',
+        method
+      )
+      expect(response.status).toBe(301)
+      expect(response.headers.get('Location')).toBe(
+        'https://gdgoc.yonsei.ac.kr/ko/project?q=a%20b'
+      )
+    }
+    expect(vinextFetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['it is switched off', 'https://gdgoc.moveto.kr/ko', 'off', 'GET'],
+    ['the request carries a body', 'https://gdgoc.moveto.kr/ko', 'on', 'POST'],
+    [
+      'a certificate is being checked',
+      'https://gdgoc.moveto.kr/.well-known/acme-challenge/token',
+      'on',
+      'GET',
+    ],
+    ['it is the real address', 'https://gdgoc.yonsei.ac.kr/ko', 'on', 'GET'],
+    ['it is the preview', 'https://gdgoc-preview.moveto.kr/ko', 'on', 'GET'],
+  ])('answers itself when %s', async (_, url, setting, method) => {
+    expect((await visit(url, setting, method)).status).toBe(200)
+  })
+})

@@ -1,11 +1,15 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from '../helpers/test'
 import { readSeededData } from '../helpers/read-seeded-data'
 import {
   ADMIN_STORAGE_STATE,
   MEMBER_STORAGE_STATE,
   UNVERIFIED_STORAGE_STATE,
 } from '../setup/constants'
-import { connectAs, e2eDatabase, mcpRequest } from './helpers'
+import { eq } from 'drizzle-orm'
+import { mcpAuditLog } from '../../../db/schema/mcp-audit-log'
+import { users } from '../../../db/schema/users'
+import { e2eDatabase } from '../helpers/database'
+import { connectAs, mcpRequest } from './helpers'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -175,21 +179,18 @@ test.describe('GYMS MCP over OAuth', () => {
     const afterConfirm = await lead.call('get_session', { sessionId })
     expect(afterConfirm.isError).toBe(true)
 
-    const sql = e2eDatabase()
-    try {
-      const rows = await sql<{ tool: string; outcome: string }[]>`
-        select tool, outcome from mcp_audit_log
-        where "targetId" = ${sessionId} order by "createdAt"`
-      expect(rows.map((row) => row.tool)).toEqual([
-        'create_session',
-        'update_session',
-        'delete_session:request',
-        'delete_session',
-      ])
-      expect(rows.every((row) => row.outcome === 'ok')).toBe(true)
-    } finally {
-      await sql.end()
-    }
+    const rows = await e2eDatabase
+      .select({ tool: mcpAuditLog.tool, outcome: mcpAuditLog.outcome })
+      .from(mcpAuditLog)
+      .where(eq(mcpAuditLog.targetId, sessionId))
+      .orderBy(mcpAuditLog.createdAt)
+    expect(rows.map((row) => row.tool)).toEqual([
+      'create_session',
+      'update_session',
+      'delete_session:request',
+      'delete_session',
+    ])
+    expect(rows.every((row) => row.outcome === 'ok')).toBe(true)
   })
 
   test('a read-only token cannot call write tools', async ({
@@ -217,13 +218,16 @@ test.describe('GYMS MCP over OAuth', () => {
     ])
     expect((await member.rawCall('tools/list')).status).toBe(200)
 
-    const sql = e2eDatabase()
+    const setRole = (role: 'UNVERIFIED' | 'MEMBER') =>
+      e2eDatabase
+        .update(users)
+        .set({ role })
+        .where(eq(users.id, seeded.memberUserId))
     try {
-      await sql`update "user" set role = 'UNVERIFIED' where id = ${seeded.memberUserId}`
+      await setRole('UNVERIFIED')
       expect((await member.rawCall('tools/list')).status).toBe(401)
     } finally {
-      await sql`update "user" set role = 'MEMBER' where id = ${seeded.memberUserId}`
-      await sql.end()
+      await setRole('MEMBER')
     }
   })
 

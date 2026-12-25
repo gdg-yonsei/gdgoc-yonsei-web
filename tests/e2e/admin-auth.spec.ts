@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/test'
 
 test('anonymous user is redirected to sign-in when visiting admin', async ({
   page,

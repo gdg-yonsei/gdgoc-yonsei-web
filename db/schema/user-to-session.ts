@@ -1,10 +1,11 @@
 import { users } from '@/db/schema/users'
-import { pgTable, primaryKey, text, uuid } from 'drizzle-orm/pg-core'
+import { primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { uuid } from '@/db/columns'
 import { relations } from 'drizzle-orm'
 import { sessions } from '@/db/schema/sessions'
 
 /** 세션 참가자. (사용자, 세션) 조합당 한 행. */
-export const userToSession = pgTable(
+export const userToSession = sqliteTable(
   'userToSession',
   {
     userId: text('user_id')

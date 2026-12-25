@@ -6,7 +6,7 @@ const {
   canAccessGeneration,
   dbDelete,
   dbUpdate,
-  dbTransaction,
+  dbRegister,
   runAfterResponse,
 } = vi.hoisted(() => ({
   findSession: vi.fn(),
@@ -14,7 +14,7 @@ const {
   canAccessGeneration: vi.fn(),
   dbDelete: vi.fn(),
   dbUpdate: vi.fn(),
-  dbTransaction: vi.fn(),
+  dbRegister: vi.fn(),
   runAfterResponse: vi.fn(),
 }))
 
@@ -26,7 +26,9 @@ vi.mock('@/db', () => ({
     },
     delete: dbDelete,
     update: dbUpdate,
-    transaction: dbTransaction,
+    // 정원 확인과 등록은 한 문장이다. session-registration.test.ts가 D1로 확인한다.
+    insert: () => ({ select: () => ({ returning: dbRegister }) }),
+    select: () => ({ from: () => ({ where: () => undefined }) }),
   },
 }))
 vi.mock('@/lib/server/after-response', () => ({ runAfterResponse }))
@@ -170,7 +172,7 @@ describe('sessions service', () => {
       endAt: new Date('2999-01-01T00:00:00Z'),
       userToSession: [],
     })
-    dbTransaction.mockResolvedValue(undefined)
+    dbRegister.mockResolvedValue([{ userId: 'repeater' }])
     dbDelete.mockReturnValue({ where: vi.fn(async () => undefined) })
     const member: Actor = { ...core, userId: 'repeater', role: 'MEMBER' }
 
@@ -182,7 +184,7 @@ describe('sessions service', () => {
         ok: true,
       })
     }
-    expect(dbTransaction).toHaveBeenCalledTimes(3)
+    expect(dbRegister).toHaveBeenCalledTimes(3)
     expect(runAfterResponse).toHaveBeenCalledTimes(1)
 
     // 다른 사람의 신청은 따로 알린다.

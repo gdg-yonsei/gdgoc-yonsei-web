@@ -3,7 +3,6 @@ import 'server-only'
 
 import { sql } from 'drizzle-orm'
 import {
-  selectRows,
   timestampParam,
   type QueryExecutor,
 } from '@/lib/server/analytics/queries/sql'
@@ -24,37 +23,31 @@ export async function getRealtime(
   const thirtyMinutesAgo = new Date(input.now.getTime() - 30 * MINUTE_MS)
   const internal = input.includeInternal ? sql`TRUE` : sql`NOT s."isInternal"`
 
-  const [active] = await selectRows<{ visitors: number }>(
-    executor,
-    sql`
-      SELECT count(DISTINCT v."visitorId")::int AS visitors
+  const [active] = await executor.all<{ visitors: number }>(sql`
+      SELECT count(DISTINCT v."visitorId") AS visitors
       FROM analytics_page_views v JOIN analytics_sessions s ON s.id = v."sessionId"
       WHERE v."occurredAt" >= ${timestampParam(fiveMinutesAgo)} AND ${internal}
-    `
-  )
+    `)
   // 방문자마다 가장 최근에 본 페이지만 센다.
-  const pages = await selectRows<{ path: string; visitors: number }>(
-    executor,
-    sql`
-      SELECT latest.path, count(*)::int AS visitors FROM (
-        SELECT DISTINCT ON (v."visitorId") v.path
+  const pages = await executor.all<{ path: string; visitors: number }>(sql`
+      SELECT latest.path, count(*) AS visitors FROM (
+        SELECT v.path, row_number() OVER (PARTITION BY v."visitorId" ORDER BY v."occurredAt" DESC) AS recency
         FROM analytics_page_views v JOIN analytics_sessions s ON s.id = v."sessionId"
         WHERE v."occurredAt" >= ${timestampParam(fiveMinutesAgo)} AND ${internal}
-        ORDER BY v."visitorId", v."occurredAt" DESC
       ) latest
+      WHERE latest.recency = 1
       GROUP BY 1 ORDER BY visitors DESC, 1 LIMIT 5
-    `
-  )
-  const minutes = await selectRows<{ minutes_ago: number; views: number }>(
-    executor,
-    sql`
-      SELECT floor(extract(epoch from (${timestampParam(input.now)} - v."occurredAt")) / 60)::int AS minutes_ago,
-        count(*)::int AS views
+    `)
+  const minutes = await executor.all<{
+    minutes_ago: number
+    views: number
+  }>(sql`
+      SELECT floor((${timestampParam(input.now)} - v."occurredAt") / 60000.0) AS minutes_ago,
+        count(*) AS views
       FROM analytics_page_views v JOIN analytics_sessions s ON s.id = v."sessionId"
       WHERE v."occurredAt" >= ${timestampParam(thirtyMinutesAgo)} AND ${internal}
       GROUP BY 1
-    `
-  )
+    `)
 
   const byMinute = new Map(
     minutes.map((row) => [Number(row.minutes_ago), Number(row.views)])

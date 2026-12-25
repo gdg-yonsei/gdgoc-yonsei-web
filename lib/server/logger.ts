@@ -7,6 +7,8 @@ import { DrizzleQueryError } from 'drizzle-orm/errors'
 type LogMetadata = Record<string, unknown> | undefined
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g
+// D1에 넣을 수 없는 값을 바인딩했을 때의 문구. 뒤에 값이 그대로 붙는다.
+const UNSUPPORTED_VALUE = /(Type '\w+' not supported) for value [\s\S]*/
 const MAX_MESSAGE_LENGTH = 2_000
 const MAX_CAUSE_DEPTH = 5
 
@@ -29,32 +31,17 @@ function toError(error: unknown): Error {
 }
 
 /**
- * 로그에 남길 한 줄. drizzle의 쿼리 오류는 message와 `params`에, Postgres 오류는 message와 `detail`에
- * 바인딩 값(회원 연락처, 방문자가 보낸 글)이 들어 있다. SQL 문장과 오류 코드·제약 이름만 남긴다.
+ * 로그에 남길 한 줄. drizzle의 쿼리 오류는 message와 `params`에, D1의 매개변수 형식 오류는 message에 바인딩 값
+ * (회원 연락처, 방문자가 보낸 글)이 들어 있다. 값은 빼고 남긴다. D1의 다른 오류에는 제약·열 이름만 있다.
  */
 function describe(error: Error): string {
   if (error instanceof DrizzleQueryError) {
     return oneLine(`Failed query: ${error.query}`)
   }
-  const database = error as Error & Record<string, unknown>
-  if (
-    typeof database.severity === 'string' &&
-    typeof database.code === 'string'
-  ) {
-    return oneLine(
-      `Database error ${JSON.stringify({
-        code: database.code,
-        constraint: database.constraint_name,
-        table: database.table_name,
-        column: database.column_name,
-        routine: database.routine,
-      })}`
-    )
-  }
-  return oneLine(error.message)
+  return oneLine(error.message.replace(UNSUPPORTED_VALUE, '$1'))
 }
 
-// 콘솔은 Error의 스택, cause, 추가 속성(`params`, `detail`)을 모두 찍는다. 정리한 글자와 스택만 가진 사본을 넘긴다.
+// 콘솔은 Error의 스택, cause, 추가 속성(`params`)을 모두 찍는다. 정리한 글자와 스택만 가진 사본을 넘긴다.
 function printable(error: Error, depth = 0): Error {
   const message = describe(error)
   const frames = (error.stack ?? '')

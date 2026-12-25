@@ -18,8 +18,8 @@ const {
   dbInsert: vi.fn(),
 }))
 
-vi.mock('@/db', () => {
-  const db = {
+vi.mock('@/db', () => ({
+  db: {
     query: {
       parts: { findFirst: findPart },
       users: { findMany: findUsers },
@@ -27,20 +27,11 @@ vi.mock('@/db', () => {
     update: dbUpdate,
     delete: dbDelete,
     insert: dbInsert,
-    // 저장 직전에 잠그고 다시 읽는 파트 행.
-    select: () => ({
-      from: () => ({
-        where: () => ({ for: async () => [{ updatedAt: null }] }),
-      }),
-    }),
-  }
-  return {
-    db: {
-      ...db,
-      transaction: (callback: (tx: typeof db) => unknown) => callback(db),
-    },
-  }
-})
+    // 조건이 깨지면 batch를 되돌리는 문장. 동작은 part-membership.test.ts가 D1로 검증한다.
+    select: () => ({ from: () => undefined }),
+    batch: async (statements: unknown[]) => Promise.all(statements),
+  },
+}))
 vi.mock('@/lib/server/services/admin/authorize', async (importOriginal) => ({
   ...(await importOriginal<
     typeof import('@/lib/server/services/admin/authorize')
@@ -207,7 +198,12 @@ describe('parts service', () => {
         createPart(lead, { ...validPart, membersList: ['outsider'] })
       ).resolves.toEqual({ ok: true, data: { id: 7 } })
       expect(insertedMemberships).toHaveBeenCalledWith([
-        { userId: 'outsider', partId: 7, userType: 'Primary' },
+        // 새 파트의 ID는 DB 안에서 고른다. 값은 part-membership.test.ts가 D1로 확인한다.
+        {
+          userId: 'outsider',
+          partId: expect.anything(),
+          userType: 'Primary',
+        },
       ])
     })
 

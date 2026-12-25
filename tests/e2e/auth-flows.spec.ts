@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/test'
 import { PASSKEY_STORAGE_STATE } from './setup/constants'
 
 test.describe('Better Auth social sign-in', () => {
@@ -14,29 +14,30 @@ test.describe('Better Auth social sign-in', () => {
       buttonName: 'Sign in with Google',
     },
   ] as const) {
-    test(`${provider.id} form creates a provider authorization request`, async ({
-      page,
-    }) => {
-      await page.route(`https://${provider.host}/**`, async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'text/html',
-          body: '<!doctype html><title>OAuth provider</title>',
-        })
+    // 외부 요청은 막히므로 도착한 페이지 대신 보내려던 요청을 본다. 스크립트가 준비되기 전에 눌러 일반 폼으로 제출해도
+    // 같은 요청이 나가야 한다.
+    test.describe(provider.id, () => {
+      test.use({ expectedExternalHosts: [provider.host] })
+
+      test(`${provider.id} form creates a provider authorization request`, async ({
+        page,
+      }) => {
+        const authorization = page.waitForRequest(
+          (request) => new URL(request.url()).hostname === provider.host
+        )
+
+        await page.goto('/auth/sign-in', { waitUntil: 'domcontentloaded' })
+        await page.getByRole('button', { name: provider.buttonName }).click()
+
+        const authorizationURL = new URL((await authorization).url())
+        const stateCookie = (await page.context().cookies()).find(
+          (cookie) => cookie.name === 'better-auth.state'
+        )
+
+        expect(authorizationURL.searchParams.get('state')).toBeTruthy()
+        expect(stateCookie?.httpOnly).toBe(true)
+        expect(stateCookie?.sameSite).toBe('Lax')
       })
-
-      await page.goto('/auth/sign-in', { waitUntil: 'domcontentloaded' })
-      await page.getByRole('button', { name: provider.buttonName }).click()
-      await expect(page).toHaveURL((url) => url.hostname === provider.host)
-
-      const authorizationURL = new URL(page.url())
-      const stateCookie = (await page.context().cookies()).find(
-        (cookie) => cookie.name === 'better-auth.state'
-      )
-
-      expect(authorizationURL.searchParams.get('state')).toBeTruthy()
-      expect(stateCookie?.httpOnly).toBe(true)
-      expect(stateCookie?.sameSite).toBe('Lax')
     })
   }
 })

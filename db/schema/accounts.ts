@@ -2,15 +2,15 @@
 import {
   index,
   integer,
-  pgTable,
+  sqliteTable,
   text,
-  timestamp,
   uniqueIndex,
-} from 'drizzle-orm/pg-core'
+} from 'drizzle-orm/sqlite-core'
+import { NOW, timestamp } from '@/db/columns'
 import { users } from '@/db/schema/users'
 
 /** 연결된 외부 로그인 계정. 같은 제공자·계정 ID 조합은 한 번만 연결된다. */
-export const accounts = pgTable(
+export const accounts = sqliteTable(
   'account',
   {
     id: text('id')
@@ -24,12 +24,12 @@ export const accounts = pgTable(
     accessToken: text('access_token'),
     refreshToken: text('refresh_token'),
     idToken: text('id_token'),
-    accessTokenExpiresAt: timestamp('accessTokenExpiresAt', { mode: 'date' }),
-    refreshTokenExpiresAt: timestamp('refreshTokenExpiresAt', { mode: 'date' }),
+    accessTokenExpiresAt: timestamp('accessTokenExpiresAt'),
+    refreshTokenExpiresAt: timestamp('refreshTokenExpiresAt'),
     scope: text('scope'),
     password: text('password'),
-    createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow().notNull(),
-    updatedAt: timestamp('updatedAt', { mode: 'date' }).defaultNow().notNull(),
+    createdAt: timestamp('createdAt').default(NOW).notNull(),
+    updatedAt: timestamp('updatedAt').default(NOW).notNull(),
 
     // Auth.js에서 옮겨 올 때 기존 계정 데이터를 복구할 수 있도록 남겨 둔 컬럼.
     // Better Auth는 읽지도 쓰지도 않는다.

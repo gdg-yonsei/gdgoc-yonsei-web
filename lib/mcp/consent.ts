@@ -176,9 +176,9 @@ export async function revokeGrantsOnRedirectChange(
   }
 
   const now = new Date()
-  await db.transaction(async (tx) => {
-    await tx.delete(oauthConsent).where(eq(oauthConsent.clientId, clientId))
-    await tx
+  await db.batch([
+    db.delete(oauthConsent).where(eq(oauthConsent.clientId, clientId)),
+    db
       .update(oauthRefreshToken)
       .set({ revoked: now })
       .where(
@@ -186,8 +186,8 @@ export async function revokeGrantsOnRedirectChange(
           eq(oauthRefreshToken.clientId, clientId),
           isNull(oauthRefreshToken.revoked)
         )
-      )
-    await tx
+      ),
+    db
       .update(oauthAccessToken)
       .set({ revoked: now })
       .where(
@@ -195,6 +195,6 @@ export async function revokeGrantsOnRedirectChange(
           eq(oauthAccessToken.clientId, clientId),
           isNull(oauthAccessToken.revoked)
         )
-      )
-  })
+      ),
+  ])
 }

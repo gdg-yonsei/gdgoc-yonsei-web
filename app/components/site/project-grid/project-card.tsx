@@ -3,7 +3,7 @@ import { ViewTransition } from 'react'
 import type { Locale } from '@/lib/i18n'
 import BracketPoster from '@/app/components/site/bracket-poster'
 import Chip from '@/app/components/site/chip'
-import StaticImage from '@/app/components/site/static-image'
+import SiteImage from '@/app/components/site-image'
 import ExternalLink from '@/app/components/site/external-link'
 import type { ProjectArchiveCopy } from '@/lib/contents/archive-copy'
 import { joinFacetValues } from '@/lib/site/filter-state'
@@ -67,7 +67,7 @@ export default function ProjectCard({
                 <BracketPoster side="right" />
               </span>
             ) : (
-              <StaticImage
+              <SiteImage
                 src={project.mainImage}
                 alt=""
                 fill

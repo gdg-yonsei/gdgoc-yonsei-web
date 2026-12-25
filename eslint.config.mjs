@@ -53,6 +53,7 @@ export default defineConfig([
   },
   globalIgnores([
     '.next/**',
+    '.cloudflare/**',
     'out/**',
     'build/**',
     'next-env.d.ts',

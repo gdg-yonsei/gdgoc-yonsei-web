@@ -3,6 +3,7 @@ allowBuilds:
   esbuild: true
   sharp: true
   unrs-resolver: true
+  workerd: true
 overrides:
   '@types/react': $@types/react
   '@types/react-dom': $@types/react-dom

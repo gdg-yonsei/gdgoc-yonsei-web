@@ -1,18 +1,14 @@
-import {
-  index,
-  pgTable,
-  primaryKey,
-  text,
-  timestamp,
-  uuid,
-} from 'drizzle-orm/pg-core'
+import { index, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { NOW, timestamp, uuid } from '@/db/columns'
 import { users } from '@/db/schema/users'
 
 // 리드가 GYMS 회원 전체에게 모달로 띄우는 공지. 수정 없이 작성·삭제만 한다.
-export const announcements = pgTable(
+export const announcements = sqliteTable(
   'announcements',
   {
-    id: uuid('id').defaultRandom().primaryKey(),
+    id: uuid('id')
+      .$defaultFn(() => crypto.randomUUID())
+      .primaryKey(),
     title: text('title').notNull(),
     body: text('body').notNull(),
     ctaLabel: text('ctaLabel'),
@@ -21,13 +17,13 @@ export const announcements = pgTable(
     authorId: text('authorId').references(() => users.id, {
       onDelete: 'set null',
     }),
-    createdAt: timestamp('createdAt').defaultNow().notNull(),
+    createdAt: timestamp('createdAt').default(NOW).notNull(),
   },
   (table) => [index('announcements_createdAt_idx').on(table.createdAt)]
 )
 
 /** 닫거나 버튼을 눌러 다시 띄우지 않을 공지. (공지, 사용자) 조합당 한 행. */
-export const announcementReads = pgTable(
+export const announcementReads = sqliteTable(
   'announcement_reads',
   {
     announcementId: uuid('announcementId')
@@ -36,7 +32,7 @@ export const announcementReads = pgTable(
     userId: text('userId')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    readAt: timestamp('readAt').defaultNow().notNull(),
+    readAt: timestamp('readAt').default(NOW).notNull(),
   },
   (table) => [primaryKey({ columns: [table.announcementId, table.userId] })]
 )
