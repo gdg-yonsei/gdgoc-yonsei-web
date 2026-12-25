@@ -3,7 +3,6 @@ import 'server-only'
 
 import { betterAuth } from 'better-auth/minimal'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { nextCookies } from 'better-auth/next-js'
 import {
   APIError,
   createAuthMiddleware,
@@ -35,6 +34,7 @@ import {
 } from '@/db/schema/oauth'
 import { getClientAddress, ipAddressOptions } from '@/lib/server/client-address'
 import { getAuthEnv } from '@/lib/server/env-core'
+import { nextCookies } from '@/lib/server/next-cookies'
 import { authRateLimitStorage } from '@/lib/server/rate-limit/auth-storage'
 import {
   hasApprovedClient,
