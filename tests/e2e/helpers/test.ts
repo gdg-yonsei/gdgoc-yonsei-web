@@ -38,14 +38,14 @@ export const test = base.extend<{
   failOnExternalRequests: undefined
 }>({
   expectedExternalHosts: [[], { option: true }],
-  page: async ({ page }, use) => {
+  page: async ({ page }, provide) => {
     waitForAdminScripts(page)
-    await use(page)
+    await provide(page)
   },
   failOnExternalRequests: [
-    async ({ context, expectedExternalHosts }, use) => {
+    async ({ context, expectedExternalHosts }, provide) => {
       const hosts = externalHosts(context)
-      await use(undefined)
+      await provide(undefined)
       base
         .expect(
           [...hosts].filter((host) => !expectedExternalHosts.includes(host)),
