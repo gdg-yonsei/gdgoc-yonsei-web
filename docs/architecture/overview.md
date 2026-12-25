@@ -1,6 +1,6 @@
 # 시스템 아키텍처 개요
 
-GDGoC Yonsei 웹은 하나의 Next.js 16 앱 안에 세 가지 제품을 담고 있다.
+GDGoC Yonsei 웹은 하나의 Next.js 16 앱 안에 세 가지 제품을 담고 있다. 앱은 vinext로 빌드해 Cloudflare Workers에서 돈다.
 
 | 제품                | 경로                                   | 사용자                           | 성격                                                 |
 | ------------------- | -------------------------------------- | -------------------------------- | ---------------------------------------------------- |
@@ -20,6 +20,7 @@ GDGoC Yonsei 웹은 하나의 Next.js 16 앱 안에 세 가지 제품을 담고 
 - MCP 서버: [`mcp.md`](./mcp.md)
 - 방문 분석: [`analytics.md`](./analytics.md)
 - CI/CD와 배포: [`ci-cd.md`](./ci-cd.md)
+- Cloudflare로 옮기는 순서: [`../cloudflare-cutover.md`](../cloudflare-cutover.md)
 - 개발 환경: [`../development.md`](../development.md), 인수인계 메모: [`../handoff.md`](../handoff.md)
 
 ## 1. 시스템 구성
@@ -31,12 +32,14 @@ flowchart LR
     M[MCP 클라이언트]
   end
 
-  subgraph Dokploy["Dokploy (운영 서버)"]
-    N["Next.js 16 앱<br/>proxy.ts → App Router"]
+  subgraph CF["Cloudflare Worker (gdgoc-yonsei-web)"]
+    N["Next.js 16 앱 (vinext)<br/>proxy.ts → App Router"]
+    RL["RateLimiter<br/>Durable Object"]
   end
 
-  PG[("PostgreSQL<br/>Drizzle ORM")]
-  R[("Redis<br/>공유 캐시")]
+  D1[("D1<br/>Drizzle ORM")]
+  R[("Response Store<br/>R2 + Durable Object")]
+  IM["Cloudflare Images<br/>이미지 변환"]
   R2[("Cloudflare R2<br/>이미지")]
   RS["Resend<br/>메일 발송"]
   GH["GitHub / Google<br/>OAuth 로그인"]
@@ -44,15 +47,22 @@ flowchart LR
   B -->|HTML · RSC · Server Action| N
   B -->|presigned PUT| R2
   M -->|OAuth · JSON-RPC| N
-  N --> PG
+  N --> D1
   N --> R
+  N --> RL
+  N --> IM
   N --> R2
   N --> RS
   N --> GH
 ```
 
-- **PostgreSQL**: 모든 데이터. 스키마는 `db/schema/*`, 마이그레이션은 `drizzle/`.
-- **Redis**: `REDIS_URL`이 있으면 Next 캐시(`use cache: remote`, ISR)를 인스턴스 간에 공유한다. 없으면 메모리 캐시.
+- **Worker**: 진입점은 `worker/index.ts`, 바인딩·라우트·Cron은 `cloudflare.config.ts`. 방문마다 다른 isolate가 받을 수 있고 메모리는 isolate마다
+  따로라, 모두가 함께 세거나 기억해야 하는 값은 메모리에 두지 않는다.
+- **D1**(`gdgoc-yonsei-db`, 바인딩 `DB`): 모든 데이터. SQLite다. 스키마는 `db/schema/*`, 마이그레이션은 `drizzle/`.
+- **Response Store**: 페이지 응답과 `use cache: remote` 데이터를 모든 isolate가 공유한다. 본문은 R2(`gdgoc-yonsei-response-store`), 태그와 수명은 Durable Object에 있다([`caching.md`](./caching.md)).
+- **RateLimiter**: 로그인·등록·수집·MCP의 호출 제한을 함께 센다(`lib/server/rate-limit/`). 제한과 주소마다 Durable Object 하나다.
+- **Cloudflare Images**: 화면의 이미지는 `/cdn-cgi/image`로 줄이고(`lib/image-url.ts`), 소셜 이미지와 메타데이터 정리의 확인은 `IMAGES` 바인딩을 쓴다.
+- **Cron**: 매일 03:17(서울)에 `lib/server/maintenance.ts`의 정리가 돈다.
 - **Cloudflare R2**: 세션·프로젝트·프로필 이미지. 브라우저가 presigned URL로 직접 올린다.
 - **Resend**: 세션 생성 알림 메일(응답 뒤 `after()`로 보냄).
 
@@ -104,8 +114,8 @@ sequenceDiagram
   participant P as proxy.ts
   participant Pg as page.tsx (RSC)
   participant Q as queries/public
-  participant C as use cache: remote (Redis)
-  participant DB as PostgreSQL
+  participant C as use cache: remote (Response Store)
+  participant DB as D1
 
   B->>P: GET /session/25-26
   P-->>B: 307 /ko/session/25-26 (Accept-Language)
@@ -142,7 +152,7 @@ sequenceDiagram
   participant SA as actions.ts (Server Action)
   participant R as runAdminFormAction
   participant S as services/admin/*
-  participant DB as PostgreSQL
+  participant DB as D1
   participant I as cache/invalidation
   participant AF as after()
 
@@ -152,7 +162,7 @@ sequenceDiagram
   R->>R: getWebActor() (세션 → 역할)
   R->>S: createSession(actor, input)
   S->>S: authorize (스코프 · 역할 · 기수) + zod 검증
-  S->>DB: db.transaction(행 + 관계 행)
+  S->>DB: db.batch(조건 재확인 + 행 + 관계 행)
   S->>I: updateTag(...) / revalidateTag(...,'max')
   S->>AF: R2 정리 · 알림 메일 (응답 뒤 실행)
   S-->>R: ServiceResult
@@ -165,7 +175,9 @@ sequenceDiagram
 
 - 서비스는 `Actor`를 인자로 받는다. 쿠키나 헤더를 직접 읽지 않으므로 MCP에서도 그대로 쓴다.
 - `updateTag`는 Server Action에서만 동작한다. MCP 라우트에서는 같은 무효화 함수가 `revalidateTag(tag, { expire: 0 })`로 바뀐다(`invalidation-context.ts`).
-- DB 트랜잭션이 커밋된 뒤에 외부 작업(R2 삭제, 메일)을 `after()`로 실행한다. 트랜잭션이 롤백되면 외부 작업도 일어나지 않는다.
+- D1에는 여러 문장에 걸친 트랜잭션과 잠금이 없다. 서비스는 먼저 읽고 검사한 뒤, 쓰기를 `db.batch` 하나로 보내면서 앞서 읽은 조건을 같은 배치에서
+  다시 확인한다(`db/batch.ts`의 `guard`). 그 사이에 바뀌었으면 배치 전체가 취소된다.
+- 배치가 성공한 뒤에 외부 작업(R2 삭제, 메일)을 `after()`로 실행한다. 배치가 취소되면 외부 작업도 일어나지 않는다.
 
 ### 3-3. 이미지 업로드
 
@@ -214,7 +226,10 @@ sequenceDiagram
 ```text
 proxy.ts                 요청 전처리(언어 리다이렉트, 관리자 rewrite, 404)
 auth.ts                  Better Auth 설정(로그인, 패스키, MCP OAuth 인가 서버)
-next.config.ts           cacheComponents, cacheLife 프로필, Redis 캐시 핸들러, 이미지 설정
+next.config.ts           cacheComponents, cacheLife 프로필, 보안 헤더
+vite.config.ts           vinext 빌드, 캐시 저장소, React Compiler
+cloudflare.config.ts     Worker의 바인딩, 라우트, Cron, 비밀값 이름
+worker/                  Worker 진입점(요청 처리, 하루 한 번 정리)
 app/
   (home)/[lang]/         공개 사이트(홈, 세션, 프로젝트, 멤버, 캘린더, 약관). 이 layout이 공개 사이트의 루트 레이아웃
   (admin)/layout.tsx     관리자·로그인 화면의 루트 레이아웃(공통 상위 레이아웃 없음, 공통 메타데이터는 lib/seo/metadata.ts)
@@ -228,10 +243,11 @@ app/
   styles/                공개 사이트 CSS(site-*.css, site.css가 모은다)
 lib/
   server/
-    services/admin/      쓰기 서비스(권한·검증·트랜잭션·무효화). 웹과 MCP가 공유
+    services/admin/      쓰기 서비스(권한·검증·배치·무효화). 웹과 MCP가 공유
     queries/public/      공개 조회(use cache: remote)
     fetcher/admin/       관리자 조회(캐시 없음)
-    cache/               태그, 수명, 무효화, Redis 핸들러(.cjs)
+    cache/               태그, 수명, 무효화
+    rate-limit/          모든 isolate가 함께 세는 호출 제한(Durable Object)
     permission/          역할별 권한 표(policy.ts)와 가드
     storage/             R2 접근(이 폴더만 R2를 직접 만진다)
     uploads/             MCP 업로드(매직 바이트, SSRF 방어, 한도, 토큰)
@@ -247,9 +263,9 @@ lib/
   validations/           zod 입력 스키마
   seo/                   메타데이터, 사이트맵, 소셜 이미지
 db/                      Drizzle 클라이언트와 스키마
-drizzle/                 SQL 마이그레이션(수정 금지, 새로 추가만)
+drizzle/                 D1 마이그레이션(수정 금지, 새로 추가만). postgres-archive/는 옛 PostgreSQL 것
 emails/                  React Email 템플릿
-scripts/                 CI 검사, 배포, 성능 측정, 시드
+scripts/                 CI 검사, 배포, 성능 측정, 시드, 데이터 이전(migrate/)
 tests/                   Vitest 단위·컴포넌트 테스트(tests/e2e는 Playwright 시나리오)
 ```
 
