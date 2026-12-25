@@ -79,14 +79,23 @@ type BaseServerEnv = z.infer<typeof baseServerEnvSchema>
 
 let cachedBaseEnv: BaseServerEnv | null = null
 
+// 값이 빈 변수는 없는 것으로 본다. 쓰지 않는 기능의 빈 값 하나가 검증을 깨뜨려 사이트 전체를 멈추지 않게 한다.
+function parseBaseEnv(): BaseServerEnv {
+  return baseServerEnvSchema.parse(
+    Object.fromEntries(
+      Object.entries(process.env).filter(([, value]) => value !== '')
+    )
+  )
+}
+
 /** 기본 스키마로 검증한 환경변수. 운영에서는 한 번만 검증해 캐시한다. */
 function getBaseServerEnv(): BaseServerEnv {
   if (process.env.NODE_ENV === 'test') {
-    return baseServerEnvSchema.parse(process.env)
+    return parseBaseEnv()
   }
 
   if (!cachedBaseEnv) {
-    cachedBaseEnv = baseServerEnvSchema.parse(process.env)
+    cachedBaseEnv = parseBaseEnv()
   }
 
   return cachedBaseEnv
