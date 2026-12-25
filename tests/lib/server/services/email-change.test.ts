@@ -34,7 +34,7 @@ vi.mock('@/lib/server/services/admin/cache-context', () => ({
   getGenerationNamesForUserId: vi.fn(async () => ['25-26']),
 }))
 vi.mock('@/lib/server/services/admin/images/verify', () => ({
-  verifyUploadedImages: vi.fn(async () => ({ ok: true, data: undefined })),
+  verifyUploadedImages: vi.fn(async () => ({ ok: true, data: new Map() })),
 }))
 vi.mock('@/lib/admin-i18n/server', async () => ({
   ...(await vi.importActual<typeof import('@/lib/admin-i18n')>(

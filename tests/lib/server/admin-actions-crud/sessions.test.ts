@@ -99,7 +99,7 @@ vi.mock('@/db', () => {
 
 // 새 이미지의 R2 객체 확인은 services/image-verify.test.ts가 검증한다. 여기서는 통과시킨다.
 vi.mock('@/lib/server/services/admin/images/verify', () => ({
-  verifyUploadedImages: vi.fn(async () => ({ ok: true, data: undefined })),
+  verifyUploadedImages: vi.fn(async () => ({ ok: true, data: new Map() })),
 }))
 
 vi.mock('@/lib/server/storage/image-references', () => ({
@@ -251,6 +251,19 @@ describe('sessions CRUD server actions', () => {
       displayOnWebsite: 'true',
     })
 
+    // 새 이미지는 저장할 때 발급된 적 없는 키로 복사되고, 복사본의 URL이 저장된다.
+    const { verifyUploadedImages } =
+      await import('@/lib/server/services/admin/images/verify')
+    vi.mocked(verifyUploadedImages).mockResolvedValueOnce({
+      ok: true,
+      data: new Map([
+        [
+          'https://cdn.example/sessions/crud-session.webp',
+          'https://cdn.example/sessions/copy.webp',
+        ],
+      ]),
+    })
+
     await createSessionAction({ error: '' }, formData)
 
     expect(sessionValues).toHaveBeenCalledWith(
@@ -259,7 +272,7 @@ describe('sessions CRUD server actions', () => {
         nameKo: 'CRUD 세션',
         description: 'pSession Description/p',
         descriptionKo: 'p세션 설명/p',
-        mainImage: 'https://cdn.example/sessions/crud-session.webp',
+        mainImage: 'https://cdn.example/sessions/copy.webp',
         partId: 2,
         publicOpen: true,
       })

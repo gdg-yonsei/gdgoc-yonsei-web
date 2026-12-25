@@ -18,6 +18,7 @@ import {
 import {
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
+  storedImage,
 } from '@/lib/server/services/admin/images/shared'
 import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
 import {
@@ -77,7 +78,6 @@ export async function updateMyProfile(
     studentId,
     telephone,
     isForeigner,
-    profileImage,
   } = parsed.data
 
   const current = await db.query.users.findFirst({
@@ -87,7 +87,8 @@ export async function updateMyProfile(
   if (!current) return fail('NOT_FOUND', 'Member not found')
 
   if (
-    findUnacceptableImages([profileImage], [current.image], 'users').length > 0
+    findUnacceptableImages([parsed.data.profileImage], [current.image], 'users')
+      .length > 0
   ) {
     return fail('VALIDATION', UNACCEPTABLE_IMAGE, {
       profileImage: [UNACCEPTABLE_IMAGE],
@@ -100,11 +101,13 @@ export async function updateMyProfile(
   })
   if (!emailChange.ok) return emailChange
   const stored = await verifyUploadedImages(
-    [profileImage],
+    [parsed.data.profileImage],
     [current.image],
     'users'
   )
   if (!stored.ok) return stored
+  // 새 사진은 새 키로 복사됐다. 제출한 URL이 아니라 복사본의 URL을 저장한다.
+  const profileImage = storedImage(stored.data, parsed.data.profileImage)
   if (emailChange.data?.kind === 'confirm') {
     const reserved = reserveEmailChangeRequest(actor.userId)
     if (!reserved.ok) return reserved

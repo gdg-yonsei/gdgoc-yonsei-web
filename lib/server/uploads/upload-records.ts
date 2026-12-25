@@ -171,16 +171,37 @@ export async function holdUploadsForSave(
   )
 }
 
+/**
+ * 이미지를 저장할 때 만든 복사본을 기록한다. 복사한 뒤 DB 저장이 실패하면 복사본을 가리키는 행이 없으므로,
+ * 만료 정리가 쓰이지 않는 복사본을 지울 수 있게 복사하기 전에 남긴다. 저장된 복사본은 정리가 참조를
+ * 확인하고 남긴다. 사용자를 적지 않아 개수·용량 한도에 들어가지 않는다(한도는 올린 원본으로 이미 셌다).
+ * 웹 업로드처럼 완료로 적어, 예전 코드로 되돌려도 참조 확인 없이 지워지지 않게 한다.
+ */
+export async function recordImageCopies(
+  objectKeys: readonly string[],
+  expiresAt: Date
+) {
+  if (objectKeys.length === 0) return
+  await db.insert(mcpImageUpload).values(
+    objectKeys.map((objectKey) => ({
+      kind: 'copy' as const,
+      objectKey,
+      expiresAt,
+      completedAt: new Date(),
+    }))
+  )
+}
+
 // SKIP LOCKED로 최대 limit개를 임대하며 leaseMs가 지난 실패 건은 재시도한다.
 // 객체를 지웠거나 남기기로 확인한 뒤에만 finishUploadCleanup으로 완료해야 한다.
-// 대상은 만료된 기록 가운데 (1) 완료되지 않은 것 (2) 웹 업로드(발급 때 완료로 적는다)
+// 대상은 만료된 기록 가운데 (1) 완료되지 않은 것 (2) 웹 업로드와 저장할 때 만든 복사본(만들 때 완료로 적는다)
 // (3) 완료된 지 오래돼(createdAt이 settledBefore 앞) 기록을 지울 때가 된 MCP 업로드다.
 export async function claimExpiredUploads(
   now: Date,
   limit: number,
   leaseMs: number,
   settledBefore: Date
-): Promise<{ id: string; objectKey: string | null }[]> {
+): Promise<{ id: string; objectKey: string | null; createdAt: Date }[]> {
   const claimable = db
     .select({ id: mcpImageUpload.id })
     .from(mcpImageUpload)
@@ -190,7 +211,7 @@ export async function claimExpiredUploads(
         lt(mcpImageUpload.expiresAt, now),
         or(
           isNull(mcpImageUpload.completedAt),
-          eq(mcpImageUpload.kind, 'web'),
+          inArray(mcpImageUpload.kind, ['web', 'copy']),
           lt(mcpImageUpload.createdAt, settledBefore)
         ),
         or(
@@ -207,7 +228,11 @@ export async function claimExpiredUploads(
     .update(mcpImageUpload)
     .set({ claimedAt: now })
     .where(sql`${mcpImageUpload.id} in (${claimable})`)
-    .returning({ id: mcpImageUpload.id, objectKey: mcpImageUpload.objectKey })
+    .returning({
+      id: mcpImageUpload.id,
+      objectKey: mcpImageUpload.objectKey,
+      createdAt: mcpImageUpload.createdAt,
+    })
 }
 
 // 정리가 끝난 기록을 닫는다(객체를 지웠거나, 쓰이고 있어 남겼거나, 키가 없거나).
@@ -244,4 +269,23 @@ export async function expireUploadNow(
         ? eq(mcpImageUpload.id, target.id)
         : eq(mcpImageUpload.objectKey, target.objectKey)
     )
+}
+
+/** 주어진 키 가운데 닫히지 않은 업로드 기록이 있는 키. 그 객체는 만료 정리가 맡는다. */
+export async function findOpenUploadKeys(
+  objectKeys: readonly string[]
+): Promise<ReadonlySet<string>> {
+  if (objectKeys.length === 0) return new Set()
+  const open = await db
+    .select({ objectKey: mcpImageUpload.objectKey })
+    .from(mcpImageUpload)
+    .where(
+      and(
+        inArray(mcpImageUpload.objectKey, [...objectKeys]),
+        isNull(mcpImageUpload.rejectedAt)
+      )
+    )
+  return new Set(
+    open.flatMap(({ objectKey }) => (objectKey ? [objectKey] : []))
+  )
 }

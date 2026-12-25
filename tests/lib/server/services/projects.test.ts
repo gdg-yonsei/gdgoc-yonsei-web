@@ -28,10 +28,16 @@ vi.mock('@/lib/server/services/admin/authorize', async (importOriginal) => ({
 vi.mock('@/lib/server/cache', () => ({
   invalidateProjectPublicCache: vi.fn(),
 }))
-const r2 = vi.hoisted(() => ({ headImage: vi.fn(), readImageHead: vi.fn() }))
-// 저장 확인은 업로드 기록의 만료를 미룬다. 기록과 정리는 upload-lifecycle.test.ts가 실제 DB로 검증한다.
+const r2 = vi.hoisted(() => ({
+  headImage: vi.fn(),
+  readImageHead: vi.fn(),
+  copyImage: vi.fn(),
+}))
+// 저장 확인은 업로드 기록의 만료를 미루고 복사본을 기록한다. 기록과 정리는 upload-lifecycle.test.ts와
+// image-copy-on-save.test.ts가 실제 DB로 검증한다.
 vi.mock('@/lib/server/uploads/upload-records', () => ({
   holdUploadsForSave: vi.fn(async () => []),
+  recordImageCopies: vi.fn(async () => undefined),
 }))
 vi.mock('@/lib/server/storage/r2', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/storage/r2')>()),
@@ -75,7 +81,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 beforeEach(() => {
   vi.clearAllMocks()
   canAccessGeneration.mockResolvedValue(true)
-  r2.headImage.mockResolvedValue({ ContentLength: 100 })
+  r2.headImage.mockResolvedValue({ ContentLength: 100, ETag: '"e"' })
   r2.readImageHead.mockResolvedValue(PNG)
 })
 

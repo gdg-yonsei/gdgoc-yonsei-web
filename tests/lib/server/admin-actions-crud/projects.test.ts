@@ -87,7 +87,7 @@ vi.mock('@/db', () => {
 
 // 새 이미지의 R2 객체 확인은 services/image-verify.test.ts가 검증한다. 여기서는 통과시킨다.
 vi.mock('@/lib/server/services/admin/images/verify', () => ({
-  verifyUploadedImages: vi.fn(async () => ({ ok: true, data: undefined })),
+  verifyUploadedImages: vi.fn(async () => ({ ok: true, data: new Map() })),
 }))
 
 vi.mock('@/lib/server/storage/image-references', () => ({
@@ -377,6 +377,63 @@ describe('projects CRUD server actions', () => {
     expect(mockRedirect).toHaveBeenCalledWith(
       '/admin/projects/00000000-0000-4000-8000-000000000222'
     )
+  })
+
+  // 새 이미지는 저장할 때 발급된 적 없는 키로 복사된다. 업로드 URL로는 저장된 이미지를 바꿀 수 없다.
+  it('stores the copies of new images and cleans up by the stored values', async () => {
+    const copyOf = (name: string) => `https://cdn.example/projects/copy-${name}`
+    const { verifyUploadedImages } =
+      await import('@/lib/server/services/admin/images/verify')
+    vi.mocked(verifyUploadedImages).mockResolvedValueOnce({
+      ok: true,
+      data: new Map([
+        ['https://cdn.example/projects/new-main.png', copyOf('main.png')],
+        ['https://cdn.example/projects/new-shot.png', copyOf('shot.png')],
+      ]),
+    })
+    mockSelectLimit.mockResolvedValue([
+      {
+        images: ['https://cdn.example/projects/keep.png'],
+        mainImage: 'https://cdn.example/projects/old-main.png',
+      },
+    ])
+    mockGetGenerationNameById.mockResolvedValue({ name: '3rd' })
+    mockQuery.projects.findFirst.mockResolvedValue({ generationId: 3 })
+    mockInsert.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) })
+
+    const { updateProjectAction } =
+      await import('@/app/(admin)/admin/projects/[projectId]/edit/actions')
+    await updateProjectAction(
+      '00000000-0000-4000-8000-000000000222',
+      { error: '' },
+      createFormData({
+        name: 'Updated Project',
+        nameKo: '업데이트 프로젝트',
+        description: 'Updated Description',
+        descriptionKo: '업데이트 설명',
+        content: 'Updated',
+        contentKo: '업데이트',
+        mainImage: 'https://cdn.example/projects/new-main.png',
+        contentImages: JSON.stringify([
+          'https://cdn.example/projects/keep.png',
+          'https://cdn.example/projects/new-shot.png',
+        ]),
+        participants: JSON.stringify(['user-a']),
+        generationId: '3',
+      })
+    )
+
+    expect(mockUpdateSet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mainImage: copyOf('main.png'),
+        images: ['https://cdn.example/projects/keep.png', copyOf('shot.png')],
+      })
+    )
+    // 교체된 예전 대표 이미지만 지운다. 유지한 이미지와 새 복사본은 지우지 않는다.
+    expect(mockR2Send).toHaveBeenCalledTimes(1)
+    expect(
+      (mockR2Send.mock.calls[0]![0] as { input: { Key: string } }).input.Key
+    ).toBe('projects/old-main.png')
   })
 
   it('deletes project from shared delete action path', async () => {

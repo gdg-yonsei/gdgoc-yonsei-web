@@ -3,10 +3,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const r2 = vi.hoisted(() => ({
   headImage: vi.fn(),
   readImageHead: vi.fn(),
+  copyImage: vi.fn(),
+  isPreconditionFailed: (error: unknown) =>
+    (error as { name?: string }).name === 'PreconditionFailed',
 }))
 vi.mock('@/lib/server/storage/r2', () => r2)
-// 업로드 기록과 정리의 관계는 upload-lifecycle.test.ts가 실제 DB로 검증한다.
-const records = vi.hoisted(() => ({ holdUploadsForSave: vi.fn() }))
+// 업로드 기록과 정리의 관계는 upload-lifecycle.test.ts가, 복사한 뒤 원본이 바뀌는 경우는
+// image-copy-on-save.test.ts가 실제 DB와 메모리 버킷으로 검증한다.
+const records = vi.hoisted(() => ({
+  holdUploadsForSave: vi.fn(),
+  recordImageCopies: vi.fn(),
+}))
 vi.mock('@/lib/server/uploads/upload-records', () => records)
 vi.mock('@/lib/server/env', () => ({
   getImageEnv: () => ({ NEXT_PUBLIC_IMAGE_URL: 'https://cdn.example/' }),
@@ -22,18 +29,60 @@ const url = (key: string) => `https://cdn.example/${key}`
 beforeEach(() => {
   vi.clearAllMocks()
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
-  r2.headImage.mockResolvedValue({ ContentLength: 100 })
+  r2.headImage.mockResolvedValue({ ContentLength: 100, ETag: '"checked"' })
   r2.readImageHead.mockResolvedValue(PNG)
+  r2.copyImage.mockResolvedValue(undefined)
   records.holdUploadsForSave.mockResolvedValue([])
 })
 
 describe('verifyUploadedImages', () => {
-  it('accepts a new URL whose object is an image', async () => {
+  it('accepts a new URL whose object is an image and copies exactly what it checked', async () => {
+    const stored = await verifyUploadedImages(
+      [url('projects/a.png')],
+      [],
+      'projects'
+    )
+    if (!stored.ok) throw new Error(stored.code)
+    const copyKey = stored.data
+      .get(url('projects/a.png'))!
+      .slice('https://cdn.example/'.length)
+
+    expect(copyKey).toMatch(/^projects\/[0-9a-f-]{36}\.png$/)
+    expect(r2.headImage).toHaveBeenCalledWith('projects/a.png')
+    // 헤더에서 본 ETag의 내용만 읽고, 그 내용만 복사한다.
+    expect(r2.readImageHead).toHaveBeenCalledWith('projects/a.png', '"checked"')
+    expect(r2.copyImage).toHaveBeenCalledExactlyOnceWith(
+      'projects/a.png',
+      copyKey,
+      { etag: '"checked"', contentType: 'image/png' }
+    )
+    // 복사하기 전에 복사본을 기록해, 저장되지 않으면 만료 정리가 지운다.
+    expect(records.recordImageCopies).toHaveBeenCalledWith(
+      [copyKey],
+      expect.any(Date)
+    )
+    expect(records.recordImageCopies.mock.invocationCallOrder[0]).toBeLessThan(
+      r2.copyImage.mock.invocationCallOrder[0]!
+    )
+  })
+
+  it('refuses the image when R2 says the object changed before the copy', async () => {
+    r2.copyImage.mockRejectedValue(
+      Object.assign(new Error('PreconditionFailed'), {
+        name: 'PreconditionFailed',
+      })
+    )
     await expect(
       verifyUploadedImages([url('projects/a.png')], [], 'projects')
-    ).resolves.toEqual({ ok: true, data: undefined })
-    expect(r2.headImage).toHaveBeenCalledWith('projects/a.png')
-    expect(r2.readImageHead).toHaveBeenCalledWith('projects/a.png')
+    ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
+  })
+
+  it('refuses the image when the copy does not hold the checked image', async () => {
+    // 원본은 PNG로 확인됐지만 복사된 내용은 다르다(ETag가 내용을 보장하지 못한 경우).
+    r2.readImageHead.mockResolvedValueOnce(PNG).mockResolvedValueOnce(EXE)
+    await expect(
+      verifyUploadedImages([url('projects/a.png')], [], 'projects')
+    ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
   })
 
   it('refuses a made-up URL with no object behind it', async () => {
@@ -55,9 +104,19 @@ describe('verifyUploadedImages', () => {
 
   // 웹에서 받은 사진은 이름이 .jpg여도 내용이 PNG나 WebP인 경우가 흔하다. 브라우저는 정상으로 그린다.
   it('accepts a real image whose extension names another image type', async () => {
-    await expect(
-      verifyUploadedImages([url('projects/photo.jpg')], [], 'projects')
-    ).resolves.toMatchObject({ ok: true })
+    const stored = await verifyUploadedImages(
+      [url('projects/photo.jpg')],
+      [],
+      'projects'
+    )
+    if (!stored.ok) throw new Error(stored.code)
+    // 복사본은 실제 형식의 확장자와 Content-Type을 쓴다.
+    expect(stored.data.get(url('projects/photo.jpg'))).toMatch(/\.png$/)
+    expect(r2.copyImage).toHaveBeenCalledWith(
+      'projects/photo.jpg',
+      expect.any(String),
+      expect.objectContaining({ contentType: 'image/png' })
+    )
   })
 
   // 일부 S3 호환 저장소는 SDK의 전송 방식 표시(aws-chunked)를 객체에 그대로 남긴다.
@@ -65,6 +124,7 @@ describe('verifyUploadedImages', () => {
     r2.headImage.mockResolvedValue({
       ContentLength: 100,
       ContentEncoding: 'aws-chunked',
+      ETag: '"checked"',
     })
     await expect(
       verifyUploadedImages([url('projects/a.png')], [], 'projects')
@@ -86,10 +146,11 @@ describe('verifyUploadedImages', () => {
       { ContentLength: 100, ContentEncoding: 'gzip' },
     ],
   ])('refuses an object that %s', async (_name, head) => {
-    r2.headImage.mockResolvedValue(head)
+    r2.headImage.mockResolvedValue({ ...head, ETag: '"checked"' })
     await expect(
       verifyUploadedImages([url('sessions/a.png')], [], 'sessions')
     ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
+    expect(r2.copyImage).not.toHaveBeenCalled()
   })
 
   it('does not read R2 for values already on the row, static images or empty values', async () => {
@@ -99,17 +160,19 @@ describe('verifyUploadedImages', () => {
         [url('projects/kept.png'), 'legacy/key'],
         'projects'
       )
-    ).resolves.toMatchObject({ ok: true })
+    ).resolves.toEqual({ ok: true, data: new Map() })
     expect(r2.headImage).not.toHaveBeenCalled()
+    expect(r2.copyImage).not.toHaveBeenCalled()
   })
 
-  it('checks a repeated URL once', async () => {
+  it('checks and copies a repeated URL once', async () => {
     await verifyUploadedImages(
       [url('projects/a.png'), url('projects/a.png')],
       [],
       'projects'
     )
     expect(r2.headImage).toHaveBeenCalledTimes(1)
+    expect(r2.copyImage).toHaveBeenCalledTimes(1)
   })
 
   it('fails closed without blaming the image when R2 cannot be read', async () => {

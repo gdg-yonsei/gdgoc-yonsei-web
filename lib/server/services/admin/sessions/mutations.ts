@@ -15,6 +15,7 @@ import { deleteRemovedImages } from '@/lib/server/storage/r2'
 import {
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
+  storedImage,
 } from '@/lib/server/services/admin/images/shared'
 import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
 import { invalidateSessionPublicCache } from '@/lib/server/cache'
@@ -62,8 +63,6 @@ export async function createSession(
     nameKo,
     description,
     descriptionKo,
-    mainImage,
-    contentImages,
     startAt,
     endAt,
     location,
@@ -79,19 +78,27 @@ export async function createSession(
   } = parsed.data
 
   if (
-    findUnacceptableImages([mainImage, ...contentImages], [], 'sessions')
-      .length > 0
+    findUnacceptableImages(
+      [parsed.data.mainImage, ...parsed.data.contentImages],
+      [],
+      'sessions'
+    ).length > 0
   ) {
     return fail('VALIDATION', UNACCEPTABLE_IMAGE, {
       mainImage: [UNACCEPTABLE_IMAGE],
     })
   }
   const stored = await verifyUploadedImages(
-    [mainImage, ...contentImages],
+    [parsed.data.mainImage, ...parsed.data.contentImages],
     [],
     'sessions'
   )
   if (!stored.ok) return stored
+  // 확인한 이미지는 새 키로 복사됐다. 제출한 URL이 아니라 복사본의 URL을 저장한다.
+  const mainImage = storedImage(stored.data, parsed.data.mainImage)
+  const contentImages = parsed.data.contentImages.map((image) =>
+    storedImage(stored.data, image)
+  )
 
   const created = await withDbErrors('admin.sessions.create', async () => {
     const [selectedPart, nextGenerationName] = await Promise.all([
@@ -237,8 +244,6 @@ export async function updateSession(
     nameKo,
     description,
     descriptionKo,
-    contentImages,
-    mainImage,
     startAt,
     endAt,
     internalOpen,
@@ -256,7 +261,7 @@ export async function updateSession(
   // 이미 이 세션에 있던 이미지는 유지할 수 있고, 새 이미지는 우리 업로드 URL이어야 한다.
   if (
     findUnacceptableImages(
-      [mainImage, ...contentImages],
+      [parsed.data.mainImage, ...parsed.data.contentImages],
       [existingSession.mainImage, ...(existingSession.images ?? [])],
       'sessions'
     ).length > 0
@@ -266,11 +271,16 @@ export async function updateSession(
     })
   }
   const stored = await verifyUploadedImages(
-    [mainImage, ...contentImages],
+    [parsed.data.mainImage, ...parsed.data.contentImages],
     [existingSession.mainImage, ...(existingSession.images ?? [])],
     'sessions'
   )
   if (!stored.ok) return stored
+  // 새 이미지는 복사본의 URL을 저장한다. 아래 교체된 이미지 정리도 저장한 값으로 비교한다.
+  const mainImage = storedImage(stored.data, parsed.data.mainImage)
+  const contentImages = parsed.data.contentImages.map((image) =>
+    storedImage(stored.data, image)
+  )
 
   return withDbErrors(
     'admin.sessions.update',

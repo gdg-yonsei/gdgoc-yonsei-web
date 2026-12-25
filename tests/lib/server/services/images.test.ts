@@ -626,13 +626,17 @@ describe('upload limits and cleanup', () => {
   })
 
   it('keeps the object of an expired upload that a saved row uses', async () => {
+    const createdAt = new Date(Date.now() - 2 * 60 * 60 * 1000)
     records.claimExpiredUploads.mockResolvedValue([
-      { id: 'a', objectKey: 'sessions/used.png' },
-      { id: 'b', objectKey: 'sessions/unused.png' },
+      { id: 'a', objectKey: 'sessions/used.png', createdAt },
+      { id: 'b', objectKey: 'sessions/unused.png', createdAt },
     ])
     references.findReferencedImageKeysOrThrow.mockResolvedValue(
       new Set(['sessions/used.png'])
     )
+    // 쓰이는 객체는 이미지일 때만 남긴다(image-copy-on-save.test.ts).
+    r2.headImage.mockResolvedValue({ ContentLength: 100, ETag: '"e"' })
+    r2.readImageHead.mockResolvedValue(PNG)
     await createImageUpload(core, request)
     await runCleanup()
     expect(r2.deleteImage).toHaveBeenCalledExactlyOnceWith(
