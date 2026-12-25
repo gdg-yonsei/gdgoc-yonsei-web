@@ -56,8 +56,9 @@ export function isQueryTimeout(error: unknown): boolean {
   return D1_TIMEOUT.test(error.message) || isQueryTimeout(error.cause)
 }
 
+/** D1은 숫자 매개변수를 실수로 묶는다. 그대로 나누면 정수 나눗셈이 되지 않으므로 정수로 바꾼다. */
 export function timestampParam(date: Date): SQL {
-  return sql`${date.getTime()}`
+  return sql`cast(${date.getTime()} as integer)`
 }
 
 /** 서울 시각의 `strftime`. 컬럼은 UTC 밀리초다. */

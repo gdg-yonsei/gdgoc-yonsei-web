@@ -87,7 +87,8 @@ function dimensionSql(dimension: SessionDimension, bucket: TimeBucket): SQL {
       // 0 = 월요일
       return sql`${seoulTime(sql`ss."startedAt"`, '%u')} - 1`
     case 'hour':
-      return sql`cast(${seoulTime(sql`ss."startedAt"`, '%H')} as integer)`
+      // 앞의 0을 뺀 글자
+      return sql`cast(cast(${seoulTime(sql`ss."startedAt"`, '%H')} as integer) as text)`
   }
 }
 

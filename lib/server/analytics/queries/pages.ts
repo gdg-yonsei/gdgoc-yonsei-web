@@ -128,7 +128,7 @@ export async function getPages(
       WITH ${filteredViews(input)},
       titles AS (
         SELECT path, title, row_number() OVER (PARTITION BY path ORDER BY "occurredAt" DESC) AS recency
-        FROM fv WHERE title IS NOT NULL
+        FROM fv WHERE title IS NOT NULL AND NOT "isNotFound"
       )
       SELECT fv.path, titles.title, ${PAGE_AGGREGATES}
       FROM fv LEFT JOIN titles ON titles.path = fv.path AND titles.recency = 1

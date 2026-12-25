@@ -153,3 +153,28 @@ describe('getNotFound', () => {
     ])
   })
 })
+
+describe('page titles', () => {
+  it('uses the latest title and never one from a not-found view', async () => {
+    await insertSession({
+      id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e09',
+      visitorId: '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d09',
+      startedAt: '2026-10-04 01:00:00',
+      views: [
+        { path: '/ko/moved', at: '2026-10-04 01:00:00', title: 'Old' },
+        { path: '/ko/moved', at: '2026-10-04 01:01:00', title: 'New' },
+        {
+          path: '/ko/moved',
+          at: '2026-10-04 01:02:00',
+          title: 'Page not found',
+          isNotFound: true,
+        },
+      ],
+    })
+    const pages = await withAnalyticsTimeout((tx) => getPages(tx, range))
+    expect(pages.find((page) => page.path === '/ko/moved')).toMatchObject({
+      title: 'New',
+      views: 2,
+    })
+  })
+})

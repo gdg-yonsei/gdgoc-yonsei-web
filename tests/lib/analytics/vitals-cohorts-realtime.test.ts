@@ -103,6 +103,23 @@ describe('getRetention', () => {
     )
     expect(rows).toEqual([{ cohort: '2026-09-28', size: 2, rates: [1, 0.5] }])
   })
+
+  it('keeps the whole week that the range starts in', async () => {
+    // 3주 전은 수요일이다. 그 주 월요일에 처음 온 사람도 그 주의 코호트다.
+    await insertSession({
+      id: sessionId(1),
+      visitorId: visitorId(1),
+      startedAt: '2026-09-21 01:00:00',
+    })
+    const rows = await withAnalyticsTimeout((tx) =>
+      getRetention(tx, {
+        filter: DEFAULT_ANALYTICS_FILTER,
+        end: new Date('2026-10-14T05:00:00Z'),
+        weeks: 3,
+      })
+    )
+    expect(rows.map((row) => row.cohort)).toEqual(['2026-09-21'])
+  })
 })
 
 describe('getRealtime', () => {
