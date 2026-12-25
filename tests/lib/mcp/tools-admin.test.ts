@@ -156,6 +156,7 @@ describe('part tools', () => {
         description: null,
         displayOrder: 1,
         generationsId: 3,
+        updatedAt: new Date('2026-12-25T00:00:00Z'),
         members: [
           { id: 'a', userType: 'Primary' },
           { id: 'b', userType: 'Secondary' },
@@ -175,6 +176,7 @@ describe('part tools', () => {
       description: null,
       displayOrder: 1,
       generationId: 3,
+      version: '2026-12-25T00:00:00.000Z',
       membersList: ['a'],
       doubleBoardMembersList: ['b'],
     })

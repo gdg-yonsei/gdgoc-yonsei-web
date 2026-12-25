@@ -102,18 +102,24 @@ export function authorizeRole(
   return ok(undefined)
 }
 
-/** LEAD 는 전 기수, 그 외는 자신이 속한 파트의 기수만 접근할 수 있다. */
+type Reader = Pick<typeof db, 'select' | 'selectDistinct'>
+
+/**
+ * LEAD 는 전 기수, 그 외는 자신이 속한 파트의 기수만 접근할 수 있다.
+ * 트랜잭션 안에서 다시 확인할 때는 그 트랜잭션을 `reader`로 넘긴다.
+ */
 export async function loadAccessibleGenerations(
-  actor: Pick<Actor, 'userId' | 'role'>
+  actor: Pick<Actor, 'userId' | 'role'>,
+  reader: Reader = db
 ): Promise<{ id: number; name: string }[]> {
   if (actor.role === 'LEAD') {
-    return db
+    return reader
       .select({ id: generations.id, name: generations.name })
       .from(generations)
       .orderBy(desc(generations.id))
   }
 
-  return db
+  return reader
     .selectDistinct({ id: generations.id, name: generations.name })
     .from(usersToParts)
     .innerJoin(parts, eq(usersToParts.partId, parts.id))
@@ -125,11 +131,12 @@ export async function loadAccessibleGenerations(
 /** 해당 기수의 데이터를 다룰 수 있는지. LEAD는 모든 기수, 그 외는 자신이 속한 기수만. */
 export async function canAccessGeneration(
   actor: Pick<Actor, 'userId' | 'role'>,
-  generationId: number | null | undefined
+  generationId: number | null | undefined,
+  reader: Reader = db
 ): Promise<boolean> {
   if (actor.role === 'LEAD') return true
   if (!generationId) return false
-  const accessible = await loadAccessibleGenerations(actor)
+  const accessible = await loadAccessibleGenerations(actor, reader)
   return accessible.some((generation) => generation.id === generationId)
 }
 

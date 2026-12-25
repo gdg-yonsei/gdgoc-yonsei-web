@@ -72,6 +72,7 @@ export function parsePartForm(formData: FormData) {
     description: readString(formData, 'description'),
     generationId: Number(readString(formData, 'generationId')),
     displayOrder: readOptionalNumber(formData, 'displayOrder'),
+    version: readString(formData, 'version') ?? undefined,
     membersList: readStringArray(formData, 'membersList', 'form-data.part'),
     doubleBoardMembersList: readStringArray(
       formData,

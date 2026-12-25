@@ -67,6 +67,12 @@ vi.mock('@/db', () => {
     update: mockUpdate,
     delete: mockDelete,
     query: mockQuery,
+    // 저장 직전에 잠그고 다시 읽는 파트 행.
+    select: () => ({
+      from: () => ({
+        where: () => ({ for: async () => [{ updatedAt: null }] }),
+      }),
+    }),
   }
   return {
     db: {
@@ -208,6 +214,7 @@ describe('parts CRUD server actions', () => {
       name: 'Cloud Updated',
       description: 'Updated Cloud Part',
       generationId: '2',
+      version: 'new',
       membersList: JSON.stringify(['user-a', 'user-b']),
       doubleBoardMembersList: JSON.stringify(['user-c']),
     })
@@ -259,6 +266,7 @@ describe('parts CRUD server actions', () => {
         description: '',
         generationId: '2',
         displayOrder: '0',
+        version: 'new',
         membersList: JSON.stringify(['core', 'member']),
         doubleBoardMembersList: '[]',
       })
