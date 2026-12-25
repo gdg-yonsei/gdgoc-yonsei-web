@@ -4,7 +4,10 @@ import 'server-only'
 import { runAfterResponse } from '@/lib/server/after-response'
 import { logger } from '@/lib/server/logger'
 import { findReferencedImageKeysOrThrow } from '@/lib/server/storage/image-references'
-import { deleteImage } from '@/lib/server/storage/r2'
+import {
+  PRESIGNED_UPLOAD_TTL_SECONDS,
+  deleteImage,
+} from '@/lib/server/storage/r2'
 import {
   fail,
   ok,
@@ -20,6 +23,7 @@ import {
   reserveUploads,
   type UploadKind,
 } from '@/lib/server/uploads/upload-records'
+import { isStoredImage } from '@/lib/server/services/admin/images/verify'
 
 /** 사용자당 한 시간에 시작할 수 있는 업로드(직접 업로드 + URL 가져오기) 수. */
 export const UPLOADS_PER_HOUR = 100
@@ -97,6 +101,11 @@ export async function beginUpload(
 // 임대한 기록의 객체는 어디에도 쓰이지 않을 때만 지운다. 저장된 이미지의 기록도 만료되면 여기로 오기
 // 때문이다. 기록은 객체를 지웠거나 남기기로 확인한 뒤에만 닫는다. 참조 확인이나 삭제가 실패하면
 // 닫지 않고 두어 임대가 끝난 뒤 다시 시도한다(닫아 버리면 쓰이지 않는 객체가 영영 남는다).
+//
+// 쓰이고 있는 객체도 이미지일 때만 남긴다. 이미지 칸에 저장하는 값은 저장할 때 확인하지만, Markdown 본문에
+// 직접 적은 업로드 주소는 확인을 거치지 않는다. 확인 없이 남기면 이미지가 아닌 파일을 올리고 그 주소를
+// 본문에 적어 두는 것으로 이미지 도메인에 계속 둘 수 있다. 업로드 URL이 살아 있는 동안에는 내용이 바뀔 수
+// 있으므로, 발급한 지 15분이 지나지 않은 기록은 이 확인으로 닫지 않고 다음 정리로 넘긴다.
 export async function cleanUpAbandonedUploads(now: Date) {
   try {
     const claimed = await claimExpiredUploads(
@@ -109,10 +118,26 @@ export async function cleanUpAbandonedUploads(now: Date) {
       claimed.flatMap(({ objectKey }) => (objectKey ? [objectKey] : []))
     )
     await Promise.all(
-      claimed.map(async ({ id, objectKey }) => {
+      claimed.map(async ({ id, objectKey, createdAt }) => {
         try {
           if (objectKey && !referenced.has(objectKey)) {
             await deleteImage(objectKey)
+          } else if (objectKey) {
+            if (
+              now.getTime() - createdAt.getTime() <
+              PRESIGNED_UPLOAD_TTL_SECONDS * 1000
+            ) {
+              return
+            }
+            // 읽지 못하면 예외라 닫지 않는다. 지우는 것은 이미지가 아니라고 확인했을 때뿐이다.
+            if (!(await isStoredImage(objectKey))) {
+              logger.warn(
+                'mcp.images.cleanup',
+                'Deleted an upload that a saved row links to but that is not an image',
+                { objectKey }
+              )
+              await deleteImage(objectKey)
+            }
           }
           await finishUploadCleanup(id)
         } catch (error) {

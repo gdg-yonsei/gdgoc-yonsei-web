@@ -80,6 +80,21 @@ export function findUnacceptableImages(
   )
 }
 
+/**
+ * 제출한 이미지 URL → 실제로 저장할 URL. 새 이미지는 저장할 때 발급된 적 없는 키로 복사되므로
+ * (`verifyUploadedImages`) 제출한 URL이 아니라 복사본의 URL을 저장한다. 복사하지 않은 값(이미 있던 값,
+ * 정적 이미지)은 들어 있지 않다.
+ */
+export type StoredImages = ReadonlyMap<string, string>
+
+/** 저장할 값. 복사한 이미지는 복사본의 URL, 나머지는 받은 값 그대로다. */
+export function storedImage<T extends string | null | undefined>(
+  stored: StoredImages,
+  image: T
+): T | string {
+  return (image && stored.get(image)) || image
+}
+
 export const UNACCEPTABLE_IMAGE =
   'Images must be uploaded through GYMS. Upload the file again and retry.'
 

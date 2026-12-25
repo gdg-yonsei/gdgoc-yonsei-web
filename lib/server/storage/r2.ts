@@ -2,10 +2,12 @@
 import 'server-only'
 
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
 } from '@aws-sdk/client-s3'
 import { Upload } from '@aws-sdk/lib-storage'
@@ -49,23 +51,147 @@ export async function presignSizedImageUpload(
   )
 }
 
-/** 객체 메타데이터(크기, Content-Type)를 조회한다. 객체가 없으면 S3 예외를 던진다. */
+/** 객체 메타데이터(크기, Content-Type, ETag)를 조회한다. 객체가 없으면 S3 예외를 던진다. */
 export function headImage(key: string) {
   return r2Client.send(new HeadObjectCommand({ Bucket: bucket(), Key: key }))
 }
 
-/** 매직 바이트 검사용으로 객체의 앞부분만 Range 요청으로 읽는다. */
-export async function readImageHead(key: string): Promise<Uint8Array> {
+/**
+ * 조건(`IfMatch`, `CopySourceIfMatch`)이 맞지 않아 R2가 거절한 요청인지. 확인한 뒤에 객체의 내용이
+ * 바뀌었거나 객체가 지워졌다는 뜻이다.
+ */
+export function isPreconditionFailed(error: unknown): boolean {
+  const failure = error as {
+    name?: string
+    $metadata?: { httpStatusCode?: number }
+  } | null
+  return (
+    failure?.name === 'PreconditionFailed' ||
+    failure?.$metadata?.httpStatusCode === 412
+  )
+}
+
+/**
+ * 매직 바이트 검사용으로 객체의 앞부분만 Range 요청으로 읽는다.
+ * `etag`를 주면 그 내용일 때만 읽는다(달라졌으면 `isPreconditionFailed`인 예외).
+ */
+export async function readImageHead(
+  key: string,
+  etag?: string
+): Promise<Uint8Array> {
   const object = await r2Client.send(
     new GetObjectCommand({
       Bucket: bucket(),
       Key: key,
       Range: `bytes=0-${HEAD_BYTES - 1}`,
+      IfMatch: etag,
     })
   )
   return object.Body
     ? new Uint8Array(await object.Body.transformToByteArray())
     : new Uint8Array()
+}
+
+/**
+ * 객체를 R2 안에서 다른 키로 복사한다(내용이 서버를 거치지 않는다). 원본의 ETag가 `etag`일 때만
+ * 복사하므로 확인한 내용과 다른 내용이 복사되지 않는다(달라졌으면 `isPreconditionFailed`인 예외).
+ * 헤더는 원본 것을 버리고 Content-Type만 새로 적는다. 업로더가 서명 밖에서 붙인
+ * Content-Disposition 같은 헤더가 복사본에 따라오지 않는다.
+ */
+export async function copyImage(
+  sourceKey: string,
+  targetKey: string,
+  { etag, contentType }: { etag: string; contentType: string }
+): Promise<void> {
+  await r2Client.send(
+    new CopyObjectCommand({
+      Bucket: bucket(),
+      Key: targetKey,
+      // CopySource는 SDK가 인코딩하지 않고 헤더에 그대로 넣는다.
+      CopySource: [bucket(), ...sourceKey.split('/')]
+        .map(encodeURIComponent)
+        .join('/'),
+      CopySourceIfMatch: etag,
+      MetadataDirective: 'REPLACE',
+      ContentType: contentType,
+    })
+  )
+}
+
+export type ListedImage = {
+  key: string
+  sizeBytes: number
+  lastModified: Date
+  etag: string
+}
+
+/**
+ * `prefix` 아래 객체를 키 순서로 `startAfter` 다음부터 최대 `limit`개 나열한다.
+ * `done`이면 그 뒤에 남은 객체가 없다.
+ */
+export async function listImages(
+  prefix: string,
+  startAfter: string | undefined,
+  limit: number
+): Promise<{ images: ListedImage[]; done: boolean }> {
+  const page = await r2Client.send(
+    new ListObjectsV2Command({
+      Bucket: bucket(),
+      Prefix: prefix,
+      StartAfter: startAfter,
+      MaxKeys: limit,
+    })
+  )
+  return {
+    images: (page.Contents ?? []).flatMap((object) =>
+      object.Key && object.ETag && object.LastModified
+        ? [
+            {
+              key: object.Key,
+              sizeBytes: object.Size ?? 0,
+              lastModified: object.LastModified,
+              etag: object.ETag,
+            },
+          ]
+        : []
+    ),
+    done: !page.IsTruncated,
+  }
+}
+
+/** 객체 전체를 메모리로 읽는다. 크기를 확인한 작은 객체에만 쓴다. 내용이 `etag`일 때만 읽는다. */
+export async function readImage(
+  key: string,
+  etag: string
+): Promise<{ bytes: Uint8Array; contentType: string | undefined }> {
+  const object = await r2Client.send(
+    new GetObjectCommand({ Bucket: bucket(), Key: key, IfMatch: etag })
+  )
+  if (!object.Body) throw new Error('The stored object has no body.')
+  return {
+    bytes: new Uint8Array(await object.Body.transformToByteArray()),
+    contentType: object.ContentType,
+  }
+}
+
+/**
+ * 같은 키의 내용을 바꾼다. 객체가 아직 있고 내용이 `etag`일 때만 쓴다(R2는 이 조건을 쓰기와 함께
+ * 한 번에 확인한다). 읽은 뒤에 지워진 객체를 되살리거나 새로 올라온 내용을 덮어쓰지 않는다.
+ */
+export async function replaceImage(
+  key: string,
+  bytes: Uint8Array,
+  { etag, contentType }: { etag: string; contentType: string | undefined }
+): Promise<void> {
+  await r2Client.send(
+    new PutObjectCommand({
+      Bucket: bucket(),
+      Key: key,
+      Body: bytes,
+      ContentType: contentType,
+      IfMatch: etag,
+    })
+  )
 }
 
 export async function deleteImage(key: string): Promise<void> {

@@ -111,7 +111,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   loadAccessibleGenerations.mockResolvedValue([{ id: 1, name: '1st' }])
   sharesGenerationWith.mockResolvedValue(true)
-  verifyUploadedImages.mockResolvedValue({ ok: true, data: undefined })
+  verifyUploadedImages.mockResolvedValue({ ok: true, data: new Map() })
 })
 
 describe('members service', () => {
@@ -602,6 +602,41 @@ describe('members service', () => {
       })
 
       expect(cleanupDeletedResource).not.toHaveBeenCalled()
+    })
+
+    // 새 사진은 저장할 때 발급된 적 없는 키로 복사된다. 저장하는 값과 정리의 비교 기준은 복사본이다.
+    it.each([
+      [
+        'the member form',
+        () =>
+          updateMember(actor('LEAD'), 'm1', {
+            ...validMember,
+            profileImage: newPhoto,
+          }),
+      ],
+      [
+        'the upload route',
+        () =>
+          updateMemberProfileImage(actor('LEAD'), 'm1', {
+            profileImage: newPhoto,
+          }),
+      ],
+    ])('stores the copy of a new photo from %s', async (_label, save) => {
+      const copy = 'https://cdn.example/users/copy.png'
+      findUser.mockResolvedValue(stored(oldPhoto))
+      verifyUploadedImages.mockResolvedValue({
+        ok: true,
+        data: new Map([[newPhoto, copy]]),
+      })
+      const set = vi.fn(() => ({ where: vi.fn(async () => undefined) }))
+      dbUpdate.mockReturnValue({ set })
+
+      await expect(save()).resolves.toMatchObject({ ok: true })
+
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ image: copy }))
+      expect(cleanupDeletedResource).toHaveBeenCalledWith(
+        expect.objectContaining({ mainImage: oldPhoto })
+      )
     })
 
     it('deletes the old photo when the upload route swaps the image', async () => {

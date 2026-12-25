@@ -186,4 +186,132 @@ describe('R2 helper utilities', () => {
     expect(findReferencedKeys).not.toHaveBeenCalled()
     expect(mockR2Send).not.toHaveBeenCalled()
   })
+
+  const sentInput = () =>
+    (mockR2Send.mock.calls[0]![0] as { input: Record<string, unknown> }).input
+
+  // 저장할 때 확인한 내용만, 업로더가 붙인 헤더 없이 새 키로 복사한다.
+  it('copies an object only while it still holds the checked content, and replaces its headers', async () => {
+    mockR2Send.mockResolvedValue({})
+    const { copyImage } = await import('@/lib/server/storage/r2')
+
+    await copyImage('users/member-1/a.png', 'users/member-1/b.png', {
+      etag: '"checked"',
+      contentType: 'image/png',
+    })
+
+    expect(sentInput()).toEqual({
+      Bucket: 'test-bucket',
+      Key: 'users/member-1/b.png',
+      CopySource: 'test-bucket/users/member-1/a.png',
+      CopySourceIfMatch: '"checked"',
+      MetadataDirective: 'REPLACE',
+      ContentType: 'image/png',
+    })
+  })
+
+  it('URL-encodes the copy source', async () => {
+    mockR2Send.mockResolvedValue({})
+    const { copyImage } = await import('@/lib/server/storage/r2')
+
+    await copyImage('projects/a b+c.png', 'projects/d.png', {
+      etag: '"e"',
+      contentType: 'image/png',
+    })
+
+    expect(sentInput().CopySource).toBe('test-bucket/projects/a%20b%2Bc.png')
+  })
+
+  it('reads the leading bytes only of the content it was asked about', async () => {
+    mockR2Send.mockResolvedValue({
+      Body: { transformToByteArray: async () => new Uint8Array([1, 2]) },
+    })
+    const { readImageHead } = await import('@/lib/server/storage/r2')
+
+    await expect(readImageHead('projects/a.png', '"checked"')).resolves.toEqual(
+      new Uint8Array([1, 2])
+    )
+    expect(sentInput()).toEqual({
+      Bucket: 'test-bucket',
+      Key: 'projects/a.png',
+      Range: 'bytes=0-31',
+      IfMatch: '"checked"',
+    })
+  })
+
+  // 읽은 뒤에 지워진 객체를 되살리거나 새로 올라온 내용을 덮어쓰지 않는다.
+  it('rewrites an object only while it is still the one that was read', async () => {
+    mockR2Send.mockResolvedValue({})
+    const { readImage, replaceImage } = await import('@/lib/server/storage/r2')
+
+    await replaceImage('users/a.jpg', new Uint8Array([9]), {
+      etag: '"read"',
+      contentType: 'image/jpeg',
+    })
+    expect(sentInput()).toEqual({
+      Bucket: 'test-bucket',
+      Key: 'users/a.jpg',
+      Body: new Uint8Array([9]),
+      ContentType: 'image/jpeg',
+      IfMatch: '"read"',
+    })
+
+    mockR2Send.mockClear()
+    mockR2Send.mockResolvedValue({
+      ContentType: 'image/jpeg',
+      Body: { transformToByteArray: async () => new Uint8Array([7]) },
+    })
+    await expect(readImage('users/a.jpg', '"listed"')).resolves.toEqual({
+      bytes: new Uint8Array([7]),
+      contentType: 'image/jpeg',
+    })
+    expect(sentInput()).toEqual({
+      Bucket: 'test-bucket',
+      Key: 'users/a.jpg',
+      IfMatch: '"listed"',
+    })
+  })
+
+  it('lists a page of objects after a key', async () => {
+    const lastModified = new Date('2026-01-01T00:00:00Z')
+    mockR2Send.mockResolvedValue({
+      IsTruncated: true,
+      Contents: [
+        {
+          Key: 'users/b.png',
+          Size: 5,
+          ETag: '"b"',
+          LastModified: lastModified,
+        },
+      ],
+    })
+    const { listImages } = await import('@/lib/server/storage/r2')
+
+    await expect(listImages('users/', 'users/a.png', 50)).resolves.toEqual({
+      images: [{ key: 'users/b.png', sizeBytes: 5, etag: '"b"', lastModified }],
+      done: false,
+    })
+    expect(sentInput()).toEqual({
+      Bucket: 'test-bucket',
+      Prefix: 'users/',
+      StartAfter: 'users/a.png',
+      MaxKeys: 50,
+    })
+  })
+
+  it('recognises a request that R2 refused because the object changed', async () => {
+    const { isPreconditionFailed } = await import('@/lib/server/storage/r2')
+
+    expect(
+      isPreconditionFailed(
+        Object.assign(new Error('x'), { name: 'PreconditionFailed' })
+      )
+    ).toBe(true)
+    expect(
+      isPreconditionFailed(
+        Object.assign(new Error('x'), { $metadata: { httpStatusCode: 412 } })
+      )
+    ).toBe(true)
+    expect(isPreconditionFailed(new Error('timeout'))).toBe(false)
+  })
 })
