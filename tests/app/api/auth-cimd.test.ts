@@ -31,8 +31,11 @@ const MOVED = 'https://moved.example/callback'
 
 // 호출 한도는 모듈을 읽을 때의 Date.now를 잡아 두므로, 읽기 전에 앞당길 수 있는 시계로 바꾼다.
 let clockOffset = 0
+let stoppedAt: number | undefined
 const realNow = Date.now.bind(Date)
-vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockOffset)
+vi.spyOn(Date, 'now').mockImplementation(
+  () => (stoppedAt ?? realNow()) + clockOffset
+)
 
 // DB에 마이그레이션을 적용하고 인증 모듈을 읽는 데 몇 초가 걸린다. 첫 테스트의 제한 시간에 넣지 않는다.
 beforeAll(async () => {
@@ -201,9 +204,11 @@ describe('client metadata document changes', () => {
 
 // 로그인하지 않은 방문자가 아무 URL이나 client_id로 보내면 서버가 그 문서를 받으러 간다.
 // 그 요청이 받기 한도를 다 써도 이미 승인된 앱은 계속 연결돼야 한다.
-describe('metadata fetches started by strangers', () => {
-  // 한도는 1분 창으로 센다. 테스트마다 새 창에서 시작한다.
+// 요청을 130번까지 차례로 보내므로 느린 CI에서는 기본 제한 시간을 넘는다.
+describe('metadata fetches started by strangers', { timeout: 60_000 }, () => {
+  // 한도는 1분 창으로 센다. 테스트마다 새 창에서 시작하고, 느린 컴퓨터에서도 요청이 모두 같은 창에 들도록 시계를 멈춘다.
   beforeEach(() => {
+    stoppedAt ??= realNow()
     clockOffset += 5 * 60_000
     publish([FIRST])
   })
