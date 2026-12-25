@@ -8,6 +8,7 @@ import { db } from '@/db'
 import { mcpActionRequest } from '@/db/schema/mcp-action-request'
 import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
 import { clientNameOf, withAudit } from '@/lib/mcp/audit'
+import { canonicalJson } from '@/lib/mcp/canonical-json'
 import type {
   ConfirmationAction,
   ConfirmationTarget,
@@ -142,17 +143,6 @@ function isLive(userId: string, now: Date) {
     eq(mcpActionRequest.userId, userId),
     eq(mcpActionRequest.status, 'pending'),
     gt(mcpActionRequest.expiresAt, now)
-  )
-}
-
-/** 키 순서를 맞춘 JSON. 같은 입력이면 키를 다른 순서로 보내도 저장된 글자가 같다. */
-function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) =>
-    item && typeof item === 'object' && !Array.isArray(item)
-      ? Object.fromEntries(
-          Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1))
-        )
-      : item
   )
 }
 

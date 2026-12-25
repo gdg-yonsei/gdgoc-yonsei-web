@@ -1,14 +1,16 @@
 /**
  * 운영 Postgres의 데이터를 D1으로 옮긴다. Postgres는 읽기 전용 트랜잭션 하나로만 읽고, 원격 D1에는 직접 연결하지 않는다.
  *
+ *   umask 077
  *   POSTGRES_SOURCE_URL=… tsx scripts/migrate/postgres-to-d1.ts export <새 폴더>
  *   (D1에 마이그레이션을 적용한 뒤, 만들어진 파일을 이름 순서대로)
  *   wrangler d1 execute <DB> --remote --file <폴더>/01-user.sql
- *   wrangler d1 export <DB> --remote --output <덤프.sql>
- *   POSTGRES_SOURCE_URL=… tsx scripts/migrate/postgres-to-d1.ts verify <덤프.sql>
+ *   wrangler d1 export <DB> --remote --output <폴더>/dump.sql
+ *   POSTGRES_SOURCE_URL=… tsx scripts/migrate/postgres-to-d1.ts verify <폴더>/dump.sql
  *
  * 내보낸 뒤 원본이 바뀌면 verify가 다르다고 하므로, 두 명령 사이에는 앱의 쓰기를 멈춰 둔다.
- * SQL 파일과 덤프에는 회원 정보와 토큰이 들어 있다. 끝나면 지운다. 화면에는 개수만 찍는다.
+ * SQL 파일과 덤프에는 회원 정보와 토큰이 들어 있다. 이 스크립트가 만드는 폴더는 이 사용자만 열 수 있지만, wrangler는 덤프를
+ * 누구나 읽을 수 있게 만든다. 그래서 덤프도 이 폴더에 두고 umask를 바꾼다. 끝나면 폴더를 지운다. 화면에는 개수만 찍는다.
  */
 import { mkdir, open, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
@@ -16,6 +18,7 @@ import { DatabaseSync } from 'node:sqlite'
 import postgres from 'postgres'
 import {
   type Query,
+  TIME_TYPES,
   readTables,
   sequenceStatements,
   tableStatements,
@@ -25,7 +28,19 @@ import {
 async function withSource<T>(run: (source: Query) => Promise<T>) {
   const url = process.env.POSTGRES_SOURCE_URL
   if (!url) throw new Error('POSTGRES_SOURCE_URL is not set')
-  const client = postgres(url, { max: 1, onnotice: () => {} })
+  const client = postgres(url, {
+    max: 1,
+    onnotice: () => {},
+    // 드라이버는 시간대 없는 시각을 이 컴퓨터의 시간대로 읽는다. 바꾸지 않고 글자로 받는다.
+    types: {
+      time: {
+        to: 25,
+        from: TIME_TYPES,
+        serialize: String,
+        parse: (text: string) => text,
+      },
+    },
+  })
   try {
     // 표마다 따로 읽어도 모두 같은 시점의 데이터가 되도록 한 스냅숏에서 읽는다.
     return await client.begin(
@@ -102,7 +117,14 @@ const run =
       ? verifyDump
       : undefined
 if (!run || !target) {
-  console.error('Usage: postgres-to-d1.ts export <new folder> | verify <dump>')
+  console.error(
+    [
+      'Usage: umask 077, then',
+      '  postgres-to-d1.ts export <new folder>',
+      '  postgres-to-d1.ts verify <new folder>/dump.sql',
+      'The files hold personal data: keep the D1 dump inside that folder.',
+    ].join('\n')
+  )
   process.exit(1)
 }
 run(target).catch((error: unknown) => {

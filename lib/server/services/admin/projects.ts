@@ -3,7 +3,7 @@ import 'server-only'
 import { eq } from 'drizzle-orm'
 import type { z } from 'zod'
 import { db } from '@/db'
-import { guard, insertAll, isGuardFailure, runBatch } from '@/db/batch'
+import { guard, insertAll, isGuardFailure } from '@/db/batch'
 import { projects } from '@/db/schema/projects'
 import { usersToProjects } from '@/db/schema/users-to-projects'
 import { stripHtmlCharacters } from '@/lib/server/services/admin/shared'
@@ -43,7 +43,7 @@ import {
   getGenerationNameById,
   getProjectCacheContext,
 } from '@/lib/server/services/admin/cache-context'
-import { projectTagStatements } from '@/lib/server/services/admin/project-tags'
+import { saveWithProjectTags } from '@/lib/server/services/admin/project-tags'
 import { projectValidation } from '@/lib/validations/project'
 
 export type ProjectInput = z.input<typeof projectValidation>
@@ -204,7 +204,7 @@ export async function createProject(
 
     // 프로젝트 행, 참가자, 태그는 함께 저장되거나 함께 실패해야 한다.
     const projectId = crypto.randomUUID()
-    await runBatch([
+    await saveWithProjectTags(projectId, tags, [
       db.insert(projects).values({
         id: projectId,
         name,
@@ -224,7 +224,6 @@ export async function createProject(
         usersToProjects,
         participants.map((userId) => ({ projectId, userId }))
       ),
-      ...(await projectTagStatements(projectId, tags)),
     ])
 
     invalidateProjectPublicCache({
@@ -323,7 +322,7 @@ export async function updateProject(
       const previousProject = await getProjectCacheContext(projectId)
 
       try {
-        await runBatch([
+        await saveWithProjectTags(projectId, tags, [
           guard(imagesUnchanged(projects, projectId, existingProject)),
           db
             .update(projects)
@@ -349,7 +348,6 @@ export async function updateProject(
             usersToProjects,
             participants.map((userId) => ({ projectId, userId }))
           ),
-          ...(await projectTagStatements(projectId, tags)),
         ])
       } catch (error) {
         if (!isGuardFailure(error)) throw error
