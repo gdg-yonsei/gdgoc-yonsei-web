@@ -10,8 +10,15 @@ import {
   getTableConfig,
 } from 'drizzle-orm/sqlite-core'
 import { schema } from '@/db/client'
+import { canonicalJson } from '@/lib/mcp/canonical-json'
 
-/** 쿼리 하나를 실행해 행을 돌려주는 함수. Postgres와 SQLite를 같은 모양으로 다룬다. */
+/** timestamp, date의 형식 번호. Postgres 드라이버는 이 값을 Date로 바꾸지 않고 받은 글자 그대로 돌려줘야 한다. */
+export const TIME_TYPES = [1114, 1082]
+
+/**
+ * 쿼리 하나를 실행해 행을 돌려주는 함수. Postgres와 SQLite를 같은 모양으로 다룬다. Postgres 쪽은 시각(`TIME_TYPES`)을
+ * 글자로 준다.
+ */
 export type Query = (sql: string) => Promise<Record<string, unknown>[]>
 
 type Column = { name: string; type: string; isNumber: boolean }
@@ -140,6 +147,17 @@ function sourceExpression({ name, type }: Column): string {
   return `${column}::text`
 }
 
+/** 결과를 나눠 읽는다. 한 번에 하나만 열 수 있다. */
+async function* fetchRows(source: Query, select: string) {
+  await source(`declare rows_to_move no scroll cursor for ${select}`)
+  for (;;) {
+    const rows = await source(`fetch ${FETCH_ROWS} from rows_to_move`)
+    yield* rows
+    if (rows.length < FETCH_ROWS) break
+  }
+  await source('close rows_to_move')
+}
+
 /**
  * 표의 행을 나눠 읽는다. 순서를 정하지 않아 Postgres가 저장한 차례를 따른다. 정렬 없이 읽던 조회가
  * D1에서도 같은 차례로 나온다.
@@ -148,17 +166,18 @@ async function* readRows(source: Query, table: Table): AsyncGenerator<Row> {
   const expressions = table.columns.map(
     (column, index) => `${sourceExpression(column)} as c${index}`
   )
-  await source(
-    `declare rows_to_move no scroll cursor for select ${expressions.join(', ')} from public.${quoted(table.name)}`
-  )
-  for (;;) {
-    const rows = await source(`fetch ${FETCH_ROWS} from rows_to_move`)
-    for (const row of rows) {
-      yield table.columns.map((_, i) => row[`c${i}`] as string | null)
-    }
-    if (rows.length < FETCH_ROWS) break
+  for await (const row of fetchRows(
+    source,
+    `select ${expressions.join(', ')} from public.${quoted(table.name)}`
+  )) {
+    yield table.columns.map((column, i) => {
+      const value = row[`c${i}`] as string | null
+      // 앱은 기다리는 요청을 저장된 글자로 찾는다. jsonb의 글자는 띄어쓰기와 키 순서가 앱이 쓴 것과 다르다.
+      return table.name === 'mcp_action_request' && column.name === 'input'
+        ? canonicalJson(JSON.parse(value!))
+        : value
+    })
   }
-  await source('close rows_to_move')
 }
 
 function toLiteral(column: Column, value: string | null): string {
@@ -276,6 +295,27 @@ function contentHash(rowHashes: string[]): string {
 const hashRow = (values: unknown[]) =>
   createHash('sha256').update(JSON.stringify(values)).digest('base64')
 
+/**
+ * 드라이버가 준 값이 D1에 어떻게 있어야 하는지. 위의 `sourceExpression`이 틀려도 드러나도록, 변환하지 않고 읽은 값에서
+ * 따로 계산한다. 그 식이나 `readRows`를 여기서 쓰지 않는다.
+ */
+function expectedValue(type: string, value: unknown): unknown {
+  if (value === null) return null
+  if (type === 'timestamp') {
+    return new Date(`${(value as string).replace(' ', 'T')}Z`).getTime()
+  }
+  if (type === 'jsonb' || type === '_text') return canonicalJson(value)
+  if (typeof value === 'boolean') return value ? 1 : 0
+  return type === 'int8' ? Number(value) : value
+}
+
+/** D1의 값. JSON은 글자가 아니라 내용을 비교하도록 같은 모양으로 맞춘다. */
+function storedValue(type: string, value: unknown): unknown {
+  return (type === 'jsonb' || type === '_text') && typeof value === 'string'
+    ? canonicalJson(JSON.parse(value))
+    : value
+}
+
 export type Verification = {
   tables: { name: string; source: number; target: number; same: boolean }[]
   /** 옮긴 결과가 틀렸다는 뜻이다. 비어 있어야 한다. */
@@ -306,20 +346,40 @@ export async function verify(
     const targetRows = await target(
       `select ${columns.map((column) => quoted(column.name)).join(', ')} from ${quoted(name)}`
     )
-    const same =
+    const sameText =
       contentHash(sourceHashes) ===
       contentHash(
         targetRows.map((row) =>
           hashRow(columns.map((column) => row[column.name]))
         )
       )
+
+    const rawHashes: string[] = []
+    for await (const row of fetchRows(
+      source,
+      `select * from public.${quoted(name)}`
+    )) {
+      rawHashes.push(
+        hashRow(columns.map((c) => expectedValue(c.type, row[c.name])))
+      )
+    }
+    const sameAsRaw =
+      contentHash(rawHashes) ===
+      contentHash(
+        targetRows.map((row) =>
+          hashRow(columns.map((c) => storedValue(c.type, row[c.name])))
+        )
+      )
     result.tables.push({
       name,
       source: sourceHashes.length,
       target: targetRows.length,
-      same,
+      same: sameText && sameAsRaw,
     })
-    if (!same) result.problems.push(`${name}: rows differ`)
+    if (!sameText) result.problems.push(`${name}: rows differ`)
+    if (!sameAsRaw) {
+      result.problems.push(`${name}: rows differ from the raw rows`)
+    }
 
     for (const { name: column } of columns.filter(
       ({ type }) => type === 'uuid'

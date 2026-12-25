@@ -11,6 +11,7 @@ import { schema } from '@/db/client'
 import {
   type Query,
   readTables,
+  TIME_TYPES,
   sequenceStatements,
   tableStatements,
   verify,
@@ -44,6 +45,8 @@ beforeAll(async () => {
     delete from tags where name = 'gone';
     insert into oauth_client (id, "clientId", scopes, "redirectUris", metadata, "createdAt") values
       ('c', 'client', null, array['https://a.example/cb', 'say "hi", {ok}'], '{"n": 1.50, "s": "it''s"}', '2026-01-01');
+    insert into mcp_action_request (id, "userId", "clientName", tool, input, status, "createdAt", "expiresAt") values
+      ('11111111-0000-4000-8000-000000000001', 'u2', 'Claude', 'approve_member', '{"userId": "new", "role": "member", "a": {"z": 1, "b": [2, "é"]}}', 'pending', '2026-01-01', '2026-01-02');
     insert into analytics_sessions (id, "visitorId", "startedAt", "lastSeenAt", "isNewVisitor", "isInternal", "landingPath", channel, "deviceType", browser, os, country) values
       ('${VISIT}', '${VISIT}', '2026-10-05 01:00:00', '2026-10-05 01:00:00', true, false, '/ko', 'Direct', 'mobile', 'Safari', 'iOS', 'KR');
     insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale) values
@@ -61,15 +64,24 @@ beforeAll(async () => {
   )
 }, 60_000)
 
+const TIMES_AS_TEXT = Object.fromEntries(
+  TIME_TYPES.map((type) => [type, (text: string) => text])
+)
+
 const withSource = <T>(run: (source: Query) => Promise<T>) =>
   postgres.transaction((transaction) =>
-    run(async (query) => (await transaction.query(query)).rows as never)
+    run(
+      async (query) =>
+        (await transaction.query(query, [], { parsers: TIMES_AS_TEXT }))
+          .rows as never
+    )
   )
 
 /** 만든 SQL을 외래 키 검사가 켜진 D1에서 순서대로 실행한다. */
-async function move() {
+async function move(change = (query: string) => query) {
   const statements: string[] = []
-  await withSource(async (source) => {
+  await withSource(async (original) => {
+    const source: Query = (query) => original(change(query))
     const tables = await readTables(source)
     for (const table of tables) {
       for await (const statement of tableStatements(source, table)) {
@@ -148,6 +160,14 @@ describe('moving Postgres rows to D1', () => {
     expect(
       Math.max(...statements.map((statement) => Buffer.byteLength(statement)))
     ).toBeLessThan(100_000)
+  })
+
+  // 앱은 저장된 글자를 canonicalJson의 결과와 비교해 같은 요청을 찾는다.
+  it('writes the input of a waiting MCP request the way the app compares it', async () => {
+    await move()
+    expect(await rows('select input from mcp_action_request')).toEqual([
+      { input: '{"a":{"b":[2,"é"],"z":1},"role":"member","userId":"new"}' },
+    ])
   })
 
   it('goes on numbering after the last ID that Postgres gave out', async () => {
@@ -239,6 +259,52 @@ describe('verifying the move', () => {
     await rows(damage)
     expect((await check()).problems).toContain(problem)
   })
+
+  // 내보낼 때와 확인할 때 같은 식을 쓰므로, 식이 틀리면 두 쪽이 똑같이 틀려 서로는 맞는다.
+  it.each([
+    ['rounds times up', /floor\(/g, 'ceil(', 'user'],
+    [
+      'reads times in another zone',
+      /extract\(epoch from ("\w+")\)/g,
+      "extract(epoch from $1 - interval '9 hours')",
+      'sessions',
+    ],
+    [
+      'turns booleans around',
+      /("\w+")::int::text/g,
+      '(not $1)::int::text',
+      'user',
+    ],
+    ['swaps day and month', /YYYY-MM-DD/g, 'YYYY-DD-MM', 'generations'],
+    [
+      'loses all but the first item of a list',
+      /to_json\(("\w+")\)/g,
+      'to_json($1[1:1])',
+      'oauth_client',
+    ],
+    ['cuts long texts', /("content")::text/g, 'left($1, 1000)', 'projects'],
+  ])(
+    'notices a conversion that %s in both export and verify',
+    async (_, correct, broken, table) => {
+      let changed = 0
+      const change = (query: string) =>
+        query.replace(correct, (...match) => {
+          changed += 1
+          return broken.replace('$1', String(match[1]))
+        })
+      await move(change)
+      const { problems, tables } = await withSource((source) =>
+        verify(
+          (query) => source(change(query)),
+          (sql) => rows(sql)
+        )
+      )
+      expect(changed).toBeGreaterThan(0)
+      expect(problems).toContain(`${table}: rows differ from the raw rows`)
+      expect(problems).not.toContain(`${table}: rows differ`)
+      expect(tables.find(({ name }) => name === table)!.same).toBe(false)
+    }
+  )
 
   it('reports a reference that points at a missing row', async () => {
     await move()
