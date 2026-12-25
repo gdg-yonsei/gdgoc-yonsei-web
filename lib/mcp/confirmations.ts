@@ -1,0 +1,186 @@
+// 웹에서 확정해야 실행되는 도구(`ToolDefinition.confirmation`)의 사전 확인이다.
+// 서비스가 실행할 때 하는 권한·대상 확인을 같은 순서로 미리 하고, 확정 화면에 보일 대상의 현재 값을 읽는다.
+// 여기서 통과해도 실행을 허락한 것은 아니다. 확정할 때 서비스가 그때의 역할로 다시 판정한다.
+import 'server-only'
+
+import { eq } from 'drizzle-orm'
+import { db } from '@/db'
+import { generations } from '@/db/schema/generations'
+import { parts } from '@/db/schema/parts'
+import { projects } from '@/db/schema/projects'
+import { sessions } from '@/db/schema/sessions'
+import { users } from '@/db/schema/users'
+import type { ConfirmationTarget } from '@/lib/mcp/registry'
+import { authorize, authorizeRole } from '@/lib/server/services/admin/authorize'
+import { authorizeAccess } from '@/lib/server/services/admin/authorize-access'
+import {
+  fail,
+  ok,
+  type Actor,
+  type Role,
+  type ServiceResult,
+} from '@/lib/server/services/admin/types'
+
+const NOT_FOUND = 'Data not found'
+
+/** `approveMember` 서비스가 쓰는 표와 같다. */
+const APPROVAL_ROLES = {
+  member: 'MEMBER',
+  core: 'CORE',
+  alumni: 'ALUMNUS',
+} as const satisfies Record<string, Role>
+
+async function memberTarget(
+  actor: Actor,
+  userId: string,
+  ownAccountDenied?: string
+) {
+  const authorization = authorize(actor, 'put', 'membersRole')
+  if (!authorization.ok) return authorization
+  if (ownAccountDenied && userId === actor.userId) {
+    return fail('CONFLICT', ownAccountDenied)
+  }
+
+  const [member] = await db
+    .select({ name: users.name, email: users.email, role: users.role })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1)
+  return member ? ok(member) : fail('NOT_FOUND', NOT_FOUND)
+}
+
+export async function confirmApproveMember(
+  actor: Actor,
+  input: { userId: string; role: keyof typeof APPROVAL_ROLES }
+): Promise<ServiceResult<ConfirmationTarget>> {
+  const member = await memberTarget(actor, input.userId)
+  if (!member.ok) return member
+  if (member.data.role !== 'UNVERIFIED') {
+    return fail('CONFLICT', 'Only pending (UNVERIFIED) users can be approved.')
+  }
+  return ok({ ...member.data, nextRole: APPROVAL_ROLES[input.role] })
+}
+
+export async function confirmMemberRoleChange(
+  actor: Actor,
+  input: { userId: string; role: Role }
+): Promise<ServiceResult<ConfirmationTarget>> {
+  const member = await memberTarget(
+    actor,
+    input.userId,
+    'You cannot change your own role.'
+  )
+  if (!member.ok) return member
+  return ok({ ...member.data, nextRole: input.role })
+}
+
+export function confirmDeleteMember(
+  actor: Actor,
+  input: { userId: string }
+): Promise<ServiceResult<ConfirmationTarget>> {
+  return memberTarget(
+    actor,
+    input.userId,
+    'You cannot delete your own account here.'
+  )
+}
+
+export async function confirmDeleteGeneration(
+  actor: Actor,
+  input: { generationId: number }
+): Promise<ServiceResult<ConfirmationTarget>> {
+  const authorization = authorize(actor, 'delete', 'generations')
+  if (!authorization.ok) return authorization
+
+  const [generation] = await db
+    .select({ name: generations.name })
+    .from(generations)
+    .where(eq(generations.id, input.generationId))
+    .limit(1)
+  return generation ? ok(generation) : fail('NOT_FOUND', NOT_FOUND)
+}
+
+type GenerationScoped = {
+  name: string
+  nameKo?: string | null
+  generationId: number | null
+  generation: string | null
+}
+
+// 파트·프로젝트·세션 삭제는 역할 확인 → 대상 조회 → 기수 범위 확인 순이다. 권한 없는 요청은 ID가 있는지 알 수 없다.
+async function generationScopedTarget(
+  actor: Actor,
+  resource: 'parts' | 'projects' | 'sessions',
+  load: () => Promise<GenerationScoped | undefined>
+): Promise<ServiceResult<ConfirmationTarget>> {
+  const authorization = authorizeRole(actor, 'delete', resource)
+  if (!authorization.ok) return authorization
+
+  const target = await load()
+  if (!target) return fail('NOT_FOUND', NOT_FOUND)
+
+  const { generationId, ...shown } = target
+  const access = await authorizeAccess(actor, 'delete', resource, {
+    generationId,
+    generationDenied: `You cannot manage ${resource} of this generation.`,
+  })
+  if (!access.ok) return access
+  return ok(shown)
+}
+
+export function confirmDeletePart(actor: Actor, input: { partId: number }) {
+  return generationScopedTarget(actor, 'parts', async () => {
+    const [part] = await db
+      .select({
+        name: parts.name,
+        generationId: parts.generationsId,
+        generation: generations.name,
+      })
+      .from(parts)
+      .leftJoin(generations, eq(generations.id, parts.generationsId))
+      .where(eq(parts.id, input.partId))
+      .limit(1)
+    return part
+  })
+}
+
+export function confirmDeleteProject(
+  actor: Actor,
+  input: { projectId: string }
+) {
+  return generationScopedTarget(actor, 'projects', async () => {
+    const [project] = await db
+      .select({
+        name: projects.name,
+        nameKo: projects.nameKo,
+        generationId: projects.generationId,
+        generation: generations.name,
+      })
+      .from(projects)
+      .leftJoin(generations, eq(generations.id, projects.generationId))
+      .where(eq(projects.id, input.projectId))
+      .limit(1)
+    return project
+  })
+}
+
+export function confirmDeleteSession(
+  actor: Actor,
+  input: { sessionId: string }
+) {
+  return generationScopedTarget(actor, 'sessions', async () => {
+    const [session] = await db
+      .select({
+        name: sessions.name,
+        nameKo: sessions.nameKo,
+        generationId: parts.generationsId,
+        generation: generations.name,
+      })
+      .from(sessions)
+      .leftJoin(parts, eq(parts.id, sessions.partId))
+      .leftJoin(generations, eq(generations.id, parts.generationsId))
+      .where(eq(sessions.id, input.sessionId))
+      .limit(1)
+    return session
+  })
+}

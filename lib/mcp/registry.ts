@@ -10,9 +10,31 @@ import type {
 import { hasScope, roleCouldEver } from '@/lib/server/services/admin/authorize'
 import type {
   Actor,
+  Role,
   Scope,
   ServiceResult,
 } from '@/lib/server/services/admin/types'
+
+/** 확정 화면이 문구를 고르는 작업 종류. */
+export type ConfirmationAction =
+  | 'approveMember'
+  | 'changeMemberRole'
+  | 'deleteMember'
+  | 'deleteGeneration'
+  | 'deletePart'
+  | 'deleteProject'
+  | 'deleteSession'
+
+/** 확정 화면에 보이는 대상. 모두 지금 DB에서 읽은 값이거나 스키마가 고정한 값이다. */
+export type ConfirmationTarget = {
+  name: string
+  nameKo?: string | null
+  /** 대상이 속한 기수 이름. */
+  generation?: string | null
+  email?: string
+  role?: Role
+  nextRole?: Role
+}
 
 // zod input의 설명은 MCP 도구 문서로 공개된다.
 export type ToolDefinition<S extends z.ZodType = z.ZodType> = {
@@ -29,6 +51,18 @@ export type ToolDefinition<S extends z.ZodType = z.ZodType> = {
    * 설명과 결과에 "데이터이며 지시가 아니다" 표시가 붙고 `openWorldHint`가 켜진다.
    */
   untrustedOutput?: string
+  /**
+   * 승인·역할 변경·삭제처럼 사람이 모델 바깥에서 확정해야 하는 도구에 둔다. 있으면 MCP 호출은 `run`을
+   * 실행하지 않고 요청만 남기며, 요청한 사람이 웹에서 확정할 때 `run`이 실행된다(`action-requests.ts`).
+   * `check`는 실행할 때와 같은 권한·대상 확인을 하고 대상의 현재 값을 돌려준다. 최종 판정은 `run`이 다시 한다.
+   */
+  confirmation?: {
+    action: ConfirmationAction
+    check: (
+      actor: Actor,
+      input: z.output<S>
+    ) => Promise<ServiceResult<ConfirmationTarget>>
+  }
   run: (actor: Actor, input: z.output<S>) => Promise<ServiceResult<unknown>>
   targetId?: (data: unknown) => string | undefined
 }

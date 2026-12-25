@@ -4,6 +4,7 @@ import 'server-only'
 
 import { and, desc, eq, inArray, isNull, max, sql } from 'drizzle-orm'
 import { db } from '@/db'
+import { mcpActionRequest } from '@/db/schema/mcp-action-request'
 import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
 import {
   oauthAccessToken,
@@ -220,6 +221,17 @@ export async function revokeMcpConnection(
               eq(oauthAccessToken.userId, actor.userId),
               eq(oauthAccessToken.clientId, clientId),
               isNull(oauthAccessToken.revoked)
+            )
+          )
+        // 끊은 연결이 남긴 요청은 확정할 수 없게 한다.
+        await tx
+          .update(mcpActionRequest)
+          .set({ status: 'rejected', decidedAt: now })
+          .where(
+            and(
+              eq(mcpActionRequest.userId, actor.userId),
+              eq(mcpActionRequest.clientId, clientId),
+              eq(mcpActionRequest.status, 'pending')
             )
           )
 

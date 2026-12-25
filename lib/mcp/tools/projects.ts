@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { z } from 'zod'
+import { confirmDeleteProject } from '@/lib/mcp/confirmations'
 import { defineTool, idOf } from '@/lib/mcp/registry'
 import {
   generationArg,
@@ -151,6 +152,7 @@ export const projectTools = [
     scope: 'gyms:admin',
     gate: [{ action: 'delete', resource: 'projects' }],
     input: z.object({ projectId }),
+    confirmation: { action: 'deleteProject', check: confirmDeleteProject },
     run: (actor, input) => deleteProject(actor, input.projectId),
     targetId: idOf,
   }),

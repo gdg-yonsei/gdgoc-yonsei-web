@@ -144,8 +144,36 @@ test.describe('GYMS MCP over OAuth', () => {
       startAt: '2027-05-01T19:00:00.000Z',
     })
 
-    const deleted = await lead.call('delete_session', { sessionId })
-    expect(deleted.isError).toBeFalsy()
+    // 삭제는 MCP 호출만으로 실행되지 않는다. 요청이 남고, 본인이 웹에서 확정해야 지워진다.
+    const requested = await lead.call('delete_session', { sessionId })
+    expect(requested.isError).toBeFalsy()
+    const request = requested.structuredContent?.result as {
+      status: string
+      requestId: string
+      confirmUrl: string
+    }
+    expect(request.status).toBe('confirmation_required')
+    expect(request.confirmUrl).toBe(
+      `${baseURL}/admin/mcp/requests#request-${request.requestId}`
+    )
+    const stillThere = await lead.call('get_session', { sessionId })
+    expect(stillThere.isError).toBeFalsy()
+
+    const context = await browser.newContext({
+      storageState: ADMIN_STORAGE_STATE,
+    })
+    try {
+      const page = await context.newPage()
+      await page.goto(request.confirmUrl)
+      const card = page.locator(`#request-${request.requestId}`)
+      await expect(card).toContainText('MCP Session Renamed')
+      await card.locator('button[value="confirm"]').click()
+      await expect(card).toHaveCount(0)
+    } finally {
+      await context.close()
+    }
+    const afterConfirm = await lead.call('get_session', { sessionId })
+    expect(afterConfirm.isError).toBe(true)
 
     const sql = e2eDatabase()
     try {
@@ -155,6 +183,7 @@ test.describe('GYMS MCP over OAuth', () => {
       expect(rows.map((row) => row.tool)).toEqual([
         'create_session',
         'update_session',
+        'delete_session:request',
         'delete_session',
       ])
       expect(rows.every((row) => row.outcome === 'ok')).toBe(true)

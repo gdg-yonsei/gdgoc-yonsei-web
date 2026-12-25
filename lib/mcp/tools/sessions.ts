@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { z } from 'zod'
+import { confirmDeleteSession } from '@/lib/mcp/confirmations'
 import { defineTool, idOf } from '@/lib/mcp/registry'
 import {
   generationArg,
@@ -258,6 +259,7 @@ export const sessionTools = [
     scope: 'gyms:admin',
     gate: [{ action: 'delete', resource: 'sessions' }],
     input: z.object({ sessionId }),
+    confirmation: { action: 'deleteSession', check: confirmDeleteSession },
     run: (actor, input) => deleteSession(actor, input.sessionId),
     targetId: idOf,
   }),

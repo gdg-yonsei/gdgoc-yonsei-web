@@ -1,6 +1,11 @@
 import 'server-only'
 
 import { z } from 'zod'
+import {
+  confirmApproveMember,
+  confirmDeleteMember,
+  confirmMemberRoleChange,
+} from '@/lib/mcp/confirmations'
 import { defineTool, idOf } from '@/lib/mcp/registry'
 import {
   generationArg,
@@ -130,6 +135,7 @@ export const memberTools = [
       userId: z.string(),
       role: z.enum(['member', 'core', 'alumni']),
     }),
+    confirmation: { action: 'approveMember', check: confirmApproveMember },
     run: (actor, input) => approveMember(actor, input),
     targetId: idOf,
   }),
@@ -140,6 +146,10 @@ export const memberTools = [
     scope: 'gyms:admin',
     gate: [{ action: 'put', resource: 'membersRole' }],
     input: z.object({ userId: z.string(), role: z.enum(ROLES) }),
+    confirmation: {
+      action: 'changeMemberRole',
+      check: confirmMemberRoleChange,
+    },
     run: (actor, input) => updateMemberRole(actor, input),
     targetId: idOf,
   }),
@@ -151,6 +161,7 @@ export const memberTools = [
     scope: 'gyms:admin',
     gate: [{ action: 'put', resource: 'membersRole' }],
     input: z.object({ userId: z.string() }),
+    confirmation: { action: 'deleteMember', check: confirmDeleteMember },
     run: (actor, input) => deleteMember(actor, input.userId),
     targetId: idOf,
   }),
