@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { sql, type SQL } from 'drizzle-orm'
+import { eq, sql, type SQL } from 'drizzle-orm'
 import type { projects } from '@/db/schema/projects'
 import type { sessions } from '@/db/schema/sessions'
 import { authorize, authorizeRole } from '@/lib/server/services/admin/authorize'
@@ -117,7 +117,7 @@ export function imagesUnchanged(
 ): SQL {
   return sql`exists (
     select 1 from ${table}
-    where ${table.id} = ${id}
+    where ${eq(table.id, id)}
       and ${table.mainImage} is ${read.mainImage ?? null}
       and json(coalesce(${table.images}, '[]')) = json(${JSON.stringify(read.images ?? [])})
   )`
