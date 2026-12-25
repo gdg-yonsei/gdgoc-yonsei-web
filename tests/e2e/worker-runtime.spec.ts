@@ -19,3 +19,34 @@ test('a host other than the real address stays out of search results', async ({
     expect(robots, path).toContain('noindex')
   }
 })
+
+// 이 파일들은 앱을 거치지 않는다. 헤더는 public/_headers에서 온다.
+test('build files are cached for good, and a missing one is not', async ({
+  request,
+}) => {
+  const page = await request.get('/en')
+  const [chunk] = /\/_next\/static\/[\w./~-]+\.js/.exec(await page.text())!
+  const stored = await request.get(chunk)
+  expect(stored.status()).toBe(200)
+  expect(stored.headers()['cache-control']).toBe(
+    'public, max-age=31536000, immutable'
+  )
+
+  const missing = await request.get('/_next/static/missing-chunk.js')
+  expect(missing.status()).toBe(404)
+  expect(missing.headers()['cache-control']).toBe('no-store')
+
+  for (const name of [
+    'content-security-policy',
+    'permissions-policy',
+    'referrer-policy',
+    'strict-transport-security',
+    'x-content-type-options',
+    'x-frame-options',
+  ]) {
+    const expected = page.headers()[name]
+    expect(expected, name).toBeTruthy()
+    expect(stored.headers()[name], name).toBe(expected)
+    expect(missing.headers()[name], name).toBe(expected)
+  }
+})

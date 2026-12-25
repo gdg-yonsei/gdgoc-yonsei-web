@@ -94,6 +94,37 @@ describe('worker entry', () => {
   })
 })
 
+describe('build files', () => {
+  const get = async (stored: Response) => {
+    vinextFetch.mockReset()
+    const assets = { fetch: vi.fn(async () => stored) }
+    const request = new Request(
+      'https://gdgoc.yonsei.ac.kr/_next/static/chunk-abc.js'
+    )
+    const response = await worker.default.fetch(
+      request,
+      { ASSETS: assets },
+      'ctx'
+    )
+    expect(assets.fetch).toHaveBeenCalledWith(request)
+    expect(vinextFetch).not.toHaveBeenCalled()
+    return response
+  }
+  const headers = { 'Cache-Control': 'public, max-age=31536000, immutable' }
+
+  it('passes a stored file on as it is', async () => {
+    const stored = new Response('code', { headers })
+    expect(await get(stored)).toBe(stored)
+  })
+
+  // 배포가 퍼지는 동안 없던 파일을 브라우저가 1년 동안 없는 것으로 기억하지 않게 한다.
+  it('does not let a browser remember that a file was missing', async () => {
+    const response = await get(new Response(null, { status: 404, headers }))
+    expect(response.status).toBe(404)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+  })
+})
+
 describe('the CNAME target of the school domain', () => {
   const visit = (url: string, setting: string, method = 'GET') => {
     vinextFetch.mockReset().mockResolvedValue(new Response('page'))

@@ -52,7 +52,8 @@ export default defineConfig(async ({ mode }) => {
       assets: {
         htmlHandling: 'none',
         notFoundHandling: 'none',
-        runWorkerFirst: ['/*', '!/_next/static/*', '!/*/_next/static/*'],
+        // 빌드 파일도 Worker를 거친다. 없는 파일의 응답을 고치기 위해서다(worker/index.ts).
+        runWorkerFirst: ['/*', '!/*/_next/static/*'],
       },
       observability: { enabled: true },
       ...responseStore,
