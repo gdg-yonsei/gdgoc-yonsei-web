@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  // 공유 캐시와 프로세스 캐시 중 무엇을 쓰든 같은 응답을 준다. 어느 쪽인지는 `sharedCalls`로 본다.
   fetchSearchAnalytics: vi.fn(),
+  sharedCalls: vi.fn(),
   getSearchConsoleEnv: vi.fn(),
   aggregateSessions: vi.fn(),
 }))
@@ -12,7 +14,11 @@ vi.mock('@/db', () => ({
   },
 }))
 vi.mock('@/lib/server/analytics/search-console/reports', () => ({
-  fetchSearchAnalytics: mocks.fetchSearchAnalytics,
+  fetchLocalSearchAnalytics: mocks.fetchSearchAnalytics,
+  fetchSharedSearchAnalytics: (request: unknown) => {
+    mocks.sharedCalls(request)
+    return mocks.fetchSearchAnalytics(request)
+  },
 }))
 vi.mock('@/lib/server/env', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/env')>()),
@@ -231,7 +237,70 @@ describe('getSeoOpportunities', () => {
   })
 })
 
-// 경로·기간·개수를 바꿀 때마다 캐시 키가 달라져 Google API를 새로 부른다. 사용자별 호출 수를 묶는다.
+describe('what the shared cache may hold', () => {
+  const reads = (filter: typeof DEFAULT_ANALYTICS_FILTER, userId: string) => {
+    const actor: Actor = { ...member, userId }
+    return Promise.all([
+      getSearchConsoleOverview(actor, filter, NOW),
+      getSeoOpportunities(actor, filter, NOW),
+      getSearchConsoleTable(actor, 'query', filter, 50, NOW),
+    ])
+  }
+
+  beforeEach(() => {
+    mocks.fetchSearchAnalytics.mockResolvedValue([])
+    mocks.aggregateSessions.mockResolvedValue([])
+  })
+
+  it('stores reports of the preset ranges', async () => {
+    await reads({ ...DEFAULT_ANALYTICS_FILTER, device: 'mobile' }, 'preset')
+    expect(mocks.sharedCalls).toHaveBeenCalledTimes(
+      mocks.fetchSearchAnalytics.mock.calls.length
+    )
+  })
+
+  // 공개 페이지의 캐시와 같은 저장소다. 적는 대로 항목이 늘면 공개 캐시를 밀어낸다.
+  it.each([
+    ['a path', { path: '/ko/anything' }],
+    [
+      'chosen dates',
+      { range: 'custom', from: '2026-09-01', to: '2026-09-02' } as const,
+    ],
+  ])('never stores a report with %s', async (label, overrides) => {
+    await reads({ ...DEFAULT_ANALYTICS_FILTER, ...overrides }, label)
+    expect(mocks.fetchSearchAnalytics).toHaveBeenCalled()
+    expect(mocks.sharedCalls).not.toHaveBeenCalled()
+  })
+
+  it('asks Google for the same table whatever number of rows is wanted', async () => {
+    mocks.fetchSearchAnalytics.mockResolvedValue(
+      Array.from({ length: 30 }, (_, index) => ({
+        keys: [`q${index}`],
+        ...metrics,
+      }))
+    )
+    const sizes = []
+    for (const limit of [1, 20, 500]) {
+      const result = await getSearchConsoleTable(
+        { ...member, userId: 'sizes' },
+        'query',
+        DEFAULT_ANALYTICS_FILTER,
+        limit,
+        NOW
+      )
+      if (!result.ok || !result.data.configured)
+        throw new Error('expected data')
+      sizes.push(result.data.rows.length)
+    }
+    expect(sizes).toEqual([1, 20, 30])
+    const requests = mocks.fetchSearchAnalytics.mock.calls.map(([request]) =>
+      JSON.stringify(request)
+    )
+    expect(new Set(requests).size).toBe(1)
+  })
+})
+
+// 경로·기간을 바꾸면 캐시에 없어 Google API를 새로 부른다. 사용자별 호출 수를 묶는다.
 describe('Search Console read limit', () => {
   it('stops one user after a number of reads a minute without calling Google', async () => {
     mocks.fetchSearchAnalytics.mockResolvedValue([])

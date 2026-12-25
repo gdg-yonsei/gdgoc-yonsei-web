@@ -68,7 +68,9 @@ e2e에서 수집을 확인하려면 `tests/e2e/analytics-collection.spec.ts`처�
 ### 동작
 
 - 서비스 계정 JWT(RS256)를 `node:crypto`로 서명해 읽기 전용 토큰을 받는다. 토큰은 메모리에 1시간 보관한다.
-- 응답은 `'use cache: remote'`로 6시간 캐시한다(`cacheLife('searchConsole')`, 태그 `search-console`). 오류는 캐시되지 않는다.
+- 응답은 6시간 재사용한다. 정해진 기간(7일·28일 등)의 요청은 `'use cache: remote'`에 두고(`cacheLife('searchConsole')`, 태그 `search-console`),
+  경로나 직접 고른 날짜가 든 요청은 프로세스 메모리에 최근 50개만 둔다. 공유 저장소에는 공개 페이지의 캐시도 있어, 적는 대로 항목이 늘면 안 된다.
+  오류는 캐시되지 않는다.
 - 종료일은 서울 기준 어제로 자르고 `dataState: 'all'`로 받는다. 화면에 기준일을 표시한다.
 - 우리 필터 중 기기·페이지 경로만 Search Console 요청에 반영된다.
 - 사용자당 분당 30회까지 읽는다(검색 탭 한 번이 2회). 넘으면 `RATE_LIMITED`다. 필터를 바꿀 때마다 캐시 키가 달라져 API를 새로 부르기 때문이다.
