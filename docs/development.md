@@ -44,19 +44,19 @@ R2·Resend 값이 없어도 공개 페이지 개발은 할 수 있다. 쓰지 �
 
 ## 4. 자주 쓰는 명령
 
-| 명령                                                 | 설명                                                                 |
-| ---------------------------------------------------- | -------------------------------------------------------------------- |
-| `pnpm dev`                                           | 개발 서버(vinext, 로컬 workerd)                                      |
-| `pnpm test`                                          | Vitest 단위·컴포넌트 테스트                                          |
-| `pnpm test:types`                                    | 라우트 타입 생성 후 `tsc --noEmit`                                   |
-| `pnpm lint`                                          | ESLint(CI는 `--max-warnings=0`)                                      |
-| `pnpm format`                                        | Prettier 전체 적용(CI는 PR에서 바뀐 파일만 검사)                     |
-| `pnpm db:generate`                                   | `db/schema` 변경으로 마이그레이션 SQL 생성                           |
-| `pnpm db:migrate`                                    | 로컬 D1에 마이그레이션 적용                                          |
-| `pnpm db:seed`                                       | 개발용 데이터(아래)                                                  |
-| `pnpm email:dev`                                     | React Email 미리보기 서버(`emails/`)                                 |
-| `pnpm test:e2e`                                      | Playwright(아래)                                                     |
-| `pnpm perf:measure` / `perf:budget` / `perf:instant` | 성능 측정·예산·즉시 이동 검증(운영 빌드를 3100 포트에 띄운 상태에서) |
+| 명령                                | 설명                                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                          | 개발 서버(vinext, 로컬 workerd)                                                                   |
+| `pnpm test`                         | Vitest 단위·컴포넌트 테스트                                                                       |
+| `pnpm test:types`                   | 라우트 타입 생성 후 `tsc --noEmit`                                                                |
+| `pnpm lint`                         | ESLint(CI는 `--max-warnings=0`)                                                                   |
+| `pnpm format`                       | Prettier 전체 적용(CI는 PR에서 바뀐 파일만 검사)                                                  |
+| `pnpm db:generate`                  | `db/schema` 변경으로 마이그레이션 SQL 생성                                                        |
+| `pnpm db:migrate`                   | 로컬 D1에 마이그레이션 적용                                                                       |
+| `pnpm db:seed`                      | 개발용 데이터(아래)                                                                               |
+| `pnpm email:dev`                    | React Email 미리보기 서버(`emails/`)                                                              |
+| `pnpm test:e2e`                     | Playwright(아래)                                                                                  |
+| `pnpm perf:measure` / `perf:budget` | 성능 측정·예산(`PERF_BASE_URL`에 배포된 주소를 준다. 로컬 미리보기는 압축하지 않아 예산을 넘는다) |
 
 커밋 전에는 `pnpm test:types && pnpm lint --max-warnings=0 && pnpm test`를 통과시킨다.
 
