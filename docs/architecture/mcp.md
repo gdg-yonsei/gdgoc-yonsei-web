@@ -44,6 +44,10 @@ MCP 클라이언트(Claude.ai·Claude Desktop 커넥터, Claude Code, Codex, Cha
 - `pruneUnusedOauthClients`는 동의도 살아 있는 토큰도 없이 30일이 지난 클라이언트를 지운다. 연결을 끊으면 DCR
   등록의 `updatedAt`을 그때로 바꿔, 끊은 때부터 30일을 센다(CIMD의 `updatedAt`은 문서를 확인한 시각이라 그대로 둔다).
   지워진 DCR 클라이언트로 다시 연결하면 `invalid_client`를 받고 앱이 새로 등록한다.
+- `/oauth2/authorize`는 요청한 사람이 그 클라이언트를 승인한 적이 있을 때만 사이트 밖으로 이동시킨다
+  (`lib/mcp/authorize-redirect.ts`, `auth.ts`의 after 훅). 승인하지 않은 클라이언트의 오류(없는 scope, PKCE 누락,
+  `prompt=none` 등)는 redirect_uri로 보내지 않고 `/api/auth/error`에 보인다. 루프백과 커스텀 스킴도 같다.
+  동의 화면에서 거절했을 때의 `access_denied`와 승인한 클라이언트의 오류는 지금처럼 클라이언트로 돌아간다.
 
 ## 구조
 

@@ -4,7 +4,11 @@ import 'server-only'
 import { betterAuth } from 'better-auth/minimal'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { nextCookies } from 'better-auth/next-js'
-import { APIError, createAuthMiddleware } from 'better-auth/api'
+import {
+  APIError,
+  createAuthMiddleware,
+  getSessionFromCtx,
+} from 'better-auth/api'
 import { passkey } from '@better-auth/passkey'
 import { jwt } from 'better-auth/plugins/jwt'
 import { mcp } from '@better-auth/mcp'
@@ -31,6 +35,12 @@ import {
 } from '@/db/schema/oauth'
 import { ipAddressOptions } from '@/lib/server/client-address'
 import { getAuthEnv } from '@/lib/server/env-core'
+import {
+  hasApprovedClient,
+  leavesSite,
+  ownErrorPage,
+  pendingRedirect,
+} from '@/lib/mcp/authorize-redirect'
 import { separateClientDiscovery } from '@/lib/mcp/client-discovery'
 import { makeRoomForRegistration } from '@/lib/mcp/client-registry'
 import {
@@ -53,18 +63,29 @@ import {
 const authEnv = getAuthEnv()
 const authOrigin = new URL(authEnv.BETTER_AUTH_URL).origin
 
-// redirect 대상이 여럿인 클라이언트는 저장된 동의를 조용히 재사용하지 않고 매번 동의 화면을 거친다.
+type AuthorizeRequest = { method: string; query?: unknown; body?: unknown }
+
 // 인가 요청은 GET이면 쿼리, POST면 본문에 있다. 로그인 뒤 재개는 바깥 요청(패스키 확인 등)이 POST여도 쿼리에 있다.
-// 방금 동의 화면에서 승인한 재개(`accept: true`)는 다시 묻지 않는다. 묻으면 동의가 끝나지 않는다.
-async function authorizeWithConsentPrompt<
-  T extends { method: string; query?: unknown; body?: unknown },
->(ctx: T): Promise<T | null> {
-  const body = ctx.body as { accept?: unknown; client_id?: unknown } | undefined
-  if (ctx.method === 'POST' && body?.accept === true) return null
+function authorizationParams(ctx: AuthorizeRequest) {
+  const body = ctx.body as { client_id?: unknown } | undefined
   const source = ctx.method === 'POST' && body?.client_id ? 'body' : 'query'
   const params = ctx[source]
-  if (!params || typeof params !== 'object') return null
-  const clientId = (params as Record<string, unknown>).client_id
+  return params && typeof params === 'object'
+    ? { source, params: params as Record<string, unknown> }
+    : null
+}
+
+// redirect 대상이 여럿인 클라이언트는 저장된 동의를 조용히 재사용하지 않고 매번 동의 화면을 거친다.
+// 방금 동의 화면에서 승인한 재개(`accept: true`)는 다시 묻지 않는다. 묻으면 동의가 끝나지 않는다.
+async function authorizeWithConsentPrompt<T extends AuthorizeRequest>(
+  ctx: T
+): Promise<T | null> {
+  const body = ctx.body as { accept?: unknown } | undefined
+  if (ctx.method === 'POST' && body?.accept === true) return null
+  const request = authorizationParams(ctx)
+  if (!request) return null
+  const { source, params } = request
+  const clientId = params.client_id
   if (typeof clientId !== 'string') return null
 
   const client = await db.query.oauthClient.findFirst({
@@ -76,7 +97,7 @@ async function authorizeWithConsentPrompt<
     ...ctx,
     [source]: {
       ...params,
-      prompt: withConsentPrompt((params as Record<string, unknown>).prompt),
+      prompt: withConsentPrompt(params.prompt),
     },
   }
 }
@@ -144,6 +165,31 @@ export const auth = betterAuth({
       if (body !== ctx.body) {
         return { context: { ...ctx, body } }
       }
+    }),
+    // 인가 엔드포인트는 직접 요청뿐 아니라 로그인·동의 뒤 재개에서도 이 경로로 다시 실행된다. 그 결과가 사이트
+    // 밖으로 가는 이동이면, 요청한 사람이 그 클라이언트를 승인한 적이 있을 때만 그대로 둔다(authorize-redirect.ts).
+    // 동의 화면에서 거절했을 때의 access_denied는 /oauth2/consent가 만들므로 여기를 지나지 않는다.
+    after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== '/oauth2/authorize') return
+      const redirect = pendingRedirect(
+        ctx.context.returned,
+        ctx.context.responseHeaders
+      )
+      if (!redirect || !leavesSite(redirect.url, authOrigin)) return
+
+      const clientId = authorizationParams(ctx)?.params.client_id
+      const session = await getSessionFromCtx(ctx)
+      if (
+        session &&
+        typeof clientId === 'string' &&
+        (await hasApprovedClient(session.user.id, clientId))
+      ) {
+        return
+      }
+
+      const url = ownErrorPage(`${ctx.context.baseURL}/error`, redirect.url)
+      if (redirect.json) return ctx.json({ redirect: true, url })
+      throw ctx.redirect(url)
     }),
   },
   socialProviders: {
