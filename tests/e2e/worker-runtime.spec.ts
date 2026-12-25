@@ -1,3 +1,4 @@
+import sharp from 'sharp'
 import { expect, test } from './helpers/test'
 
 // Better Auth는 실행 중에 NODE_ENV를 찾아 개발 모드인지 정한다. 개발 모드의 오류 화면은 200 HTML이다.
@@ -49,4 +50,24 @@ test('build files are cached for good, and a missing one is not', async ({
     expect(stored.headers()[name], name).toBe(expected)
     expect(missing.headers()[name], name).toBe(expected)
   }
+})
+
+test('images are resized to the sizes we use, and to no other', async ({
+  request,
+}) => {
+  const image = (width: number, url = '/default-image.png') =>
+    request.get(
+      `/_next/image?url=${encodeURIComponent(url)}&w=${width.toString()}&q=75`,
+      { headers: { accept: 'image/webp,*/*' }, maxRedirects: 0 }
+    )
+  const small = await image(64)
+  expect(small.status()).toBe(200)
+  expect(small.headers()['content-type']).toBe('image/webp')
+  expect((await sharp(await small.body()).metadata()).width).toBe(64)
+
+  expect((await image(65)).status()).toBe(400)
+  expect((await image(64, '/en')).status()).toBe(404)
+  expect(
+    (await image(64, 'https://avatars.githubusercontent.com/u/1?v=4')).status()
+  ).toBe(404)
 })

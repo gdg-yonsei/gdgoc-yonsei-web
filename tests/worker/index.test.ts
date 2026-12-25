@@ -8,6 +8,9 @@ vi.mock('vinext/server/fetch-handler', () => ({
   default: { fetch: vinextFetch },
   CacheMetadata: 'durable object',
 }))
+vi.mock('@/lib/server/images/resized-image', () => ({
+  resizedImage: async () => new Response('resized'),
+}))
 vi.mock('@/lib/server/maintenance', () => ({ runDailyMaintenance }))
 
 import * as worker from '@/worker'
@@ -124,6 +127,21 @@ describe('build files', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store')
   })
 })
+
+// vinext의 이미지 기능은 아무 품질이나 받아 변환을 훨씬 많이 시킬 수 있다.
+it.each(['/_next/image', '/_next/image/', '/_vinext/image', '/_vinext/image/'])(
+  'resizes images for %s itself',
+  async (path) => {
+    vinextFetch.mockReset()
+    const response = await worker.default.fetch(
+      new Request(`https://gdgoc.yonsei.ac.kr${path}?url=%2Fa.png&w=640&q=1`),
+      {},
+      'ctx'
+    )
+    expect(await response.text()).toBe('resized')
+    expect(vinextFetch).not.toHaveBeenCalled()
+  }
+)
 
 describe('the CNAME target of the school domain', () => {
   const visit = (url: string, setting: string, method = 'GET') => {

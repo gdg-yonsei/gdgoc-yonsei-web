@@ -4,7 +4,6 @@ import { responseStoreAdapter } from '@vinext/cloudflare/cache/response-store-ad
 import vinext from 'vinext'
 import { defineConfig, type Plugin } from 'vite'
 import { applyTargetEnv } from './lib/deployment-targets'
-import { localImages } from './scripts/vite/local-images'
 
 /**
  * next/og(@vercel/og)는 글꼴에 없는 글자를 Google Fonts에서, 이모지를 jsDelivr에서 받아 온다. 제목의 글자를 외부로
@@ -34,7 +33,6 @@ export default defineConfig(({ mode }) => {
   applyTargetEnv(mode)
   return {
     plugins: [
-      localImages(),
       ogWithoutExternalAssets(),
       vinext({
         // 페이지 응답과 `use cache` 데이터를 Workers Response Store에 둔다(cloudflare.config.ts).

@@ -22,6 +22,8 @@ type WorkerEnv = {
 }
 
 const BUILD_FILES = '/_next/static/'
+/** 이미지를 줄이는 주소. 뒤의 것은 vinext가 따로 여는 같은 기능이다. */
+const RESIZED_IMAGE = /^\/_(?:next|vinext)\/image\/?$/
 
 /** 인증서 발급을 확인하는 경로. 어느 호스트에서도 옮기거나 고치지 않는다. */
 const isWellKnown = (url: URL) => url.pathname.startsWith('/.well-known/')
@@ -77,8 +79,13 @@ async function buildFile(
 const worker = {
   ...vinext,
   async fetch(received: Request, env: WorkerEnv, ctx: unknown) {
-    if (env.ASSETS && new URL(received.url).pathname.startsWith(BUILD_FILES)) {
+    const { pathname } = new URL(received.url)
+    if (env.ASSETS && pathname.startsWith(BUILD_FILES)) {
       return buildFile(received, env.ASSETS)
+    }
+    if (RESIZED_IMAGE.test(pathname)) {
+      const { resizedImage } = await import('@/lib/server/images/resized-image')
+      return resizedImage(received)
     }
     const request = withForwardedClient(received, env.CUTOVER_PROXY_SECRET)
     return (

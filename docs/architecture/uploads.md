@@ -327,8 +327,8 @@ e2e 운영 빌드(사이트 주소가 `http://localhost`)에서는 아무것도 
 | `NEXT_PUBLIC_IMAGE_URL`          | 버킷 공개 도메인(공개 URL 조립)                        |
 | `BETTER_AUTH_SECRET`             | MCP 업로드 토큰 서명 키                                |
 
-화면의 이미지는 `SiteImage`(`app/components/site-image.tsx`)가 그린다. 크기 조절과 AVIF·WebP 변환은 Cloudflare가 사이트 주소의
-`/cdn-cgi/image`에서 한다. 변환할 수 있는 외부 이미지는 [`lib/image-url.ts`](../../lib/image-url.ts)의 `REMOTE_IMAGE_SOURCES`에
+화면의 이미지는 `SiteImage`(`app/components/site-image.tsx`)가 그린다. 크기 조절과 AVIF·WebP 변환은 우리 Worker의
+`/_next/image`(`lib/server/images/resized-image.ts`)가 `cf.image`로 Cloudflare에 시킨다. 변환할 수 있는 외부 이미지는 [`lib/image-url.ts`](../../lib/image-url.ts)의 `REMOTE_IMAGE_SOURCES`에
 **직접 적혀 있다**. 호스트뿐 아니라 경로까지 좁힌다.
 
 | 호스트                                                       | 경로                                  | 쿼리     |
@@ -338,7 +338,17 @@ e2e 운영 빌드(사이트 주소가 `http://localhost`)에서는 아무것도 
 | `avatars.githubusercontent.com` (GitHub 아바타)              | `/u/`                                 | `?v=4`만 |
 
 이미지 도메인이나 객체 키 접두사를 바꾸면 환경 변수와 함께 이 목록도 고쳐야 한다. 목록 밖의 주소는 변환 주소를 만들지
-않는다. 변환에 실패하면(월 한도 초과 등) 우리 이미지는 원본으로 돌려보낸다. 존 `moveto.kr`에서 이미지 변환을 켜야 하고, 외부 호스트도 허용해야 한다(첫 배포에서 확인).
+않는다. 변환에 실패하면(월 한도 초과 등) 우리 이미지는 원본으로 돌려보낸다.
+
+변환은 원본과 크기의 조합마다 돈이 든다(형식과 품질은 세지 않는다). 매달 5,000개까지 무료이고 그 뒤로 1,000개에 $0.50이다.
+남이 비용을 늘리지 못하게 다음만 받는다.
+
+- 화면이 쓰는 너비 15가지와 품질 75.
+- 실제로 있는 원본: `public/`의 파일, 버킷에 있는 이미지, 회원 누군가의 프로필 사진(`users.image`).
+- 원본마다 주소 하나. `a`를 `%61`로 적은 주소는 거절한다.
+
+그래서 한 달에 아무리 많아도 (저장된 이미지 + 프로필 사진 + `public/`의 이미지) × 15개다. 이미지가 1,000개면 최대 15,000개, 약
+$5다. 존에서 URL 변환(`/cdn-cgi/image`)은 켤 필요가 없다. 켜 두면 이 제한을 거치지 않고 누구나 변환을 시킬 수 있다.
 
 R2 버킷에는 브라우저 PUT을 허용하는 CORS 설정이 필요하다(사이트 origin, `PUT`, `Content-Type` 헤더).
 

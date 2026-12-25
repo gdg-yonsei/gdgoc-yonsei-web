@@ -61,7 +61,7 @@ flowchart LR
 - **D1**(`gdgoc-yonsei-db`, 바인딩 `DB`): 모든 데이터. SQLite다. 스키마는 `db/schema/*`, 마이그레이션은 `drizzle/`.
 - **Response Store**: 페이지 응답과 `use cache: remote` 데이터를 모든 isolate가 공유한다. 본문은 R2(`gdgoc-yonsei-response-store`), 태그와 수명은 Durable Object에 있다([`caching.md`](./caching.md)).
 - **RateLimiter**: 로그인·등록·수집·MCP의 호출 제한을 함께 센다(`lib/server/rate-limit/`). 제한과 주소마다 Durable Object 하나다.
-- **Cloudflare Images**: 화면의 이미지는 `/cdn-cgi/image`로 줄이고(`lib/image-url.ts`), 소셜 이미지와 메타데이터 정리의 확인은 `IMAGES` 바인딩을 쓴다.
+- **Cloudflare Images**: 화면의 이미지는 `/_next/image`에서 `cf.image`로 줄이고(`lib/server/images/resized-image.ts`), 소셜 이미지와 메타데이터 정리의 확인은 `IMAGES` 바인딩을 쓴다.
 - **Cron**: 매일 03:17(서울)에 `lib/server/maintenance.ts`의 정리가 돈다.
 - **Cloudflare R2**: 세션·프로젝트·프로필 이미지. 브라우저가 presigned URL로 직접 올린다.
 - **Resend**: 세션 생성 알림 메일(응답 뒤 `after()`로 보냄).

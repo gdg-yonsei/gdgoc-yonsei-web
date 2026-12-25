@@ -93,24 +93,18 @@ export function allowedUserImage(
     : null
 }
 
+/** 화면이 요청하는 너비. Next의 기본값과 같다. 이 밖의 너비는 서버가 받지 않는다. */
+export const DEVICE_WIDTHS = [640, 750, 828, 1080, 1200, 1920, 2048, 3840]
+export const IMAGE_WIDTHS = [32, 48, 64, 96, 128, 256, 384, ...DEVICE_WIDTHS]
+export const IMAGE_QUALITY = 75
+
 /**
- * Cloudflare가 `width`에 맞춰 줄이고 브라우저가 받는 형식(AVIF, WebP)으로 바꾼 이미지의 주소. 원본보다 키우지 않는다.
- * 허용 목록 밖의 주소면 `null`이다. 변환에 실패하면(월 한도 초과 등) 우리 존의 이미지는 원본으로 돌려보낸다. Google과
- * GitHub의 사진은 돌려보내지 않는다. 방문자의 브라우저가 그 호스트에 직접 요청하게 된다.
+ * `width`에 맞춰 줄이고 브라우저가 받는 형식(AVIF, WebP)으로 바꾼 이미지의 주소. 원본보다 키우지 않는다. 옛 Next 서버와
+ * 같은 주소다. 허용 목록 밖의 주소면 `null`이다. 응답은 lib/server/images/resized-image.ts가 만든다.
  */
 export function transformedImageUrl(src: string, width: number): string | null {
-  const siteOwned = isSiteImageUrl(src)
-  if (!siteOwned && !matchesRemoteSource(src, false)) return null
-
-  const options = [
-    `width=${width}`,
-    'quality=75',
-    'format=auto',
-    'fit=scale-down',
-    'metadata=none',
-    ...(siteOwned ? ['onerror=redirect'] : []),
-  ]
-  return `/cdn-cgi/image/${options.join(',')}/${src.replace(/^\//, '')}`
+  if (!isSiteImageUrl(src) && !matchesRemoteSource(src, false)) return null
+  return `/_next/image?url=${encodeURIComponent(src)}&w=${width}&q=${IMAGE_QUALITY}`
 }
 
 export function joinImageUrl(baseUrl: string, objectKey: string): string {

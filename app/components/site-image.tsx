@@ -1,15 +1,15 @@
 /**
- * 사이트의 모든 이미지. next/image와 같은 srcset·sizes·지연 로딩을 만들고, 크기 조절과 AVIF·WebP 변환은 Cloudflare가
- * 방문자 가까이에서 한다(/cdn-cgi/image). vinext의 next/image는 Worker에서 외부 이미지를 줄이지 않고, loader를 주면
+ * 사이트의 모든 이미지. next/image와 같은 srcset·sizes·지연 로딩을 만들고, 크기 조절과 AVIF·WebP 변환은
+ * lib/server/images/resized-image.ts가 Cloudflare에 시킨다. vinext의 next/image는 Worker에서 외부 이미지를 줄이지 않고, loader를 주면
  * srcset을 만들지 않는다. 훅이 없어 서버와 클라이언트 컴포넌트에서 모두 쓸 수 있고 클라이언트 코드도 보내지 않는다.
  */
 import type { ComponentPropsWithoutRef, CSSProperties } from 'react'
 import { preload as preloadResource } from 'react-dom'
-import { transformedImageUrl } from '@/lib/image-url'
-
-// Next의 기본값과 같다.
-const DEVICE_SIZES = [640, 750, 828, 1080, 1200, 1920, 2048, 3840]
-const ALL_SIZES = [32, 48, 64, 96, 128, 256, 384, ...DEVICE_SIZES]
+import {
+  DEVICE_WIDTHS,
+  IMAGE_WIDTHS,
+  transformedImageUrl,
+} from '@/lib/image-url'
 
 const FILL_STYLE: CSSProperties = {
   position: 'absolute',
@@ -40,15 +40,15 @@ function candidateWidths(width: number | undefined, sizes: string | undefined) {
     const percents = [...sizes.matchAll(/(^|\s)(1?\d?\d)vw/g)].map((match) =>
       Number(match[2])
     )
-    if (percents.length === 0) return ALL_SIZES
-    const smallest = DEVICE_SIZES[0]! * Math.min(...percents) * 0.01
-    return ALL_SIZES.filter((size) => size >= smallest)
+    if (percents.length === 0) return IMAGE_WIDTHS
+    const smallest = DEVICE_WIDTHS[0]! * Math.min(...percents) * 0.01
+    return IMAGE_WIDTHS.filter((size) => size >= smallest)
   }
-  if (!width) return DEVICE_SIZES
+  if (!width) return DEVICE_WIDTHS
   return [
     ...new Set(
       [width, width * 2].map(
-        (wanted) => ALL_SIZES.find((size) => size >= wanted) ?? 3840
+        (wanted) => IMAGE_WIDTHS.find((size) => size >= wanted) ?? 3840
       )
     ),
   ]
