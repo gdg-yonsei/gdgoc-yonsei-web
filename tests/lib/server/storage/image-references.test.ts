@@ -23,23 +23,28 @@ vi.mock('@/db', () => ({
   },
 }))
 
-import { findReferencedImageKeys } from '@/lib/server/storage/image-references'
+import {
+  findReferencedImageKeys,
+  findReferencedImageKeysOrThrow,
+} from '@/lib/server/storage/image-references'
 
 const IMAGE = 'https://cdn.example/'
 
 beforeAll(async () => {
   const client = new PGlite()
   await client.exec(`
-    CREATE TABLE "projects" ("id" serial PRIMARY KEY, "mainImage" text NOT NULL DEFAULT '', "images" jsonb NOT NULL DEFAULT '[]', "content" text NOT NULL DEFAULT '', "contentKo" text NOT NULL DEFAULT '');
+    CREATE TABLE "projects" ("id" serial PRIMARY KEY, "mainImage" text NOT NULL DEFAULT '', "images" jsonb NOT NULL DEFAULT '[]', "content" text NOT NULL DEFAULT '', "contentKo" text NOT NULL DEFAULT '', "description" text NOT NULL DEFAULT '', "descriptionKo" text, "repoUrl" text, "demoUrl" text);
     CREATE TABLE "sessions" ("id" serial PRIMARY KEY, "mainImage" text NOT NULL DEFAULT '', "images" jsonb NOT NULL DEFAULT '[]', "description" text, "descriptionKo" text);
     CREATE TABLE "user" ("id" serial PRIMARY KEY, "image" text);
+    CREATE TABLE "parts" ("id" serial PRIMARY KEY, "description" text);
+    CREATE TABLE "announcements" ("id" serial PRIMARY KEY, "body" text NOT NULL DEFAULT '');
   `)
   testDb.current = { client, db: drizzle(client) }
 })
 
 beforeEach(async () => {
   await testDb.current!.client.exec(
-    'TRUNCATE "projects", "sessions", "user" RESTART IDENTITY'
+    'TRUNCATE "projects", "sessions", "user", "parts", "announcements" RESTART IDENTITY'
   )
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
@@ -116,6 +121,41 @@ describe('findReferencedImageKeys', () => {
     ])
   })
 
+  it('keeps an image that only a summary, a link, a part or an announcement mentions', async () => {
+    // 업로드 정리는 여기서 빠진 열에만 적힌 이미지를 쓰지 않는 것으로 보고 지운다.
+    await run(`INSERT INTO "projects" ("description") VALUES ($1)`, [
+      `See ${IMAGE}projects/summary-en.png`,
+    ])
+    await run(`INSERT INTO "projects" ("descriptionKo") VALUES ($1)`, [
+      `See ${IMAGE}projects/summary-ko.png`,
+    ])
+    await run(`INSERT INTO "projects" ("repoUrl", "demoUrl") VALUES ($1, $2)`, [
+      `${IMAGE}projects/repo.png`,
+      `${IMAGE}projects/demo.png`,
+    ])
+    await run(`INSERT INTO "parts" ("description") VALUES ($1)`, [
+      `Logo: ${IMAGE}sessions/part.png`,
+    ])
+    await run(`INSERT INTO "announcements" ("body") VALUES ($1)`, [
+      `Poster: ${IMAGE}sessions/notice.png`,
+    ])
+    const used = [
+      'projects/demo.png',
+      'projects/repo.png',
+      'projects/summary-en.png',
+      'projects/summary-ko.png',
+      'sessions/notice.png',
+      'sessions/part.png',
+    ]
+
+    const referenced = await findReferencedImageKeys([
+      ...used,
+      'sessions/orphan.png',
+    ])
+
+    expect([...referenced].sort()).toEqual(used)
+  })
+
   it('checks every key in one query, however many keys there are', async () => {
     // 키마다 조회를 보내면 이미지 100장을 뺀 수정 한 번이 전체 읽기 300개를 동시에 실행한다.
     const query = vi.spyOn(testDb.current!.client, 'query')
@@ -142,6 +182,16 @@ describe('findReferencedImageKeys', () => {
     ])
 
     expect([...referenced].sort()).toEqual(['projects/a.png', 'sessions/b.png'])
+  })
+
+  it('reports a failed lookup to callers that must not record a guess', async () => {
+    vi.spyOn(testDb.current!.client, 'query').mockRejectedValue(
+      new Error('db down')
+    )
+
+    await expect(
+      findReferencedImageKeysOrThrow(['projects/a.png'])
+    ).rejects.toThrow()
   })
 
   it('does not query when there is nothing to check', async () => {
