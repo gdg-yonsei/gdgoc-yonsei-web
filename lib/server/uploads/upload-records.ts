@@ -191,6 +191,36 @@ export async function recordImageCopies(
   )
 }
 
+/**
+ * 지웠지만 버킷이 잠겨 아직 남은 이미지를 만료된 업로드로 적는다. 잠금이 풀리면 만료 정리가 쓰이는 곳이 없는지 다시 보고
+ * 지운다. 닫힌 기록이 있으면 다시 연다. 열린 기록은 정리가 이미 맡고 있고 저장하려고 만료를 미뤄 뒀을 수 있어 그대로 둔다.
+ */
+export async function recordRemovedImages(objectKeys: readonly string[]) {
+  if (objectKeys.length === 0) return
+  const expired = {
+    expiresAt: new Date(),
+    completedAt: null,
+    rejectedAt: null,
+    claimedAt: null,
+  }
+  await runBatch(
+    insertAll(
+      mcpImageUpload,
+      objectKeys.map((objectKey) => ({
+        kind: 'removed' as const,
+        objectKey,
+        ...expired,
+      }))
+    ).map((insert) =>
+      insert.onConflictDoUpdate({
+        target: mcpImageUpload.objectKey,
+        set: expired,
+        setWhere: isNotNull(mcpImageUpload.rejectedAt),
+      })
+    )
+  )
+}
+
 // UPDATE 한 문장으로 최대 limit개를 임대하므로 동시에 불려도 같은 기록을 두 번 잡지 않는다.
 // leaseMs가 지난 실패 건은 재시도한다.
 // 객체를 지웠거나 남기기로 확인한 뒤에만 finishUploadCleanup으로 완료해야 한다.
