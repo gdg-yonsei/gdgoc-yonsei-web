@@ -111,7 +111,11 @@ export const auth = betterAuth({
   baseURL: authOrigin,
   secret: authEnv.BETTER_AUTH_SECRET,
   advanced: { ipAddress: ipAddressOptions },
-  rateLimit: { customStorage: authRateLimitStorage },
+  rateLimit: {
+    // 기본값은 실행 중에 process.env.NODE_ENV를 읽는데 Worker에는 그 값이 없어 제한이 꺼진다. 여기에 적은 값은 빌드가 채운다.
+    enabled: process.env.NODE_ENV === 'production',
+    customStorage: authRateLimitStorage,
+  },
   // 앱이 쓰지 않는 쓰기 엔드포인트는 닫는다. 프로필·연결 해제는 자체 서비스가 검증한 뒤 처리하고,
   // OAuth 클라이언트는 /oauth2/register(DCR)와 CIMD로만 만든다. HTTP 요청에만 적용된다.
   disabledPaths: [
