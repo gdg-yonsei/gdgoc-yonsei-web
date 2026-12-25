@@ -14,6 +14,7 @@ import { logger } from '@/lib/server/logger'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
 import { cleanupDeletedResource } from '@/lib/server/services/admin/deleted-resource-cleanup'
 import {
+  dropPendingEmailChange,
   reserveEmailChangeRequest,
   startEmailChange,
 } from '@/lib/server/services/admin/email-change'
@@ -317,6 +318,9 @@ export async function updateMember(
     async () => {
       const generationNames = await getGenerationNamesForUserId(memberId)
 
+      if (emailChange.data?.kind === 'write') {
+        await dropPendingEmailChange(memberId)
+      }
       await db
         .update(users)
         .set({
@@ -511,6 +515,7 @@ export async function deleteMember(
       })
 
       await db.delete(users).where(eq(users.id, userId))
+      await dropPendingEmailChange(userId)
 
       invalidateMemberPublicCache({
         memberId: userId,

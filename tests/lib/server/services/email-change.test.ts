@@ -14,7 +14,7 @@ const { afterTasks, sendEmails, getAuthSession, invalidateMemberPublicCache } =
   }))
 
 vi.mock('@/db', async () => ({ db: (await getAuthTestDb()).db }))
-vi.mock('@/auth', () => ({ getAuthSession }))
+vi.mock('@/auth', () => ({ auth: { api: {} }, getAuthSession }))
 // 응답 뒤 작업은 모아 두었다가 테스트가 직접 실행한다. 요청 중에 한 일과 구분하기 위해서다.
 vi.mock('@/lib/server/after-response', () => ({
   runAfterResponse: (_scope: string, task: () => Promise<void>) => {
@@ -53,7 +53,7 @@ import {
   confirmEmailChange,
   getPendingEmailChange,
 } from '@/lib/server/services/admin/email-change'
-import { updateMember } from '@/lib/server/services/admin/members'
+import { deleteMember, updateMember } from '@/lib/server/services/admin/members'
 import { updateMyProfile } from '@/lib/server/services/admin/profile'
 import type { Actor } from '@/lib/server/services/admin/types'
 
@@ -122,6 +122,11 @@ async function pendingRows(userId: string) {
     .select()
     .from(verification)
     .where(eq(verification.identifier, `email-change:${userId}`))
+}
+
+/** 방금 로그인한 세션에서 확인 버튼을 누른다. */
+function confirm(actor: Actor, token: unknown, signedInAt = new Date()) {
+  return confirmEmailChange(actor, token, signedInAt)
 }
 
 async function runAfterTasks() {
@@ -234,12 +239,12 @@ describe('requesting an email change', () => {
     const newer = await requestChange(user, newerAddress)
 
     expect(await pendingRows(user.id)).toHaveLength(1)
-    await expect(
-      confirmEmailChange(user.actor, older.token)
-    ).resolves.toMatchObject({ ok: false })
-    await expect(
-      confirmEmailChange(user.actor, newer.token)
-    ).resolves.toMatchObject({ ok: true })
+    await expect(confirm(user.actor, older.token)).resolves.toMatchObject({
+      ok: false,
+    })
+    await expect(confirm(user.actor, newer.token)).resolves.toMatchObject({
+      ok: true,
+    })
     expect(await storedUser(user.id)).toMatchObject({ email: newerAddress })
   })
 
@@ -329,7 +334,7 @@ describe('confirming an email change', () => {
     const address = freeAddress()
     const { token } = await requestChange(user, address)
 
-    await expect(confirmEmailChange(user.actor, token)).resolves.toEqual({
+    await expect(confirm(user.actor, token)).resolves.toEqual({
       ok: true,
       data: { id: user.id },
     })
@@ -352,7 +357,7 @@ describe('confirming an email change', () => {
     const { token } = await requestChange(user, address)
     sendEmails.mockClear()
 
-    await confirmEmailChange(user.actor, token)
+    await confirm(user.actor, token)
     // 응답 전에는 보내지 않는다.
     expect(sendEmails).not.toHaveBeenCalled()
     await runAfterTasks()
@@ -374,7 +379,7 @@ describe('confirming an email change', () => {
     const { token } = await requestChange(user, address)
     sendEmails.mockRejectedValueOnce(new Error('mail down'))
 
-    await expect(confirmEmailChange(user.actor, token)).resolves.toMatchObject({
+    await expect(confirm(user.actor, token)).resolves.toMatchObject({
       ok: true,
     })
     // 실제로는 runAfterResponse가 이 실패를 로그로만 남긴다.
@@ -391,23 +396,67 @@ describe('confirming an email change', () => {
     await requestChange(user, freeAddress())
     sendEmails.mockClear()
 
-    await confirmEmailChange(user.actor, 'A'.repeat(43))
+    await confirm(user.actor, 'A'.repeat(43))
     await runAfterTasks()
 
     expect(sendEmails).not.toHaveBeenCalled()
   })
 
+  // 확인된 주소에는 소셜 계정이 자동으로 연결된다. 며칠 된 세션을 훔친 사람이 계정을 차지하지 못하게 한다.
+  it('needs a sign-in from the last day', async () => {
+    const user = await createUser()
+    const { token } = await requestChange(user, freeAddress())
+    const hours = (count: number) =>
+      new Date(Date.now() - count * 60 * 60 * 1000)
+
+    await expect(confirm(user.actor, token, hours(25))).resolves.toMatchObject({
+      ok: false,
+      code: 'VALIDATION',
+    })
+    expect(await storedUser(user.id)).toMatchObject({ email: user.email })
+    await expect(confirm(user.actor, token, hours(23))).resolves.toMatchObject({
+      ok: true,
+    })
+  })
+
+  it('no longer works after a LEAD set another address', async () => {
+    const lead = await createUser('LEAD')
+    const user = await createUser()
+    const { token } = await requestChange(user, freeAddress())
+    const recovered = freeAddress()
+    await expect(
+      updateMember(lead.actor, user.id, profile(recovered), {
+        renderedEmail: user.email,
+      })
+    ).resolves.toMatchObject({ ok: true })
+
+    await expect(confirm(user.actor, token)).resolves.toMatchObject({
+      ok: false,
+    })
+    expect(await storedUser(user.id)).toMatchObject({ email: recovered })
+  })
+
+  it('leaves no pending address behind when the account is deleted', async () => {
+    const lead = await createUser('LEAD')
+    const user = await createUser()
+    await requestChange(user, freeAddress())
+    await expect(deleteMember(lead.actor, user.id)).resolves.toMatchObject({
+      ok: true,
+    })
+    expect(await pendingRows(user.id)).toHaveLength(0)
+  })
+
   it('cannot be used twice', async () => {
     const user = await createUser()
     const { token } = await requestChange(user, freeAddress())
-    await confirmEmailChange(user.actor, token)
+    await confirm(user.actor, token)
     const { db } = await getAuthTestDb()
     await db
       .update(users)
       .set({ email: user.email })
       .where(eq(users.id, user.id))
 
-    await expect(confirmEmailChange(user.actor, token)).resolves.toMatchObject({
+    await expect(confirm(user.actor, token)).resolves.toMatchObject({
       ok: false,
     })
     expect(await storedUser(user.id)).toMatchObject({ email: user.email })
@@ -418,10 +467,10 @@ describe('confirming an email change', () => {
     const { token } = await requestChange(user, freeAddress())
     const wrongToken = `${token.startsWith('A') ? 'B' : 'A'}${token.slice(1)}`
 
-    const byOther = await confirmEmailChange(other.actor, token)
-    const wrong = await confirmEmailChange(user.actor, wrongToken)
-    const malformed = await confirmEmailChange(user.actor, undefined)
-    const viaMcp = await confirmEmailChange(
+    const byOther = await confirm(other.actor, token)
+    const wrong = await confirm(user.actor, wrongToken)
+    const malformed = await confirm(user.actor, undefined)
+    const viaMcp = await confirm(
       { ...user.actor, scopes: ['gyms:read', 'gyms:write'], via: 'mcp' },
       token
     )
@@ -431,7 +480,7 @@ describe('confirming an email change', () => {
       .update(verification)
       .set({ expiresAt: new Date(Date.now() - 1_000) })
       .where(eq(verification.identifier, `email-change:${user.id}`))
-    const expired = await confirmEmailChange(user.actor, token)
+    const expired = await confirm(user.actor, token)
 
     expect(byOther).toMatchObject({ ok: false, code: 'VALIDATION' })
     for (const result of [wrong, malformed, viaMcp, expired]) {
@@ -451,8 +500,8 @@ describe('confirming an email change', () => {
       .insert(users)
       .values({ name: 'Newcomer', email: address, role: 'UNVERIFIED' })
 
-    const taken = await confirmEmailChange(user.actor, token)
-    const wrong = await confirmEmailChange(user.actor, 'A'.repeat(43))
+    const taken = await confirm(user.actor, token)
+    const wrong = await confirm(user.actor, 'A'.repeat(43))
 
     expect(taken).toMatchObject({ ok: false })
     expect(taken).toEqual(wrong)
@@ -469,7 +518,10 @@ describe('confirming an email change', () => {
     const { token } = await requestChange(user, address)
     const { default: EmailChangePage } =
       await import('@/app/(admin)/auth/email-change/page')
-    getAuthSession.mockResolvedValue({ user: { id: user.id } })
+    getAuthSession.mockResolvedValue({
+      user: { id: user.id },
+      session: { createdAt: new Date() },
+    })
 
     await EmailChangePage({
       params: Promise.resolve({}),

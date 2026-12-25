@@ -7,6 +7,7 @@ import { invalidateMemberPublicCache } from '@/lib/server/cache'
 import { getMember } from '@/lib/server/fetcher/admin/get-member'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
 import {
+  dropPendingEmailChange,
   reserveEmailChangeRequest,
   startEmailChange,
 } from '@/lib/server/services/admin/email-change'
@@ -114,6 +115,9 @@ export async function updateMyProfile(
     async () => {
       const generationNames = await getGenerationNamesForUserId(actor.userId)
 
+      if (emailChange.data?.kind === 'write') {
+        await dropPendingEmailChange(actor.userId)
+      }
       await db
         .update(users)
         .set({

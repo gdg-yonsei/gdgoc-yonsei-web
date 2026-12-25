@@ -4,7 +4,12 @@ import GDGoCYonseiLogo from '@/app/components/svg/gdgoc-yonsei-logo'
 import ConfirmForm from '@/app/(admin)/auth/email-change/confirm-form'
 import { getAuthSession } from '@/auth'
 import { getAdminLocale, localizeAdminHref } from '@/lib/admin-i18n/server'
-import { emailChangeSignInPath } from '@/lib/server/services/admin/email-change'
+import {
+  emailChangeSignInPath,
+  isRecentSignIn,
+} from '@/lib/server/services/admin/email-change'
+import { signInAgainAction } from '@/app/(admin)/auth/email-change/actions'
+import { EMAIL_CHANGE_MESSAGES } from '@/app/(admin)/auth/email-change/messages'
 
 export const metadata: Metadata = {
   title: 'Confirm email change',
@@ -26,6 +31,8 @@ export default async function EmailChangePage({
   }
 
   const locale = await getAdminLocale()
+  const t = EMAIL_CHANGE_MESSAGES[locale]
+  const tokenText = typeof token === 'string' ? token : ''
 
   return (
     <div
@@ -39,11 +46,29 @@ export default async function EmailChangePage({
         }
       >
         <GDGoCYonseiLogo className={'h-8 w-auto self-start'} />
-        <ConfirmForm
-          locale={locale}
-          token={typeof token === 'string' ? token : ''}
-          profileHref={localizeAdminHref('/admin/profile', locale)}
-        />
+        {isRecentSignIn(session.session.createdAt) ? (
+          <ConfirmForm
+            locale={locale}
+            token={tokenText}
+            profileHref={localizeAdminHref('/admin/profile', locale)}
+          />
+        ) : (
+          <form
+            action={signInAgainAction.bind(null, tokenText)}
+            className={'flex flex-col gap-6'}
+            lang={locale}
+          >
+            <div className={'flex flex-col gap-1'}>
+              <h1 className={'type-heading-2 text-ink'}>{t.title}</h1>
+              <p className={'type-body-sm text-ink-muted'}>
+                {t.signInAgainIntro}
+              </p>
+            </div>
+            <button type={'submit'} className={'admin-btn-primary self-start'}>
+              {t.signInAgain}
+            </button>
+          </form>
+        )}
       </div>
     </div>
   )

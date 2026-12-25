@@ -24,6 +24,8 @@ import {
 } from '@/lib/server/services/admin/types'
 
 const EMAIL_CHANGE_TTL_MS = 60 * 60 * 1000
+/** 확인할 때 로그인한 지 이만큼 안이어야 한다. Better Auth가 패스키 등록에 요구하는 기본값(freshAge)과 같다. */
+const RECENT_SIGN_IN_MS = 24 * 60 * 60 * 1000
 
 // 확인 메일은 요청자가 고른 주소로 나간다. 남의 편지함을 채우지 못하게 한 사람이 하루 5번까지만 요청한다.
 const requests = createMemoryRateLimiter({
@@ -113,6 +115,22 @@ export async function startEmailChange(
   )
 }
 
+/**
+ * 대기 중인 변경을 지운다. LEAD가 주소를 직접 바꿀 때(먼저 보낸 링크가 새 주소를 덮어쓰지 못하게)와
+ * 계정을 지울 때 부른다. `verification`에는 사용자로 가는 외래 키가 없다.
+ */
+export async function dropPendingEmailChange(userId: string): Promise<void> {
+  await db.delete(verification).where(eq(verification.id, pendingId(userId)))
+}
+
+/**
+ * 확인된 주소에는 같은 이메일의 소셜 계정이 자동으로 연결된다. 오래된 세션을 훔친 사람이 주소를 바꿔
+ * 계정을 차지하지 못하게, 최근에 로그인한 세션에서만 확인을 받는다.
+ */
+export function isRecentSignIn(signedInAt: Date): boolean {
+  return Date.now() - signedInAt.getTime() < RECENT_SIGN_IN_MS
+}
+
 /** 확인을 기다리는 새 주소. 없거나 만료됐으면 `null`. 프로필 화면의 안내에 쓴다. */
 export async function getPendingEmailChange(
   userId: string
@@ -130,16 +148,18 @@ export async function getPendingEmailChange(
 }
 
 /**
- * 메일의 링크를 연 사람이 화면에서 확인 버튼을 눌렀을 때 부른다. 요청한 본인의 웹 세션이어야 하고,
- * 토큰이 그 사람의 대기 행과 맞아야 한다. 실패는 이유와 무관하게 같은 답이다.
+ * 메일의 링크를 연 사람이 화면에서 확인 버튼을 눌렀을 때 부른다. 요청한 본인이 최근에 로그인한 웹
+ * 세션이어야 하고, 토큰이 그 사람의 대기 행과 맞아야 한다. 실패는 이유와 무관하게 같은 답이다.
  */
 export async function confirmEmailChange(
   actor: Actor,
-  token: unknown
+  token: unknown,
+  signedInAt: Date
 ): Promise<ServiceResult<{ id: string }>> {
   const refused = fail('VALIDATION', EMAIL_CHANGE_NOT_CONFIRMED)
   if (
     actor.via !== 'web' ||
+    !isRecentSignIn(signedInAt) ||
     !authorize(actor, 'put', 'members', actor.userId).ok ||
     typeof token !== 'string' ||
     !EMAIL_CHANGE_TOKEN.test(token)

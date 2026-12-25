@@ -53,6 +53,7 @@ vi.mock('@/lib/server/services/admin/images/verify', () => ({
 }))
 // 확인 흐름 자체는 email-change.test.ts가 실제 DB로 확인한다.
 vi.mock('@/lib/server/services/admin/email-change', () => ({
+  dropPendingEmailChange: vi.fn(async () => undefined),
   reserveEmailChangeRequest: () => ({ ok: true, data: null }),
   startEmailChange,
 }))
