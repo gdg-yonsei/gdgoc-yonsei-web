@@ -287,7 +287,7 @@ describe('handleCollectRequest', () => {
     ).resolves.toBe(plain)
   })
 
-  it('stops storing but keeps cleaning up when the tables are full', async () => {
+  it('stops storing when the tables are full', async () => {
     const deps = dependencies({
       storage: { isFull: vi.fn(async () => true) },
     })

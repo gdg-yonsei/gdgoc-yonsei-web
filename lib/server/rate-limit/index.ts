@@ -13,14 +13,33 @@ function limiterFor(scope: string, key: string) {
   return namespace.get(namespace.idFromString(id))
 }
 
-/** 공유 제한만 쓴다. 부를 수 없으면 예외를 던지므로 부르는 쪽이 어떻게 할지 정한다. */
+/** 제한 객체가 답하지 않을 때 기다리는 시간. 평소에는 수십 ms 안에 답한다. */
+const ANSWER_WITHIN_MS = 2_000
+
+/** 답이 늦으면 실패로 본다. 객체가 멈추면 로그인과 등록이 오류도 없이 함께 멈추기 때문이다. */
+async function answered<T>(call: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error('The shared limiter did not answer in time.')),
+      ANSWER_WITHIN_MS
+    )
+  })
+  try {
+    return await Promise.race([call, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** 공유 제한만 쓴다. 부를 수 없거나 답이 늦으면 예외를 던지므로 부르는 쪽이 어떻게 할지 정한다. */
 export async function consumeShared(
   scope: string,
   key: string,
   requests: RateWindow[]
 ): Promise<RateDecision> {
-  const { allowed, retryAfterMs } = await limiterFor(scope, key).consume(
-    requests
+  const { allowed, retryAfterMs } = await answered(
+    limiterFor(scope, key).consume(requests)
   )
   return { allowed, retryAfterMs }
 }
@@ -29,13 +48,13 @@ export async function lastRejectedAt(
   scope: string,
   key: string
 ): Promise<number | null> {
-  return limiterFor(scope, key).lastRejectedAt()
+  return answered(limiterFor(scope, key).lastRejectedAt())
 }
 
 const fallback = createMemoryRateLimits()
 
 /**
- * 공유 제한을 부를 수 없으면 같은 한도를 이 isolate의 메모리에서 센다. 로그인과 등록이 함께 멈추지 않으면서
+ * 공유 제한이 실패하면 같은 한도를 이 isolate의 메모리에서 센다. 로그인과 등록이 함께 멈추지 않으면서
  * 한도 없이 열리지도 않는다. 그동안 한도는 isolate 수만큼 느슨해진다.
  */
 export async function consumeOrFallBack(

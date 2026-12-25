@@ -1,8 +1,15 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { consumeShared, createRateLimiter } from '@/lib/server/rate-limit'
+import {
+  consumeShared,
+  createRateLimiter,
+  lastRejectedAt,
+} from '@/lib/server/rate-limit'
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 const options = { limit: 2, windowMs: 60_000 }
 
@@ -30,6 +37,30 @@ describe('createRateLimiter', () => {
     expect(await limiter.consume('k', 1)).toBe(false)
     expect(await limiter.consume('someone else', 1)).toBe(true)
     expect(log).toHaveBeenCalled()
+  })
+
+  // 예외 없이 멈춘 객체를 끝없이 기다리면 로그인 버튼이 응답하지 않는다.
+  it('counts in memory when the shared limiter does not answer', async () => {
+    vi.useFakeTimers()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const never = () => new Promise<never>(() => {})
+    vi.spyOn(env.RATE_LIMITER, 'get').mockReturnValue({
+      consume: never,
+      lastRejectedAt: never,
+    } as unknown as ReturnType<typeof env.RATE_LIMITER.get>)
+    const limiter = createRateLimiter('hanging', options)
+    const results: boolean[] = []
+    for (let call = 0; call < 3; call += 1) {
+      const result = limiter.consume('k', 1)
+      await vi.advanceTimersByTimeAsync(2_000)
+      results.push(await result)
+    }
+    expect(results).toEqual([true, true, false])
+    expect(log).toHaveBeenCalledTimes(3)
+
+    const rejected = expect(lastRejectedAt('hanging', 'k')).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(2_000)
+    await rejected
   })
 
   it('never hands the visitor address to the object', async () => {
