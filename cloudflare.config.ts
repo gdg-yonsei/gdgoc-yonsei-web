@@ -11,7 +11,12 @@ import {
   triggers,
 } from 'cf/config'
 import { D1_DATABASE } from './db/d1-database.ts'
-import { LOCAL_WORKER, deploymentTarget } from './lib/deployment-targets.ts'
+import {
+  ALIAS_HOST,
+  CANONICAL_HOST,
+  LOCAL_WORKER,
+  deploymentTarget,
+} from './lib/deployment-targets.ts'
 
 const text = (name: string) => bindings.text(process.env[name] ?? '')
 
@@ -54,8 +59,8 @@ export default defineConfig(async ({ mode }) => {
       // 매일 03:17(서울). 정리 작업(lib/server/maintenance.ts)이 방문이 적은 시각에 돈다.
       triggers: [
         ...(isProduction
-          ? ['gdgoc.moveto.kr/*', 'gdgoc.yonsei.ac.kr/*'].map((pattern) =>
-              triggers.fetch({ pattern, zone: 'moveto.kr' })
+          ? [ALIAS_HOST, CANONICAL_HOST].map((host) =>
+              triggers.fetch({ pattern: `${host}/*`, zone: 'moveto.kr' })
             )
           : []),
         ...(target ? [triggers.scheduled({ schedule: '17 18 * * *' })] : []),
@@ -97,6 +102,8 @@ export default defineConfig(async ({ mode }) => {
               CLOUDFLARE_ACCOUNT_ID: text('CLOUDFLARE_ACCOUNT_ID'),
               R2_BUCKET_NAME: text('R2_BUCKET_NAME'),
             }),
+        // 학교 도메인이 이 Worker를 가리킨 뒤에 'on'으로 바꾼다(worker/index.ts). 그 전에는 옛 사이트로 보내게 된다.
+        ALIAS_REDIRECT: bindings.text('off'),
         BETTER_AUTH_SECRET: bindings.secret(),
         GITHUB_CLIENT_ID: bindings.secret(),
         GITHUB_CLIENT_SECRET: bindings.secret(),

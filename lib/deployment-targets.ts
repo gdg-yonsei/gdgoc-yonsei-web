@@ -11,6 +11,9 @@ export const PRODUCTION_IMAGE_BUCKET = 'gdgoc-yonsei'
 /** 검색에 나와야 하는 유일한 호스트. 다른 호스트의 응답에는 noindex를 붙인다(worker/index.ts). */
 export const CANONICAL_HOST = 'gdgoc.yonsei.ac.kr'
 
+/** 학교 도메인이 CNAME으로 가리키는 호스트. 사이트의 주소로 쓰지 않는다. */
+export const ALIAS_HOST = 'gdgoc.moveto.kr'
+
 /** 배포용이 아닌 빌드(로컬, e2e)의 이름. 실수로 올려도 운영 Worker를 덮어쓰지 않게 다르게 둔다. */
 export const LOCAL_WORKER = 'gdgoc-yonsei-web-local'
 

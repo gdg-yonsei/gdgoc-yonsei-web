@@ -231,7 +231,55 @@ curl -sI --resolve "gdgoc.yonsei.ac.kr:443:$IP" https://gdgoc.yonsei.ac.kr/ko   
 Worker가 보는 접속 주소는 옛 서버 하나가 된다. 방문자 주소를 따로 넘기지 않으면 로그인·등록·방문 수집의 주소별 한도를 모든 방문자가 나눠 쓰게 되므로,
 옛 서버만 아는 비밀값과 함께 방문자 주소를 헤더로 보낸다.
 
-**[채울 것: Traefik 설정, 방문자 주소 헤더와 비밀값의 이름, 비밀값을 Worker에 넣는 명령]**
+Traefik의 헤더 설정은 정해진 값만 보낼 수 있어 방문자 주소를 새 헤더에 옮겨 담지 못한다. 대신 Traefik이 스스로 적는 `X-Forwarded-For`를 쓴다.
+Cloudflare가 거기에 옛 서버의 주소를 덧붙이므로, Worker([`worker/cutover-proxy.ts`](../worker/cutover-proxy.ts))는 비밀값이 맞을 때만 **끝에서 두 번째** 주소를 방문자로 본다.
+
+**먼저 볼 것(Traefik의 정적 설정).** 방문자가 들어오는 entrypoint에 아래 둘이 없어야 한다. 기본값은 둘 다 꺼져 있다.
+
+- `forwardedHeaders.insecure: true`. 있으면 방문자가 지어낸 `X-Forwarded-For`가 지워지지 않는다. Worker는 끝에서 두 번째만 보므로 주소를 속이지는 못하지만, 끄는 것이 맞다.
+- `forwardedHeaders.trustedIPs`에 방문자의 주소가 들어가는 넓은 대역(예: `0.0.0.0/0`).
+
+Traefik의 접속 로그에 방문자의 진짜 공인 IP가 보이는지도 확인한다. `10.…`이나 `172.…` 같은 도커 안쪽 주소만 보이면 넘길 주소가 없는 것이므로 여기서 멈춘다.
+
+비밀값을 만들어 Worker에 넣는다. 화면에 남기지 않게 파일로 다룬다. 선언하지 않은 이름이라 없어도 배포되고, 넣은 뒤의 배포에서도 이어진다.
+
+```bash
+umask 077
+openssl rand -hex 32 > ~/cutover-proxy-secret
+npx wrangler secret put CUTOVER_PROXY_SECRET --name gdgoc-yonsei-web < ~/cutover-proxy-secret
+```
+
+옛 서버의 Traefik 동적 설정(파일)에 더한다. `entryPoints`와 `certResolver`의 이름은 그 서버의 기존 라우터와 같게 쓴다. `priority`가 기존 라우터보다 높아야 한다.
+
+```yaml
+http:
+  routers:
+    gdgoc-to-worker:
+      rule: 'Host(`gdgoc.yonsei.ac.kr`)'
+      priority: 1000
+      entryPoints: [websecure]
+      service: gdgoc-worker
+      middlewares: [gdgoc-cutover]
+      tls:
+        certResolver: letsencrypt
+  middlewares:
+    gdgoc-cutover:
+      headers:
+        customRequestHeaders:
+          X-Cutover-Proxy-Secret: '<비밀값>' # 방문자가 같은 이름으로 보낸 값은 덮어쓴다
+  services:
+    gdgoc-worker:
+      loadBalancer:
+        passHostHeader: true # Host는 gdgoc.yonsei.ac.kr 그대로 간다
+        serversTransport: gdgoc-worker
+        servers:
+          - url: 'https://gdgoc.moveto.kr'
+  serversTransports:
+    gdgoc-worker:
+      serverName: gdgoc.yonsei.ac.kr # 커스텀 호스트네임이 Active여야 인증서가 맞는다
+```
+
+되돌릴 때는 이 설정만 지운다. Traefik이 바로 다시 읽는다.
 
 확인: `--resolve` 없이
 
@@ -268,10 +316,12 @@ rm -r "$D"
 ## 11. 머지와 뒷정리 (승인)
 
 1. 8단계가 안정된 뒤 `feat/cloudflare-migration`을 `main`에 머지한다. Auto Deploy가 꺼져 있는지 한 번 더 본다. 이후 배포는 [`architecture/ci-cd.md`](./architecture/ci-cd.md)를 따른다.
-2. DNS가 바뀌고 옛 서버의 접속 로그에 `gdgoc.yonsei.ac.kr` 요청이 더 오지 않으면, Traefik의 넘기기 설정과 Worker의 넘기기 비밀값을 **둘 다** 지운다.
+2. DNS가 바뀐 것을 확인한 뒤 `cloudflare.config.ts`의 `ALIAS_REDIRECT`를 `on`으로 바꿔 배포한다. `gdgoc.moveto.kr`로 온 방문을 진짜 주소로 보낸다(301). 그 전에는
+   켜지 않는다. 7단계까지는 그 주소로 새 사이트를 확인하고, 옛 서버가 넘기는 동안에는 한 바퀴 더 돈다.
+3. DNS가 바뀌고 옛 서버의 접속 로그에 `gdgoc.yonsei.ac.kr` 요청이 더 오지 않으면, Traefik의 넘기기 설정과 Worker의 비밀값(`npx wrangler secret delete CUTOVER_PROXY_SECRET --name gdgoc-yonsei-web`)을 **둘 다** 지운다.
    비밀값을 남겨 두면 그것을 아는 쪽이 방문자 주소를 마음대로 적을 수 있다.
-3. Dokploy 앱, Postgres, Redis와 `gdgoc-yonsei-backup`의 백업은 소유자가 지우라고 할 때 지운다.
-4. `dev` 브랜치의 사이트와 그 데이터베이스는 소유자가 정할 때까지 건드리지 않는다.
+4. Dokploy 앱, Postgres, Redis와 `gdgoc-yonsei-backup`의 백업은 소유자가 지우라고 할 때 지운다.
+5. `dev` 브랜치의 사이트와 그 데이터베이스는 소유자가 정할 때까지 건드리지 않는다.
 
 ## 되돌리기
 
