@@ -3,22 +3,23 @@
  * 않는다. 이미지는 로컬 R2에 두고 앱과 같은 S3 요청으로 확인한다. 메일은 mails.spec.ts에 있다.
  */
 import { randomUUID } from 'node:crypto'
-import {
-  GetObjectCommand,
-  ListObjectsV2Command,
-  PutObjectCommand,
-  S3Client,
-} from '@aws-sdk/client-s3'
 import { eq } from 'drizzle-orm'
-import sharp from 'sharp'
 import { createDatabase } from '../../db/client'
 import { analyticsSessions } from '../../db/schema/analytics'
 import { maintenanceTasks } from '../../db/schema/maintenance-tasks'
 import { mcpImageUpload } from '../../db/schema/mcp-image-upload'
 import { oauthClient } from '../../db/schema/oauth'
+import { sessions } from '../../db/schema/sessions'
 import { users } from '../../db/schema/users'
+import {
+  createSession,
+  localizedSessionsListPath,
+  openDeleteModalAndConfirm,
+} from './admin-crud/helpers'
 import { d1At, e2eDatabase, migrate } from './helpers/database'
+import { imagesAt, photo } from './helpers/images'
 import { withOwnWorker } from './helpers/own-worker'
+import { readSeededData } from './helpers/read-seeded-data'
 import { expect, test } from './helpers/test'
 import { ADMIN_STORAGE_STATE } from './setup/constants'
 import {
@@ -29,42 +30,6 @@ import {
 } from './setup/worker-env'
 
 const DAY_MS = 24 * 60 * 60 * 1000
-
-function imagesAt(origin: string) {
-  const client = new S3Client({
-    region: 'auto',
-    endpoint: localR2Endpoint(origin),
-    forcePathStyle: true,
-    credentials: {
-      accessKeyId: E2E_WORKER_ENV.R2_ACCESS_KEY,
-      secretAccessKey: E2E_WORKER_ENV.R2_SECRET_KEY,
-    },
-  })
-  const Bucket = E2E_WORKER_ENV.R2_BUCKET_NAME
-  return {
-    put: (Key: string, Body: Buffer) =>
-      client.send(
-        new PutObjectCommand({ Bucket, Key, Body, ContentType: 'image/jpeg' })
-      ),
-    get: async (Key: string) => {
-      const { Body } = await client.send(new GetObjectCommand({ Bucket, Key }))
-      return Buffer.from(await Body!.transformToByteArray())
-    },
-    keys: async () =>
-      (
-        (await client.send(new ListObjectsV2Command({ Bucket }))).Contents ?? []
-      ).map(({ Key }) => Key),
-  }
-}
-
-/** 촬영 기기가 적힌 사진. */
-const photo = () =>
-  sharp({
-    create: { width: 40, height: 30, channels: 3, background: '#4285f4' },
-  })
-    .withExif({ IFD0: { Make: 'SecretCamera' } })
-    .jpeg()
-    .toBuffer()
 
 test.describe('after a response', () => {
   test.use({ storageState: ADMIN_STORAGE_STATE })
@@ -101,6 +66,60 @@ test.describe('after a response', () => {
         return row === undefined || row.completedAt !== null
       })
       .toBe(true)
+  })
+})
+
+test.describe('images of a deleted session', () => {
+  test.use({
+    storageState: ADMIN_STORAGE_STATE,
+    expectedExternalHosts: ['cdn.example'],
+  })
+
+  test('an uploaded image is checked and copied on save, and removed with the session', async ({
+    page,
+  }) => {
+    const images = imagesAt(E2E_BASE_URL)
+    const body = await photo()
+    const presigned = await page.request.post(
+      '/api/admin/sessions/main-image',
+      {
+        headers: { origin: E2E_BASE_URL },
+        data: { fileName: 'photo.jpg', type: 'image/jpeg', size: body.length },
+      }
+    )
+    const { uploadUrl, fileName } = (await presigned.json()) as {
+      uploadUrl: string
+      fileName: string
+    }
+    const uploaded = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { 'content-type': 'image/jpeg' },
+      body: Uint8Array.from(body),
+    })
+    expect(uploaded.status).toBe(200)
+
+    const seeded = await readSeededData()
+    const name = `Session with an image ${Date.now().toString()}`
+    await createSession(page, name, {
+      partId: seeded.secondPartId,
+      participantId: seeded.adminUserId,
+      mainImage: `${E2E_WORKER_ENV.NEXT_PUBLIC_IMAGE_URL}${fileName}`,
+    })
+    const [session] = await e2eDatabase
+      .select({ id: sessions.id, mainImage: sessions.mainImage })
+      .from(sessions)
+      .where(eq(sessions.name, name))
+    const stored = session!.mainImage!.replace(
+      E2E_WORKER_ENV.NEXT_PUBLIC_IMAGE_URL,
+      ''
+    )
+    expect(stored).not.toBe(fileName)
+    expect(await images.get(stored)).toEqual(body)
+
+    await page.goto(`/admin/sessions/${session!.id}`)
+    await openDeleteModalAndConfirm(page)
+    await expect(page).toHaveURL(localizedSessionsListPath)
+    await expect.poll(images.keys).not.toContain(stored)
   })
 })
 

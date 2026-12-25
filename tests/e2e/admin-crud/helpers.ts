@@ -63,7 +63,11 @@ export const localizedSessionsListPath = /\/(?:en|ko)\/admin\/sessions$/
 export async function createSession(
   page: Page,
   sessionName: string,
-  { partId, participantId }: { partId: number; participantId: string }
+  {
+    partId,
+    participantId,
+    mainImage,
+  }: { partId: number; participantId: string; mainImage?: string }
 ) {
   await page.goto('/admin/sessions/create', { waitUntil: 'domcontentloaded' })
   await page.locator('input[name="name"]').fill(sessionName)
@@ -94,6 +98,7 @@ export async function createSession(
     'participantId',
     JSON.stringify([participantId])
   )
+  if (mainImage) await setHiddenInputValue(page, 'mainImage', mainImage)
 
   await page.getByRole('button', { name: 'Submit' }).click()
   await expect(page).toHaveURL(localizedSessionsListPath)
