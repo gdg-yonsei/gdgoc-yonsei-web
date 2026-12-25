@@ -6,7 +6,8 @@ test.describe('session log hub', () => {
     page,
   }) => {
     const seeded = await readSeededData()
-    await page.goto('/en/session', { waitUntil: 'domcontentloaded' })
+    // 스크립트가 준비되기 전의 클릭은 사라진다(Next에서도 같다).
+    await page.goto('/en/session', { waitUntil: 'networkidle' })
 
     await expect(
       page.getByRole('heading', { level: 1, name: 'Session Log' })
@@ -29,7 +30,7 @@ test.describe('session log hub', () => {
     ).toBeVisible()
     await expect(row).toBeHidden()
 
-    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.reload({ waitUntil: 'networkidle' })
     await expect(
       page.getByRole('searchbox', { name: 'Search sessions' })
     ).toHaveValue('no-such-session')
