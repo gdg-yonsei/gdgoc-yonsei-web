@@ -172,28 +172,32 @@ Object.defineProperty(globalThis, 'IntersectionObserver', {
   value: IntersectionObserverMock,
 })
 
-Object.defineProperty(globalThis.HTMLElement.prototype, 'scrollTo', {
-  writable: true,
-  value: vi.fn(),
-})
-
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
 })
 
-// jsdom lacks modal dialogs; mirror the browser's open attribute and close event.
-const dialogPrototype = (globalThis.HTMLDialogElement ?? globalThis.HTMLElement)
-  .prototype
+// DB 테스트는 node 환경에서 돌아 DOM이 없다(tests/helpers/d1-test-db.ts).
+if (globalThis.HTMLElement) {
+  Object.defineProperty(globalThis.HTMLElement.prototype, 'scrollTo', {
+    writable: true,
+    value: vi.fn(),
+  })
 
-if (typeof dialogPrototype.showModal !== 'function') {
-  dialogPrototype.showModal = function showModal(this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  dialogPrototype.show = dialogPrototype.showModal
-  dialogPrototype.close = function close(this: HTMLDialogElement) {
-    if (!this.hasAttribute('open')) return
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
+  // jsdom lacks modal dialogs; mirror the browser's open attribute and close event.
+  const dialogPrototype = (
+    globalThis.HTMLDialogElement ?? globalThis.HTMLElement
+  ).prototype
+
+  if (typeof dialogPrototype.showModal !== 'function') {
+    dialogPrototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    }
+    dialogPrototype.show = dialogPrototype.showModal
+    dialogPrototype.close = function close(this: HTMLDialogElement) {
+      if (!this.hasAttribute('open')) return
+      this.removeAttribute('open')
+      this.dispatchEvent(new Event('close'))
+    }
   }
 }

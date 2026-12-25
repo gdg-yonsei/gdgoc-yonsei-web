@@ -1,16 +1,9 @@
-import {
-  boolean,
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  text,
-  timestamp,
-} from 'drizzle-orm/pg-core'
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { authJson, timestamp } from '@/db/columns'
 import { authSessions } from '@/db/schema/auth-sessions'
 import { users } from '@/db/schema/users'
 
-// 필드 이름은 Better Auth getAuthTables() 모델과 같아야 한다. string[]은 PG 배열, json은 jsonb다.
+// 필드 이름은 Better Auth getAuthTables() 모델과 같아야 한다. 배열과 json은 JSON 문자열로 저장한다(authJson).
 // 사용자 삭제 시 발급 토큰·동의 기록도 함께 지운다.
 
 const id = () =>
@@ -18,66 +11,73 @@ const id = () =>
     .primaryKey()
     .$defaultFn(() => crypto.randomUUID())
 
-export const jwks = pgTable('jwks', {
+export const jwks = sqliteTable('jwks', {
   id: id(),
   publicKey: text('publicKey').notNull(),
   privateKey: text('privateKey').notNull(),
-  createdAt: timestamp('createdAt', { mode: 'date' }).notNull(),
-  expiresAt: timestamp('expiresAt', { mode: 'date' }),
+  createdAt: timestamp('createdAt').notNull(),
+  expiresAt: timestamp('expiresAt'),
   alg: text('alg'),
   crv: text('crv'),
 })
 
 /** 등록된 MCP 클라이언트(DCR 또는 CIMD로 등록). */
-export const oauthClient = pgTable(
+export const oauthClient = sqliteTable(
   'oauth_client',
   {
     id: id(),
     clientId: text('clientId').notNull().unique(),
     clientSecret: text('clientSecret'),
     clientDiscoveryId: text('clientDiscoveryId'),
-    disabled: boolean('disabled').default(false),
-    skipConsent: boolean('skipConsent'),
-    enableEndSession: boolean('enableEndSession'),
+    disabled: integer('disabled', { mode: 'boolean' }).default(false),
+    skipConsent: integer('skipConsent', { mode: 'boolean' }),
+    enableEndSession: integer('enableEndSession', { mode: 'boolean' }),
     subjectType: text('subjectType'),
-    scopes: text('scopes').array(),
-    clientCredentialsScopes: text('clientCredentialsScopes').array(),
+    scopes: authJson('scopes').$type<string[]>(),
+    clientCredentialsScopes: authJson('clientCredentialsScopes').$type<
+      string[]
+    >(),
     userId: text('userId').references(() => users.id, {
       onDelete: 'cascade',
     }),
-    createdAt: timestamp('createdAt', { mode: 'date' }),
-    updatedAt: timestamp('updatedAt', { mode: 'date' }),
+    createdAt: timestamp('createdAt'),
+    updatedAt: timestamp('updatedAt'),
     name: text('name'),
     uri: text('uri'),
     icon: text('icon'),
-    contacts: text('contacts').array(),
+    contacts: authJson('contacts').$type<string[]>(),
     tos: text('tos'),
     policy: text('policy'),
     softwareId: text('softwareId'),
     softwareVersion: text('softwareVersion'),
     softwareStatement: text('softwareStatement'),
-    redirectUris: text('redirectUris').array().notNull(),
-    postLogoutRedirectUris: text('postLogoutRedirectUris').array(),
+    redirectUris: authJson('redirectUris').$type<string[]>().notNull(),
+    postLogoutRedirectUris: authJson('postLogoutRedirectUris').$type<
+      string[]
+    >(),
     backchannelLogoutUri: text('backchannelLogoutUri'),
-    backchannelLogoutSessionRequired: boolean(
-      'backchannelLogoutSessionRequired'
+    backchannelLogoutSessionRequired: integer(
+      'backchannelLogoutSessionRequired',
+      { mode: 'boolean' }
     ),
     tokenEndpointAuthMethod: text('tokenEndpointAuthMethod'),
     applicationType: text('applicationType'),
     jwks: text('jwks'),
     jwksUri: text('jwksUri'),
-    grantTypes: text('grantTypes').array(),
-    responseTypes: text('responseTypes').array(),
-    requirePKCE: boolean('requirePKCE'),
-    dpopBoundAccessTokens: boolean('dpopBoundAccessTokens').default(false),
+    grantTypes: authJson('grantTypes').$type<string[]>(),
+    responseTypes: authJson('responseTypes').$type<string[]>(),
+    requirePKCE: integer('requirePKCE', { mode: 'boolean' }),
+    dpopBoundAccessTokens: integer('dpopBoundAccessTokens', {
+      mode: 'boolean',
+    }).default(false),
     referenceId: text('referenceId'),
-    metadata: jsonb('metadata'),
+    metadata: authJson('metadata'),
   },
   (table) => [index('oauth_client_userId_idx').on(table.userId)]
 )
 
 /** 토큰을 발급받을 수 있는 보호 리소스(`/api/mcp`). `scripts/prepare-auth.ts`가 빌드 전에 만든다. */
-export const oauthResource = pgTable('oauth_resource', {
+export const oauthResource = sqliteTable('oauth_resource', {
   id: id(),
   identifier: text('identifier').notNull().unique(),
   name: text('name').notNull(),
@@ -85,19 +85,19 @@ export const oauthResource = pgTable('oauth_resource', {
   refreshTokenTtl: integer('refreshTokenTtl'),
   signingAlgorithm: text('signingAlgorithm'),
   signingKeyId: text('signingKeyId'),
-  allowedScopes: text('allowedScopes').array(),
-  customClaims: jsonb('customClaims'),
-  dpopBoundAccessTokensRequired: boolean(
-    'dpopBoundAccessTokensRequired'
-  ).default(false),
-  disabled: boolean('disabled').default(false),
-  createdAt: timestamp('createdAt', { mode: 'date' }),
-  updatedAt: timestamp('updatedAt', { mode: 'date' }),
+  allowedScopes: authJson('allowedScopes').$type<string[]>(),
+  customClaims: authJson('customClaims'),
+  dpopBoundAccessTokensRequired: integer('dpopBoundAccessTokensRequired', {
+    mode: 'boolean',
+  }).default(false),
+  disabled: integer('disabled', { mode: 'boolean' }).default(false),
+  createdAt: timestamp('createdAt'),
+  updatedAt: timestamp('updatedAt'),
   policyVersion: integer('policyVersion'),
-  metadata: jsonb('metadata'),
+  metadata: authJson('metadata'),
 })
 
-export const oauthClientResource = pgTable(
+export const oauthClientResource = sqliteTable(
   'oauth_client_resource',
   {
     id: id(),
@@ -107,8 +107,8 @@ export const oauthClientResource = pgTable(
     resourceId: text('resourceId')
       .notNull()
       .references(() => oauthResource.identifier, { onDelete: 'cascade' }),
-    metadata: jsonb('metadata'),
-    createdAt: timestamp('createdAt', { mode: 'date' }),
+    metadata: authJson('metadata'),
+    createdAt: timestamp('createdAt'),
   },
   (table) => [
     index('oauth_client_resource_clientId_idx').on(table.clientId),
@@ -117,7 +117,7 @@ export const oauthClientResource = pgTable(
 )
 
 /** 리프레시 토큰. 회전(rotation) 시 재사용 감지 정보도 함께 저장한다. */
-export const oauthRefreshToken = pgTable(
+export const oauthRefreshToken = sqliteTable(
   'oauth_refresh_token',
   {
     id: id(),
@@ -133,19 +133,19 @@ export const oauthRefreshToken = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     referenceId: text('referenceId'),
     authorizationCodeId: text('authorizationCodeId'),
-    resources: text('resources').array(),
-    requestedUserInfoClaims: text('requestedUserInfoClaims').array(),
-    expiresAt: timestamp('expiresAt', { mode: 'date' }).notNull(),
-    createdAt: timestamp('createdAt', { mode: 'date' }).notNull(),
-    revoked: timestamp('revoked', { mode: 'date' }),
-    rotatedAt: timestamp('rotatedAt', { mode: 'date' }),
+    resources: authJson('resources').$type<string[]>(),
+    requestedUserInfoClaims: authJson('requestedUserInfoClaims').$type<
+      string[]
+    >(),
+    expiresAt: timestamp('expiresAt').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    revoked: timestamp('revoked'),
+    rotatedAt: timestamp('rotatedAt'),
     rotationReplayResponse: text('rotationReplayResponse'),
-    rotationReplayExpiresAt: timestamp('rotationReplayExpiresAt', {
-      mode: 'date',
-    }),
-    authTime: timestamp('authTime', { mode: 'date' }),
-    confirmation: jsonb('confirmation'),
-    scopes: text('scopes').array().notNull(),
+    rotationReplayExpiresAt: timestamp('rotationReplayExpiresAt'),
+    authTime: timestamp('authTime'),
+    confirmation: authJson('confirmation'),
+    scopes: authJson('scopes').$type<string[]>().notNull(),
   },
   (table) => [
     index('oauth_refresh_token_clientId_idx').on(table.clientId),
@@ -157,7 +157,7 @@ export const oauthRefreshToken = pgTable(
   ]
 )
 
-export const oauthAccessToken = pgTable(
+export const oauthAccessToken = sqliteTable(
   'oauth_access_token',
   {
     id: id(),
@@ -171,16 +171,18 @@ export const oauthAccessToken = pgTable(
     userId: text('userId').references(() => users.id, { onDelete: 'cascade' }),
     referenceId: text('referenceId'),
     authorizationCodeId: text('authorizationCodeId'),
-    resources: text('resources').array(),
-    requestedUserInfoClaims: text('requestedUserInfoClaims').array(),
+    resources: authJson('resources').$type<string[]>(),
+    requestedUserInfoClaims: authJson('requestedUserInfoClaims').$type<
+      string[]
+    >(),
     refreshId: text('refreshId').references(() => oauthRefreshToken.id, {
       onDelete: 'cascade',
     }),
-    expiresAt: timestamp('expiresAt', { mode: 'date' }).notNull(),
-    createdAt: timestamp('createdAt', { mode: 'date' }).notNull(),
-    revoked: timestamp('revoked', { mode: 'date' }),
-    confirmation: jsonb('confirmation'),
-    scopes: text('scopes').array().notNull(),
+    expiresAt: timestamp('expiresAt').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    revoked: timestamp('revoked'),
+    confirmation: authJson('confirmation'),
+    scopes: authJson('scopes').$type<string[]>().notNull(),
   },
   (table) => [
     index('oauth_access_token_clientId_idx').on(table.clientId),
@@ -194,7 +196,7 @@ export const oauthAccessToken = pgTable(
 )
 
 /** 사용자가 클라이언트에 허락한 스코프(동의 화면 결과). */
-export const oauthConsent = pgTable(
+export const oauthConsent = sqliteTable(
   'oauth_consent',
   {
     id: id(),
@@ -203,11 +205,13 @@ export const oauthConsent = pgTable(
       .references(() => oauthClient.clientId, { onDelete: 'cascade' }),
     userId: text('userId').references(() => users.id, { onDelete: 'cascade' }),
     referenceId: text('referenceId'),
-    resources: text('resources').array(),
-    requestedUserInfoClaims: text('requestedUserInfoClaims').array(),
-    scopes: text('scopes').array().notNull(),
-    createdAt: timestamp('createdAt', { mode: 'date' }).notNull(),
-    updatedAt: timestamp('updatedAt', { mode: 'date' }).notNull(),
+    resources: authJson('resources').$type<string[]>(),
+    requestedUserInfoClaims: authJson('requestedUserInfoClaims').$type<
+      string[]
+    >(),
+    scopes: authJson('scopes').$type<string[]>().notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     index('oauth_consent_clientId_idx').on(table.clientId),
@@ -216,7 +220,7 @@ export const oauthConsent = pgTable(
 )
 
 /** 클라이언트 assertion 재사용 방지 기록. */
-export const oauthClientAssertion = pgTable('oauth_client_assertion', {
+export const oauthClientAssertion = sqliteTable('oauth_client_assertion', {
   id: id(),
-  expiresAt: timestamp('expiresAt', { mode: 'date' }).notNull(),
+  expiresAt: timestamp('expiresAt').notNull(),
 })

@@ -14,6 +14,9 @@ export default defineConfig({
       'next/root-params': fileURLToPath(
         new URL('./tests/mocks/next-root-params.ts', import.meta.url)
       ),
+      'cloudflare:workers': fileURLToPath(
+        new URL('./tests/mocks/cloudflare-workers.ts', import.meta.url)
+      ),
     },
   },
   test: {
@@ -22,7 +25,7 @@ export default defineConfig({
     setupFiles: ['./vitest.setup.ts'],
     // The cold Next module graph can exceed Vitest's 5s default when isolated workers start together.
     testTimeout: 15_000,
-    // PGlite(WASM Postgres)를 띄우는 beforeEach가 병렬 실행 부하에서 10초 기본값을 넘는다.
+    // 로컬 D1(workerd)을 띄우는 beforeEach가 병렬 실행 부하에서 10초 기본값을 넘는다.
     hookTimeout: 30_000,
     coverage: {
       provider: 'v8',

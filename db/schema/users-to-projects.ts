@@ -1,10 +1,11 @@
 import { users } from '@/db/schema/users'
 import { projects } from '@/db/schema/projects'
-import { pgTable, primaryKey, text, uuid } from 'drizzle-orm/pg-core'
+import { primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { uuid } from '@/db/columns'
 import { relations } from 'drizzle-orm'
 
 /** 프로젝트 참가자. (사용자, 프로젝트) 조합당 한 행. */
-export const usersToProjects = pgTable(
+export const usersToProjects = sqliteTable(
   'users_to_projects',
   {
     userId: text('user_id')

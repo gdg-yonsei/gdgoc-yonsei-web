@@ -1,66 +1,8 @@
-// dotenv는 호출자가 읽어야 e2e가 운영 DB 설정을 물려받지 않는다.
-// tsx 시드·e2e에서도 가져오므로 server-only 대신 env-core를 쓴다.
-import { drizzle } from 'drizzle-orm/postgres-js'
-import postgres from 'postgres'
+// 앱이 쓰는 DB. Worker의 D1 바인딩 `DB`에 연결한다. Vitest는 `cloudflare:workers`를 tests/mocks의 대체물로 바꾸고,
+// Node 스크립트는 이 파일 대신 `db/client.ts`의 `createDatabase`에 로컬 D1을 넘긴다.
+import { env } from 'cloudflare:workers'
+import { createDatabase } from '@/db/client'
 
-import * as accountsSchema from './schema/accounts'
-import * as authSessionsSchema from './schema/auth-sessions'
-import * as authenticatorsSchema from './schema/authenticators'
-import * as generationsSchema from './schema/generations'
-import * as partsSchema from './schema/parts'
-import * as projectsSchema from './schema/projects'
-import * as projectsToTagsSchema from './schema/projects-to-tags'
-import * as sessionsSchema from './schema/sessions'
-import * as tagsSchema from './schema/tags'
-import * as usersSchema from './schema/users'
-import * as usersToPartsSchema from './schema/users-to-parts'
-import * as usersToProjectsSchema from './schema/users-to-projects'
-import * as verificationTokensSchema from './schema/verification-tokens'
-import * as externalParticipantsSchema from './schema/external-participants'
-import * as userToSessionSchema from './schema/user-to-session'
-import * as oauthSchema from './schema/oauth'
-import * as mcpAuditLogSchema from './schema/mcp-audit-log'
-import * as mcpImageUploadSchema from './schema/mcp-image-upload'
-import * as announcementsSchema from './schema/announcements'
-import * as analyticsSchema from './schema/analytics'
-import { getDatabaseEnv } from '@/lib/server/env-core'
+export const db = createDatabase(env.DB)
 
-const databaseEnv = getDatabaseEnv()
-
-// postgres-js는 기본적으로 쿼리 값에 `undefined`가 있으면 오류를 낸다. SQL NULL로 보내게 한다.
-const client = postgres(databaseEnv.AUTH_DRIZZLE_URL, {
-  transform: {
-    undefined: null,
-  },
-})
-
-export const db = drizzle(client, {
-  schema: {
-    ...accountsSchema,
-    ...authSessionsSchema,
-    ...authenticatorsSchema,
-    ...generationsSchema,
-    ...partsSchema,
-    ...projectsSchema,
-    ...projectsToTagsSchema,
-    ...sessionsSchema,
-    ...tagsSchema,
-    ...usersSchema,
-    ...usersToPartsSchema,
-    ...usersToProjectsSchema,
-    ...verificationTokensSchema,
-    ...externalParticipantsSchema,
-    ...userToSessionSchema,
-    ...oauthSchema,
-    ...mcpAuditLogSchema,
-    ...mcpImageUploadSchema,
-    ...announcementsSchema,
-    ...analyticsSchema,
-  },
-})
-
-export type Database = typeof db
-
-export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0]
-
-export type DbExecutor = Database | Transaction
+export type { Database } from '@/db/client'
