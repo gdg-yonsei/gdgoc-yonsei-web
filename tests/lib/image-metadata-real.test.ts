@@ -100,6 +100,26 @@ describe('stripImageMetadata on real encoder output', () => {
     expect(after.width).toBe(before.width)
   })
 
+  // 이미 올라간 객체를 훑는 정리(images/maintenance.ts)는 뺀 결과가 원본과 다를 때만 다시 쓴다.
+  // 한 번 뺀 파일을 다시 처리해도 바뀌지 않아야 두 번 돌려도 같은 객체를 또 쓰지 않는다.
+  it.each([
+    ['JPEG', () => still().withMetadata({ orientation: 6 }).jpeg()],
+    ['JPEG without an orientation', () => still().jpeg()],
+    ['PNG', () => still().withMetadata({ orientation: 8 }).png()],
+    ['WebP', () => still().withMetadata({ orientation: 6 }).webp()],
+    ['animated WebP', () => animated().webp({ loop: 0 })],
+    ['AVIF', () => still().avif()],
+  ])(
+    'changes nothing when %s is stripped a second time',
+    async (_name, encode) => {
+      const original = await encode().toBuffer()
+      const once = await strip(original)
+
+      expect(once.equals(original)).toBe(false)
+      expect((await strip(once)).equals(once)).toBe(true)
+    }
+  )
+
   it('leaves an animated GIF byte for byte the same', async () => {
     const gif = await animated().gif().toBuffer()
     expect(await strip(gif)).toEqual(gif)
