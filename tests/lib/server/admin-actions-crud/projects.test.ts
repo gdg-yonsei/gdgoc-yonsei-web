@@ -80,7 +80,10 @@ vi.mock('@/db', () => ({
 
 // 태그를 맞추는 문장은 services/project-tags.test.ts가 D1로 검증한다.
 vi.mock('@/lib/server/services/admin/project-tags', () => ({
-  projectTagStatements: vi.fn(async () => []),
+  saveWithProjectTags: vi.fn(
+    async (_id: string, _tags: string[], statements: unknown[]) =>
+      Promise.all(statements)
+  ),
 }))
 
 // 새 이미지의 R2 객체 확인은 services/image-verify.test.ts가 검증한다. 여기서는 통과시킨다.
