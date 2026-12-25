@@ -133,13 +133,14 @@ async function evictOldest(count: number, now: Date): Promise<number> {
 /**
  * 등록 하나가 들어갈 자리가 있는지 답한다. 승인되지 않은 DCR 등록이 상한에 닿으면 한 시간 넘은 것 가운데
  * 가장 오래된 것을 지워 자리를 만들고, 만들 수 없으면 false다. 운영은 단일 인스턴스라 개수를 메모리에 기억해,
- * 상한에 못 미치는 동안은 1분에 한 번만 센다.
+ * 상한에 못 미치는 동안은 1분에 한 번만 센다. 함께 들어온 등록이 모두 같은 개수를 보고 통과하지 않게 하나씩 본다.
  */
 export function createRegistrationGate() {
   let counted: { count: number; at: number } | null = null
   let refusedUntil = 0
+  let previous: Promise<unknown> = Promise.resolve()
 
-  return async function makeRoom(now = new Date()): Promise<boolean> {
+  async function check(now: Date): Promise<boolean> {
     const at = now.getTime()
     if (at < refusedUntil) return false
     if (
@@ -162,6 +163,12 @@ export function createRegistrationGate() {
     }
     counted = { count: count + 1, at }
     return true
+  }
+
+  return function makeRoom(now = new Date()): Promise<boolean> {
+    const result = previous.then(() => check(now))
+    previous = result.catch(() => undefined)
+    return result
   }
 }
 

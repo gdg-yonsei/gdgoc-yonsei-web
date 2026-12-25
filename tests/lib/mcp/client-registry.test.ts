@@ -217,6 +217,18 @@ describe('the cap on unapproved dynamic registrations', () => {
     expect(await remaining('fill-')).toHaveLength(3)
   })
 
+  // 서버를 켠 직후 등록이 몰리면 모두 같은 개수를 세고 상한을 넘겨 통과할 수 있었다.
+  it('counts once for registrations that arrive together', async () => {
+    await fill(3, daysAgo(1))
+    const makeRoom = createRegistrationGate()
+    queryLog.length = 0
+
+    await expect(
+      Promise.all(Array.from({ length: 20 }, () => makeRoom(NOW)))
+    ).resolves.toEqual(Array.from({ length: 20 }, () => true))
+    expect(queryLog).toHaveLength(1)
+  })
+
   it('deletes the oldest unapproved registration to make room when the cap is reached', async () => {
     await fill(MAX_UNAPPROVED_DCR_CLIENTS, daysAgo(1))
     // 승인된 클라이언트와 CIMD 클라이언트는 세지도 지우지도 않는다.
