@@ -11,12 +11,30 @@ const CLIENT_HEADER = 'x-forwarded-for'
 
 const digest = (value: string) => createHash('sha256').update(value).digest()
 
+/** 표기가 달라도 같은 주소면 같은 값. IPv6는 줄여 쓴 방법이 여럿이고, IPv4도 `::ffff:1.2.3.4`로 적을 수 있다. */
+function canonical(address: string): string | null {
+  const version = isIP(address)
+  if (!version) return null
+  try {
+    return new URL(`http://[${version === 4 ? '::ffff:' : ''}${address}]`)
+      .hostname
+  } catch {
+    return null
+  }
+}
+
 /**
- * Traefik은 믿지 않는 상대가 보낸 X-Forwarded-For를 지우고 접속한 주소를 적는다. Cloudflare는 거기에 자기에게 접속한 주소(옛
- * 서버)를 덧붙인다. 그래서 방문자는 언제나 끝에서 두 번째다. 그보다 앞의 값은 방문자가 지어낸 것일 수 있어 보지 않는다.
+ * Traefik은 자기에게 접속한 주소를 X-Forwarded-For의 끝에 적는다. 그 앞의 값은 방문자가 지어낸 것일 수 있어 보지 않는다.
+ * Cloudflare는 Worker에 넘기기 전에 자기에게 접속한 주소(옛 서버)를 덧붙이지 않는다. 2026-12-25에 시험 배포에서 쟀다. 보낸
+ * 값이 그대로 오고, 보내지 않으면 없다. 문서에 없는 동작이라 덧붙인 모양도 받도록, 옛 서버의 주소가 아닌 마지막 값을 쓴다.
  */
 function forwardedClient(headers: Headers): string | null {
-  const address = headers.get(CLIENT_HEADER)?.split(',').at(-2)?.trim()
+  const oldServer = canonical(headers.get('cf-connecting-ip') ?? '')
+  const address = headers
+    .get(CLIENT_HEADER)
+    ?.split(',')
+    .map((entry) => entry.trim())
+    .findLast((entry) => !oldServer || canonical(entry) !== oldServer)
   return address && isIP(address) ? address : null
 }
 
