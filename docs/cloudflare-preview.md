@@ -25,15 +25,18 @@ npx wrangler r2 bucket create gdgoc-yonsei-preview-response-store
 npx cf d1 migrations apply <새 D1의 ID> --dir drizzle
 ```
 
-만든 데이터를 넣는다. `wrangler`는 설정 파일의 폴더에 있는 로컬 D1만 읽으므로 시드한 상태를 임시 폴더로 복사한다. 이력 표 두 개는 빼야 한다.
-로컬에서 로그인해 본 적이 있으면 그 계정도 들어 있으므로, 먼저 `rm -r .cloudflare/state`로 비우고 시드한다.
+만든 데이터를 넣는다. `wrangler`는 설정 파일의 폴더에 있는 로컬 D1만 읽으므로 시드한 상태를 임시 폴더로 복사한다. 원격 D1은 외래 키를 문장마다
+검사하므로 부모 표부터 차례로 내보낸다. 로컬에서 로그인해 본 적이 있으면 그 계정도 들어 있으므로, 먼저 `rm -r .cloudflare/state`로 비우고 시드한다.
 
 ```bash
 pnpm db:migrate && pnpm db:seed
 W=$(mktemp -d) && mkdir -p "$W/.wrangler/state" && cp -R .cloudflare/state/v3 "$W/.wrangler/state/v3"
 echo '{"name":"seed","compatibility_date":"2026-12-20","d1_databases":[{"binding":"DB","database_name":"gdgoc-yonsei-db","database_id":"a21fb5b9-8fef-44dd-a120-e1651c6ada52"}]}' > "$W/wrangler.json"
-npx wrangler d1 export gdgoc-yonsei-db --local --no-schema --cwd "$W" --output "$W/seed.sql"
-grep -vE '^INSERT INTO "(d1_migrations|sqlite_sequence)"' "$W/seed.sql" > "$W/data.sql"
+for t in generations tags user analytics_sessions parts projects sessions analytics_page_views \
+  analytics_events projects_to_tags users_to_parts users_to_projects userToSession; do
+  npx wrangler d1 export gdgoc-yonsei-db --local --no-schema --table "$t" --cwd "$W" --output "$W/$t.sql" || break
+  cat "$W/$t.sql" >> "$W/data.sql"
+done
 npx wrangler d1 execute gdgoc-yonsei-db-preview --remote --yes --file "$W/data.sql"
 ```
 
