@@ -7,7 +7,9 @@ import { mcpActionRequest } from '@/db/schema/mcp-action-request'
 import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
 import { oauthClient, oauthConsent } from '@/db/schema/oauth'
 import { parts } from '@/db/schema/parts'
+import { sessions } from '@/db/schema/sessions'
 import { users, type Role } from '@/db/schema/users'
+import { usersToParts } from '@/db/schema/users-to-parts'
 import { getGymsTestDb } from '@/tests/helpers/gyms-test-db'
 
 vi.mock('@/db', async () => ({ db: (await getGymsTestDb()).db }))
@@ -150,6 +152,22 @@ async function requestApproval(
   )
   if (!result.ok) throw new Error(result.message)
   return result.data.requestId
+}
+
+/** 확정 화면이 폼에 넣는, 지금 보이는 대상의 지문. */
+async function shownFor(actor: Actor, requestId: string) {
+  const listed = await listActionRequests(actor, ALL_TOOLS)
+  return listed.find((request) => request.id === requestId)?.shown ?? ''
+}
+
+/** 화면을 열어 바로 확정한다. */
+async function confirm(actor: Actor, requestId: string) {
+  return confirmActionRequest(
+    actor,
+    requestId,
+    await shownFor(actor, requestId),
+    ALL_TOOLS
+  )
 }
 
 beforeAll(async () => {
@@ -309,7 +327,7 @@ describe('calling an approval, role or delete tool through MCP', () => {
       input: z.object({ n: z.number() }),
       confirmation: {
         action: 'deleteSession',
-        check: async () => ok({ name: 'x' }),
+        check: async () => ok({ id: '1', name: 'x', createdAt: null }),
       },
       run: async () => ok({}),
     })
@@ -366,9 +384,11 @@ describe('confirming a request on the website', () => {
     const pending = await addUser('UNVERIFIED')
     const requestId = await requestApproval(lead, pending, 'core')
 
+    const shown = await shownFor(webActor(lead.id), requestId)
+
     const results = await Promise.all([
-      confirmActionRequest(webActor(lead.id), requestId, ALL_TOOLS),
-      confirmActionRequest(webActor(lead.id), requestId, ALL_TOOLS),
+      confirmActionRequest(webActor(lead.id), requestId, shown, ALL_TOOLS),
+      confirmActionRequest(webActor(lead.id), requestId, shown, ALL_TOOLS),
     ])
 
     expect(results.filter((result) => result.ok)).toHaveLength(1)
@@ -400,29 +420,32 @@ describe('confirming a request on the website', () => {
 
     const others = await requestApproval(lead, pending)
     await expect(
-      confirmActionRequest(webActor(otherLead.id), others, ALL_TOOLS)
+      confirm(webActor(otherLead.id), others)
     ).resolves.toMatchObject({ ok: false, code: 'NOT_FOUND' })
 
     await db
       .update(mcpActionRequest)
       .set({ expiresAt: new Date(Date.now() - 1000) })
       .where(eq(mcpActionRequest.id, others))
-    await expect(
-      confirmActionRequest(webActor(lead.id), others, ALL_TOOLS)
-    ).resolves.toMatchObject({ ok: false, code: 'NOT_FOUND' })
+    await expect(confirm(webActor(lead.id), others)).resolves.toMatchObject({
+      ok: false,
+      code: 'NOT_FOUND',
+    })
 
     const rejected = await requestApproval(lead, pending)
     await expect(
       rejectActionRequest(webActor(lead.id), rejected)
     ).resolves.toMatchObject({ ok: true })
-    await expect(
-      confirmActionRequest(webActor(lead.id), rejected, ALL_TOOLS)
-    ).resolves.toMatchObject({ ok: false, code: 'NOT_FOUND' })
+    await expect(confirm(webActor(lead.id), rejected)).resolves.toMatchObject({
+      ok: false,
+      code: 'NOT_FOUND',
+    })
 
     for (const id of [crypto.randomUUID(), 'not-a-uuid']) {
-      await expect(
-        confirmActionRequest(webActor(lead.id), id, ALL_TOOLS)
-      ).resolves.toMatchObject({ ok: false, code: 'NOT_FOUND' })
+      await expect(confirm(webActor(lead.id), id)).resolves.toMatchObject({
+        ok: false,
+        code: 'NOT_FOUND',
+      })
     }
 
     expect(await roleOf(pending.id)).toBe('UNVERIFIED')
@@ -439,7 +462,7 @@ describe('confirming a request on the website', () => {
     await db.update(users).set({ role: 'MEMBER' }).where(eq(users.id, lead.id))
 
     await expect(
-      confirmActionRequest(webActor(lead.id, 'MEMBER'), requestId, ALL_TOOLS)
+      confirm(webActor(lead.id, 'MEMBER'), requestId)
     ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
 
     expect(await roleOf(pending.id)).toBe('UNVERIFIED')
@@ -447,9 +470,10 @@ describe('confirming a request on the website', () => {
       (await auditOf(lead.id)).find((row) => row.tool === 'approve_member')
     ).toMatchObject({ outcome: 'error', errorCode: 'FORBIDDEN' })
     // 실패한 요청도 다시 쓸 수 없다.
-    await expect(
-      confirmActionRequest(webActor(lead.id), requestId, ALL_TOOLS)
-    ).resolves.toMatchObject({ ok: false, code: 'NOT_FOUND' })
+    await expect(confirm(webActor(lead.id), requestId)).resolves.toMatchObject({
+      ok: false,
+      code: 'NOT_FOUND',
+    })
   })
 
   it('only takes a website sign-in, never an MCP token', async () => {
@@ -457,9 +481,10 @@ describe('confirming a request on the website', () => {
     const pending = await addUser('UNVERIFIED')
     const requestId = await requestApproval(lead, pending)
 
-    await expect(
-      confirmActionRequest(mcpActor(lead.id), requestId, ALL_TOOLS)
-    ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
+    await expect(confirm(mcpActor(lead.id), requestId)).resolves.toMatchObject({
+      ok: false,
+      code: 'FORBIDDEN',
+    })
     await expect(
       rejectActionRequest(mcpActor(lead.id), requestId)
     ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
@@ -482,7 +507,7 @@ describe('confirming a request on the website', () => {
       .returning({ id: mcpActionRequest.id })
 
     await expect(
-      confirmActionRequest(webActor(lead.id), request!.id, ALL_TOOLS)
+      confirm(webActor(lead.id), request!.id)
     ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
     expect(await roleOf(pending.id)).toBe('UNVERIFIED')
   })
@@ -537,6 +562,133 @@ describe('the list of requests on the website', () => {
     expect(await listActionRequests(webActor(otherLead.id), ALL_TOOLS)).toEqual(
       []
     )
+  })
+
+  // 심어 둔 글을 따르는 AI가 삭제를 요청한 뒤, 확정 없이 되는 update_part로 이름을 무해하게 바꿀 수 있다.
+  it('says that an AI tool edited the target and still shows what it is', async () => {
+    const { db } = await getGymsTestDb()
+    const lead = await addUser('LEAD')
+    const [generation] = await db
+      .insert(generations)
+      .values({ name: '12th', startDate: '2026-09-01' })
+      .returning({ id: generations.id })
+    const [part] = await db
+      .insert(parts)
+      .values({ name: 'Web', generationsId: generation!.id })
+      .returning({ id: parts.id })
+    const partId = part!.id
+    await db.insert(usersToParts).values([
+      { partId, userId: lead.id },
+      { partId, userId: (await addUser('MEMBER')).id },
+    ])
+    await callTool(mcpActor(lead.id), 'delete_part', { partId })
+    const before = await listActionRequests(webActor(lead.id), ALL_TOOLS)
+    expect(before[0]).toMatchObject({
+      editedByTool: false,
+      target: {
+        ok: true,
+        data: { id: String(partId), name: 'Web', counts: { members: 2 } },
+      },
+    })
+
+    const renamed = await callTool(mcpActor(lead.id), 'update_part', {
+      partId,
+      name: 'temp test (empty)',
+    })
+    expect(renamed.isError).toBeFalsy()
+
+    const [request] = await listActionRequests(webActor(lead.id), ALL_TOOLS)
+    expect(request).toMatchObject({
+      editedByTool: true,
+      target: { ok: true, data: { counts: { members: 2 } } },
+    })
+    // 이름을 바꾸기 전에 열어 둔 화면으로는 확정되지 않는다.
+    await expect(
+      confirmActionRequest(
+        webActor(lead.id),
+        request!.id,
+        before[0]!.shown!,
+        ALL_TOOLS
+      )
+    ).resolves.toMatchObject({ ok: false, code: 'CONFLICT' })
+    expect(await db.$count(parts, eq(parts.id, partId))).toBe(1)
+  })
+
+  it('shows what tells two sessions with the same name apart', async () => {
+    const { db } = await getGymsTestDb()
+    const lead = await addUser('LEAD', 'Session author')
+    const [generation] = await db
+      .insert(generations)
+      .values({ name: '13th', startDate: '2026-09-01' })
+      .returning({ id: generations.id })
+    const [part] = await db
+      .insert(parts)
+      .values({ name: 'Cloud', generationsId: generation!.id })
+      .returning({ id: parts.id })
+    const rows = await db
+      .insert(sessions)
+      .values(
+        [1, 8].map((day) => ({
+          name: 'Weekly',
+          nameKo: '정기 세션',
+          partId: part!.id,
+          authorId: lead.id,
+          startAt: new Date(Date.UTC(2026, 9, day, 19)),
+        }))
+      )
+      .returning({ id: sessions.id, startAt: sessions.startAt })
+    for (const { id } of rows) {
+      await callTool(mcpActor(lead.id), 'delete_session', { sessionId: id })
+    }
+
+    const listed = await listActionRequests(webActor(lead.id), ALL_TOOLS)
+
+    expect(listed.map(({ target }) => target)).toEqual(
+      rows.map(({ id, startAt }) => ({
+        ok: true,
+        data: expect.objectContaining({
+          id,
+          startAt,
+          name: 'Weekly',
+          part: 'Cloud',
+          generation: '13th',
+          author: 'Session author',
+        }),
+      }))
+    )
+    expect(listed[0]!.shown).not.toBe(listed[1]!.shown)
+  })
+
+  // 가입 대기자의 삭제를 확인하는 사이에 다른 LEAD가 그 사람을 승인했다.
+  it('does not run when the target changed after the page was opened, and keeps the request', async () => {
+    const { db } = await getGymsTestDb()
+    const lead = await addUser('LEAD')
+    const pending = await addUser('UNVERIFIED')
+    const requested = await requestConfirmation(
+      mcpActor(lead.id),
+      tool('delete_member'),
+      { userId: pending.id }
+    )
+    if (!requested.ok) throw new Error(requested.message)
+    const { requestId } = requested.data
+    const shown = await shownFor(webActor(lead.id), requestId)
+    await db
+      .update(users)
+      .set({ role: 'MEMBER' })
+      .where(eq(users.id, pending.id))
+
+    for (const stale of [shown, '']) {
+      await expect(
+        confirmActionRequest(webActor(lead.id), requestId, stale, ALL_TOOLS)
+      ).resolves.toMatchObject({ ok: false, code: 'CONFLICT' })
+    }
+    expect(await roleOf(pending.id)).toBe('MEMBER')
+
+    // 다시 열어 바뀐 값을 보고 확정하면 실행된다.
+    await expect(confirm(webActor(lead.id), requestId)).resolves.toMatchObject({
+      ok: true,
+    })
+    expect(await roleOf(pending.id)).toBeUndefined()
   })
 
   it('marks a request whose target is gone and leaves out expired or decided ones', async () => {
@@ -604,8 +756,9 @@ describe('disconnecting an MCP client', () => {
       )[0]?.status
     expect(await status(mine)).toBe('rejected')
     expect(await status(elsewhere!.id)).toBe('pending')
-    await expect(
-      confirmActionRequest(webActor(lead.id), mine, ALL_TOOLS)
-    ).resolves.toMatchObject({ ok: false, code: 'NOT_FOUND' })
+    await expect(confirm(webActor(lead.id), mine)).resolves.toMatchObject({
+      ok: false,
+      code: 'NOT_FOUND',
+    })
   })
 })

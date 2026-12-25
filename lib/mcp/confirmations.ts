@@ -9,7 +9,10 @@ import { generations } from '@/db/schema/generations'
 import { parts } from '@/db/schema/parts'
 import { projects } from '@/db/schema/projects'
 import { sessions } from '@/db/schema/sessions'
+import { userToSession } from '@/db/schema/user-to-session'
 import { users } from '@/db/schema/users'
+import { usersToParts } from '@/db/schema/users-to-parts'
+import { usersToProjects } from '@/db/schema/users-to-projects'
 import type { ConfirmationTarget } from '@/lib/mcp/registry'
 import { authorize, authorizeRole } from '@/lib/server/services/admin/authorize'
 import { authorizeAccess } from '@/lib/server/services/admin/authorize-access'
@@ -42,7 +45,13 @@ async function memberTarget(
   }
 
   const [member] = await db
-    .select({ name: users.name, email: users.email, role: users.role })
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      role: users.role,
+      createdAt: users.createdAt,
+    })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1)
@@ -92,20 +101,27 @@ export async function confirmDeleteGeneration(
   const authorization = authorize(actor, 'delete', 'generations')
   if (!authorization.ok) return authorization
 
+  const { generationId } = input
   const [generation] = await db
-    .select({ name: generations.name })
+    .select({ name: generations.name, createdAt: generations.createdAt })
     .from(generations)
-    .where(eq(generations.id, input.generationId))
+    .where(eq(generations.id, generationId))
     .limit(1)
-  return generation ? ok(generation) : fail('NOT_FOUND', NOT_FOUND)
+  if (!generation) return fail('NOT_FOUND', NOT_FOUND)
+  return ok({
+    ...generation,
+    id: String(generationId),
+    counts: {
+      parts: await db.$count(parts, eq(parts.generationsId, generationId)),
+      projects: await db.$count(
+        projects,
+        eq(projects.generationId, generationId)
+      ),
+    },
+  })
 }
 
-type GenerationScoped = {
-  name: string
-  nameKo?: string | null
-  generationId: number | null
-  generation: string | null
-}
+type GenerationScoped = ConfirmationTarget & { generationId: number | null }
 
 // 파트·프로젝트·세션 삭제는 역할 확인 → 대상 조회 → 기수 범위 확인 순이다. 권한 없는 요청은 ID가 있는지 알 수 없다.
 async function generationScopedTarget(
@@ -130,17 +146,24 @@ async function generationScopedTarget(
 
 export function confirmDeletePart(actor: Actor, input: { partId: number }) {
   return generationScopedTarget(actor, 'parts', async () => {
+    const { partId } = input
     const [part] = await db
       .select({
         name: parts.name,
         generationId: parts.generationsId,
         generation: generations.name,
+        createdAt: parts.createdAt,
       })
       .from(parts)
       .leftJoin(generations, eq(generations.id, parts.generationsId))
-      .where(eq(parts.id, input.partId))
+      .where(eq(parts.id, partId))
       .limit(1)
-    return part
+    if (!part) return undefined
+    const members = await db.$count(
+      usersToParts,
+      eq(usersToParts.partId, partId)
+    )
+    return { ...part, id: String(partId), counts: { members } }
   })
 }
 
@@ -155,12 +178,21 @@ export function confirmDeleteProject(
         nameKo: projects.nameKo,
         generationId: projects.generationId,
         generation: generations.name,
+        id: projects.id,
+        author: users.name,
+        createdAt: projects.createdAt,
       })
       .from(projects)
       .leftJoin(generations, eq(generations.id, projects.generationId))
+      .leftJoin(users, eq(users.id, projects.authorId))
       .where(eq(projects.id, input.projectId))
       .limit(1)
-    return project
+    if (!project) return undefined
+    const participants = await db.$count(
+      usersToProjects,
+      eq(usersToProjects.projectId, project.id)
+    )
+    return { ...project, counts: { participants } }
   })
 }
 
@@ -175,12 +207,23 @@ export function confirmDeleteSession(
         nameKo: sessions.nameKo,
         generationId: parts.generationsId,
         generation: generations.name,
+        id: sessions.id,
+        part: parts.name,
+        startAt: sessions.startAt,
+        author: users.name,
+        createdAt: sessions.createdAt,
       })
       .from(sessions)
       .leftJoin(parts, eq(parts.id, sessions.partId))
       .leftJoin(generations, eq(generations.id, parts.generationsId))
+      .leftJoin(users, eq(users.id, sessions.authorId))
       .where(eq(sessions.id, input.sessionId))
       .limit(1)
-    return session
+    if (!session) return undefined
+    const participants = await db.$count(
+      userToSession,
+      eq(userToSession.sessionId, session.id)
+    )
+    return { ...session, counts: { participants } }
   })
 }

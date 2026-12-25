@@ -101,6 +101,7 @@ export const memberTools = [
     description:
       'Updates a member profile. Send only the fields to change. Roles are changed with update_member_role. The login email cannot be changed through MCP.',
     scope: 'gyms:write',
+    annotations: { destructiveHint: true },
     gate: [{ action: 'put', resource: 'members' }],
     input: z.object({ memberId: z.string(), ...memberPatchFields }),
     run: (actor, { memberId, ...patch }) =>
@@ -183,6 +184,7 @@ export const profileTools = [
     description:
       'Updates your own profile. Send only the fields to change. sessionNotificationEmail turns new-session emails on or off. The login email cannot be changed through MCP.',
     scope: 'gyms:write',
+    annotations: { destructiveHint: true },
     gate: [{ action: 'put', resource: 'members' }],
     input: z.object({
       ...memberPatchFields,

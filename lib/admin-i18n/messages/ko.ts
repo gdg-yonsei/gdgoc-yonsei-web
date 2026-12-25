@@ -301,6 +301,10 @@ export const ko = {
   mcpRequestIrreversible: '삭제하면 되돌릴 수 없습니다.',
   mcpRequestDeleteGenerationNote:
     '이 기수의 파트와 프로젝트도 함께 삭제됩니다.',
+  mcpRequestStartsAt: '시작 시각',
+  mcpRequestOpenTarget: '상세 화면에서 확인하기',
+  mcpRequestEditedByTool:
+    '지난 24시간 안에 AI 도구가 이 대상을 수정했습니다. 이름이 바뀌었을 수 있으니 상세 화면에서 맞는 대상인지 확인하세요.',
   mcpRequestRoleNow: '현재 역할',
   mcpRequestRoleAfter: '바뀔 역할',
   mcpRequestFrom: '요청한 연결',
@@ -335,7 +339,7 @@ export const ko = {
   mcpGuideExample3: '내 프로필의 GitHub 아이디를 바꿔 줘.',
   mcpGuideManageTitle: '이미 연결했나요?',
   mcpGuideManageHint:
-    '내 계정을 쓰는 AI 도구와 그 도구가 한 작업을 확인하고, 필요 없는 연결은 끊을 수 있습니다.',
+    '내 계정을 쓰는 AI 도구와 그 도구가 한 작업을 확인하고, 필요 없는 연결은 끊을 수 있습니다. 다시 연결되지 않으면 AI 도구에 저장된 연결을 지우고 새로 추가하세요.',
   mcpGuideManageLink: '연결된 AI 도구 관리',
   announcement: '공지',
   announcements: '공지',

@@ -21,11 +21,17 @@ import {
   oauthConsent,
   oauthRefreshToken,
 } from '@/db/schema/oauth'
+import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
 
 /** 승인 없이 이만큼 지난 등록은 지운다. 연결을 끊은 클라이언트는 끊은 때부터 센다. */
 const UNUSED_CLIENT_TTL_MS = 30 * 24 * 60 * 60 * 1000
 /** 승인되지 않은 DCR 등록의 상한. */
 export const MAX_UNAPPROVED_DCR_CLIENTS = 1000
+/**
+ * 한 주소가 한 시간에 등록할 수 있는 수. 한 시간이 안 된 등록은 지우지 않으므로, 이것이 없으면 주소 몇 개로
+ * 상한을 채워 새 연결을 모두 막을 수 있다. 학교처럼 여럿이 주소 하나를 쓰는 곳을 생각해 넉넉히 둔다.
+ */
+export const REGISTRATIONS_PER_ADDRESS = MAX_UNAPPROVED_DCR_CLIENTS / 10
 /** 방금 등록한 클라이언트는 로그인·동의를 하는 중일 수 있어, 자리를 만들 때도 지우지 않는다. */
 const EVICTION_GRACE_MS = 60 * 60 * 1000
 /** 상한에 못 미칠 때 개수를 다시 세는 간격. 그 사이의 등록은 기억한 개수에 더하기만 한다. */
@@ -85,7 +91,7 @@ function unused(now: Date) {
 
 /**
  * 쓰이지 않은 채 30일이 지난 클라이언트를 지우고 지운 수를 돌려준다. 남아 있던 폐기·만료 토큰 행은 FK로 함께 지워진다.
- * 지워진 DCR 클라이언트로 다시 연결하면 `invalid_client`를 받고 앱이 새로 등록한다.
+ * 지워진 `client_id`를 저장해 둔 앱은 인가 화면에서 오류만 보게 되므로, 사용자가 앱에서 연결을 지우고 다시 추가해야 한다.
  */
 export async function pruneUnusedOauthClients(now: Date): Promise<number> {
   const removed = await db
@@ -159,3 +165,8 @@ export function createRegistrationGate() {
 }
 
 export const makeRoomForRegistration = createRegistrationGate()
+
+export const registrationsByAddress = createMemoryRateLimiter({
+  limit: REGISTRATIONS_PER_ADDRESS,
+  windowMs: 60 * 60 * 1000,
+})

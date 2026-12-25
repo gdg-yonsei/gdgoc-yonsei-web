@@ -119,6 +119,7 @@ export const projectTools = [
     description:
       'Updates a project you wrote (or any project in your generation for CORE/LEAD). Send only the fields to change; list fields replace the current lists when given.',
     scope: 'gyms:write',
+    annotations: { destructiveHint: true },
     gate: [{ action: 'put', resource: 'projects' }],
     input: z.object({
       projectId,

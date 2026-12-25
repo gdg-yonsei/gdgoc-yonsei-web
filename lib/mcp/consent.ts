@@ -113,17 +113,18 @@ export function metadataDocumentHost(clientId: string): string | null {
 
 const MAX_DISPLAY_NAME_LENGTH = 80
 
-/** 등록자가 정한 이름을 화면에 넣기 전에 제어·서식(방향 전환, 폭 없는) 문자를 빼고 길이를 줄인다. */
-export function displayClientName(
-  name: string | null | undefined
+/** 남이 정한 이름을 확인 화면에 넣기 전에 제어·서식(방향 전환, 폭 없는) 문자를 빼고 길이를 줄인다. */
+export function displayName(
+  name: string | null | undefined,
+  maxLength = MAX_DISPLAY_NAME_LENGTH
 ): string | null {
   const cleaned = (name ?? '')
     .replace(/[\p{Cc}\p{Cf}]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
   if (!cleaned) return null
-  return cleaned.length > MAX_DISPLAY_NAME_LENGTH
-    ? `${cleaned.slice(0, MAX_DISPLAY_NAME_LENGTH)}…`
+  return cleaned.length > maxLength
+    ? `${cleaned.slice(0, maxLength)}…`
     : cleaned
 }
 

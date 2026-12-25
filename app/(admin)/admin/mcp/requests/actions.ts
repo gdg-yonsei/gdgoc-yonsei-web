@@ -30,6 +30,7 @@ export async function decideMcpRequestAction(
   const t = getAdminMessages(await getAdminLocale())
   const requestId = formData.get('requestId')
   const decision = formData.get('decision')
+  const shown = formData.get('shown')
   if (
     typeof requestId !== 'string' ||
     (decision !== 'confirm' && decision !== 'reject')
@@ -40,7 +41,12 @@ export async function decideMcpRequestAction(
   // Server Action이므로 서비스의 캐시 무효화는 updateTag로 돈다(runWithRouteHandlerInvalidation으로 감싸지 않는다).
   const result =
     decision === 'confirm'
-      ? await confirmActionRequest(actor, requestId, ALL_TOOLS)
+      ? await confirmActionRequest(
+          actor,
+          requestId,
+          typeof shown === 'string' ? shown : '',
+          ALL_TOOLS
+        )
       : await rejectActionRequest(actor, requestId)
   if (!result.ok) {
     if (result.code === 'NOT_FOUND') return { error: t.mcpRequestGone }

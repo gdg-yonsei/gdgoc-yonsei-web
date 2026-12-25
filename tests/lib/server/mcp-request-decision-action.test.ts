@@ -32,6 +32,7 @@ const form = (decision: string, requestId = 'request-1') => {
   const data = new FormData()
   data.set('requestId', requestId)
   data.set('decision', decision)
+  data.set('shown', 'fingerprint')
   return data
 }
 
@@ -46,7 +47,9 @@ describe('MCP request decision action', () => {
     await expect(
       decideMcpRequestAction({ error: '' }, form('confirm'))
     ).rejects.toThrow('redirect')
-    expect(confirm).toHaveBeenCalledWith(me, 'request-1', ['tools'])
+    expect(confirm).toHaveBeenCalledWith(me, 'request-1', 'fingerprint', [
+      'tools',
+    ])
     expect(reject).not.toHaveBeenCalled()
     expect(redirect).toHaveBeenCalledWith('/en/admin/mcp/requests')
   })

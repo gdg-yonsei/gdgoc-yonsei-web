@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   canConnectMcp,
-  displayClientName,
+  displayName,
   hasSeveralRedirectTargets,
   metadataDocumentHost,
   oauthQueryString,
@@ -103,14 +103,12 @@ describe('metadataDocumentHost', () => {
   })
 })
 
-describe('displayClientName', () => {
+describe('displayName', () => {
   it('removes control and direction characters and trims long names', () => {
-    expect(displayClientName('Claude\u202E\u200B\n  Desktop')).toBe(
-      'Claude Desktop'
-    )
-    expect(displayClientName('n'.repeat(200))).toBe(`${'n'.repeat(80)}…`)
-    expect(displayClientName(' \u200B ')).toBeNull()
-    expect(displayClientName(null)).toBeNull()
+    expect(displayName('Claude\u202E\u200B\n  Desktop')).toBe('Claude Desktop')
+    expect(displayName('n'.repeat(200))).toBe(`${'n'.repeat(80)}…`)
+    expect(displayName(' \u200B ')).toBeNull()
+    expect(displayName(null)).toBeNull()
   })
 })
 

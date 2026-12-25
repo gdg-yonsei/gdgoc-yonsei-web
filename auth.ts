@@ -33,7 +33,7 @@ import {
   oauthRefreshToken,
   oauthResource,
 } from '@/db/schema/oauth'
-import { ipAddressOptions } from '@/lib/server/client-address'
+import { getClientAddress, ipAddressOptions } from '@/lib/server/client-address'
 import { getAuthEnv } from '@/lib/server/env-core'
 import {
   hasApprovedClient,
@@ -42,7 +42,10 @@ import {
   pendingRedirect,
 } from '@/lib/mcp/authorize-redirect'
 import { separateClientDiscovery } from '@/lib/mcp/client-discovery'
-import { makeRoomForRegistration } from '@/lib/mcp/client-registry'
+import {
+  makeRoomForRegistration,
+  registrationsByAddress,
+} from '@/lib/mcp/client-registry'
 import {
   registrationRejection,
   withLoopbackApplicationType,
@@ -151,6 +154,15 @@ export const auth = betterAuth({
         throw new APIError('BAD_REQUEST', {
           error: rejection.error,
           error_description: rejection.description,
+        })
+      }
+      const address =
+        (ctx.headers && getClientAddress(ctx.headers)) ?? 'unknown'
+      if (!registrationsByAddress.consume(address, 1)) {
+        throw new APIError('TOO_MANY_REQUESTS', {
+          error: 'temporarily_unavailable',
+          error_description:
+            'Too many registrations from this address. Try again in an hour.',
         })
       }
       // 승인되지 않은 등록이 상한에 닿았고 지울 만큼 오래된 것도 없으면 받지 않는다.

@@ -2,9 +2,11 @@
 // AI 클라이언트가 도구 결과에 심긴 글을 지시로 읽어도, 사람이 화면에서 대상을 보고 누르기 전에는 아무것도 바뀌지 않는다.
 import 'server-only'
 
+import { createHash } from 'node:crypto'
 import { and, asc, eq, gt, lt, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { mcpActionRequest } from '@/db/schema/mcp-action-request'
+import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
 import { clientNameOf, withAudit } from '@/lib/mcp/audit'
 import type {
   ConfirmationAction,
@@ -37,6 +39,20 @@ export const REQUEST_AUDIT_SUFFIX = ':request'
 
 const NOT_PENDING =
   'This request does not exist, has expired or was already decided.'
+const TARGET_CHANGED =
+  'The target changed after this page was opened. Reload the page and check it again.'
+/** 대상을 이 시간 안에 AI 도구로 고쳤으면 확정 화면이 알린다. */
+const RECENT_EDIT_MS = 24 * 60 * 60 * 1000
+/** 확정하기 전에 대상의 이름을 바꿔 다른 것처럼 보이게 할 수 있는 도구. */
+const EDIT_TOOLS: Record<ConfirmationAction, string> = {
+  approveMember: 'update_member',
+  changeMemberRole: 'update_member',
+  deleteMember: 'update_member',
+  deleteGeneration: 'update_generation',
+  deletePart: 'update_part',
+  deleteProject: 'update_project',
+  deleteSession: 'update_session',
+}
 const WEB_ONLY = 'Requests are confirmed on the GYMS website.'
 
 export type ConfirmationRequired = {
@@ -58,6 +74,34 @@ export type PendingActionRequest = {
   expiresAt: Date
   /** 지금 로그인한 사람의 권한으로 다시 확인한 결과. 실패면 확정할 수 없다. */
   target: ServiceResult<ConfirmationTarget>
+  /** 확정할 때 함께 보내는, 화면에 보인 대상의 지문. 확정할 수 없는 요청은 null이다. */
+  shown: string | null
+  /** 최근에 AI 도구로 대상을 고친 적이 있는지. 이름이 요청할 때와 다를 수 있다. */
+  editedByTool: boolean
+}
+
+/** 화면에 보인 대상의 지문. 확정할 때 다시 읽은 값과 비교한다. 참가자 수처럼 저절로 바뀌는 값은 뺀다. */
+function targetFingerprint({ counts, ...shown }: ConfirmationTarget): string {
+  void counts
+  const entries = Object.entries(shown).sort(([a], [b]) => (a < b ? -1 : 1))
+  return createHash('sha256').update(JSON.stringify(entries)).digest('hex')
+}
+
+async function wasEditedByTool(
+  action: ConfirmationAction,
+  targetId: string,
+  now: Date
+): Promise<boolean> {
+  const edits = await db.$count(
+    mcpAuditLog,
+    and(
+      eq(mcpAuditLog.tool, EDIT_TOOLS[action]),
+      eq(mcpAuditLog.targetId, targetId),
+      eq(mcpAuditLog.outcome, 'ok'),
+      gt(mcpAuditLog.createdAt, new Date(now.getTime() - RECENT_EDIT_MS))
+    )
+  )
+  return edits > 0
 }
 
 /** 확정 화면에서 요청 하나가 놓이는 자리. `confirmUrl`의 앵커와 같아야 한다. */
@@ -191,6 +235,10 @@ export async function listActionRequests(
   for (const row of rows) {
     const tool = confirmable(tools, row.tool)
     const parsed = tool?.input.safeParse(row.input)
+    const target: ServiceResult<ConfirmationTarget> =
+      tool?.confirmation && parsed?.success
+        ? await tool.confirmation.check(actor, parsed.data)
+        : fail('VALIDATION', 'This request can no longer be run.')
     requests.push({
       id: row.id,
       tool: row.tool,
@@ -199,27 +247,56 @@ export async function listActionRequests(
       clientName: row.clientName,
       createdAt: row.createdAt,
       expiresAt: row.expiresAt,
-      target:
-        tool?.confirmation && parsed?.success
-          ? await tool.confirmation.check(actor, parsed.data)
-          : fail('VALIDATION', 'This request can no longer be run.'),
+      target,
+      shown: target.ok ? targetFingerprint(target.data) : null,
+      editedByTool:
+        target.ok &&
+        (await wasEditedByTool(
+          tool!.confirmation!.action,
+          target.data.id,
+          now
+        )),
     })
   }
   return requests
 }
 
+/** 화면에 보인 대상과 지금 대상이 다른지. 지금 할 수 없는 일은 실행이 이유를 알려 주므로 여기서 막지 않는다. */
+async function targetChanged(
+  actor: Actor,
+  requestId: string,
+  shown: string,
+  tools: ToolDefinition[],
+  now: Date
+): Promise<boolean> {
+  const [request] = await db
+    .select({ tool: mcpActionRequest.tool, input: mcpActionRequest.input })
+    .from(mcpActionRequest)
+    .where(and(eq(mcpActionRequest.id, requestId), isLive(actor.userId, now)))
+  const tool = request && confirmable(tools, request.tool)
+  const parsed = tool?.input.safeParse(request?.input)
+  if (!tool?.confirmation || !parsed?.success) return false
+  const target = await tool.confirmation.check(actor, parsed.data)
+  return target.ok && targetFingerprint(target.data) !== shown
+}
+
 /**
  * 본인의 살아 있는 요청을 확정하고 원래 도구를 실행한다. `actor`는 지금 DB 역할로 만든 웹 Actor여야 한다.
+ * `shown`은 화면에 보인 대상의 지문이다. 그사이 대상이 바뀌었으면 실행하지 않고 요청을 그대로 둔다.
  * 상태를 한 문장으로 바꾼 쪽만 실행하므로 두 번 눌러도 한 번만 실행된다. 실패해도 요청은 다시 쓸 수 없다.
  */
 export async function confirmActionRequest(
   actor: Actor,
   requestId: string,
+  shown: string,
   tools: ToolDefinition[],
   now = new Date()
 ): Promise<ServiceResult<unknown>> {
   if (actor.via !== 'web') return fail('FORBIDDEN', WEB_ONLY)
   if (!isUuid(requestId)) return fail('NOT_FOUND', NOT_PENDING)
+  if (await targetChanged(actor, requestId, shown, tools, now)) {
+    return fail('CONFLICT', TARGET_CHANGED)
+  }
 
   const [request] = await db
     .update(mcpActionRequest)

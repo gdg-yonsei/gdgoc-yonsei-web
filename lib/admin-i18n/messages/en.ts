@@ -308,6 +308,10 @@ export const en = {
   mcpRequestIrreversible: 'A deletion cannot be undone.',
   mcpRequestDeleteGenerationNote:
     'The parts and projects of this generation are deleted with it.',
+  mcpRequestStartsAt: 'Starts',
+  mcpRequestOpenTarget: 'Open its page to check',
+  mcpRequestEditedByTool:
+    'An AI tool edited this in the last 24 hours, so its name may have changed. Open its page and make sure it is the right one.',
   mcpRequestRoleNow: 'Current role',
   mcpRequestRoleAfter: 'New role',
   mcpRequestFrom: 'Requested through',
@@ -345,7 +349,7 @@ export const en = {
   mcpGuideExample3: 'Change the GitHub ID on my profile.',
   mcpGuideManageTitle: 'Already connected?',
   mcpGuideManageHint:
-    'See which AI tools can use your account, review what they did, and disconnect any of them.',
+    'See which AI tools can use your account, review what they did, and disconnect any of them. If a tool cannot reconnect, remove the saved connection in that tool and add it again.',
   mcpGuideManageLink: 'Manage connected AI tools',
   announcement: 'Announcement',
   announcements: 'Announcements',

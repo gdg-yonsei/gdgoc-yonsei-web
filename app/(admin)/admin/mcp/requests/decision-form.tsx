@@ -8,6 +8,8 @@ import {
   type McpRequestDecisionState,
 } from '@/app/(admin)/admin/mcp/requests/actions'
 import { useAdminI18n } from '@/app/components/admin/admin-i18n-provider'
+import { cn } from '@/lib/cn'
+import { useArmed } from '@/lib/hooks/use-armed'
 
 const initialState: McpRequestDecisionState = { error: '' }
 
@@ -22,6 +24,7 @@ function DecisionButtons({
 }) {
   const { pending } = useFormStatus()
   const { messages: t } = useAdminI18n()
+  const armed = useArmed()
 
   return (
     <div className={'flex flex-wrap items-center gap-2'}>
@@ -30,8 +33,15 @@ function DecisionButtons({
           type={'submit'}
           name={'decision'}
           value={'confirm'}
-          className={destructive ? 'admin-btn-danger' : 'admin-btn-primary'}
+          className={cn(
+            destructive ? 'admin-btn-danger' : 'admin-btn-primary',
+            !armed && 'cursor-not-allowed opacity-60'
+          )}
           disabled={pending}
+          aria-disabled={!armed}
+          onClick={(event) => {
+            if (!armed) event.preventDefault()
+          }}
           aria-label={`${t.mcpRequestConfirm}: ${label}`}
         >
           {t.mcpRequestConfirm}
@@ -53,13 +63,13 @@ function DecisionButtons({
 
 export default function DecisionForm({
   requestId,
-  canConfirm,
+  shown,
   destructive,
   label,
 }: {
   requestId: string
-  /** 대상이 없거나 권한이 바뀌어 실행할 수 없는 요청은 거절만 할 수 있다. */
-  canConfirm: boolean
+  /** 화면에 보인 대상의 지문. 대상이 없거나 권한이 바뀌어 실행할 수 없는 요청은 null이고 거절만 할 수 있다. */
+  shown: string | null
   destructive: boolean
   /** 보조 기기가 여러 요청의 버튼을 구분할 수 있게 붙이는 작업과 대상 이름. */
   label: string
@@ -72,13 +82,14 @@ export default function DecisionForm({
   return (
     <form action={formAction} className={'flex flex-col gap-2'}>
       <input type={'hidden'} name={'requestId'} value={requestId} />
+      {shown && <input type={'hidden'} name={'shown'} value={shown} />}
       {state.error ? (
         <p role={'alert'} className={'text-danger type-body-sm'}>
           {state.error}
         </p>
       ) : (
         <DecisionButtons
-          canConfirm={canConfirm}
+          canConfirm={shown !== null}
           destructive={destructive}
           label={label}
         />

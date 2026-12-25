@@ -95,6 +95,7 @@ export const partTools = [
     description:
       'Updates a part. Send only the fields to change; member lists replace the current Primary/Secondary members when given, and need the version from the get_part call the lists are based on. Unless you are a LEAD, you can only add approved members who share one of your generations or who belong to no generation yet; current members can stay.',
     scope: 'gyms:write',
+    annotations: { destructiveHint: true },
     gate: [{ action: 'put', resource: 'parts' }],
     input: z
       .object({

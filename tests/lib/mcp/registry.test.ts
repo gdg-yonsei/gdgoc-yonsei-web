@@ -95,4 +95,18 @@ describe('MCP tool visibility', () => {
       expect(tool.confirmation, tool.name).toBeUndefined()
     }
   })
+
+  // 기본값은 관리 도구만 true다. 빠뜨리면 이 표시를 보는 클라이언트가 묻지 않고 덮어쓰거나 지울 수 있다.
+  it('marks every write tool that overwrites or removes something as destructive', () => {
+    const marked = ALL_TOOLS.filter(
+      (tool) => tool.scope === 'gyms:write' && tool.annotations?.destructiveHint
+    ).map((tool) => tool.name)
+    const expected = ALL_TOOLS.filter(
+      (tool) =>
+        tool.scope === 'gyms:write' &&
+        /^(update|remove|unregister)_/.test(tool.name)
+    ).map((tool) => tool.name)
+    expect(expected).toContain('update_part')
+    expect(marked.sort()).toEqual(expected.sort())
+  })
 })

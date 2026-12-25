@@ -66,6 +66,7 @@ export const generationTools = [
     description:
       'Updates a generation (LEAD only). Send only the fields to change.',
     scope: 'gyms:write',
+    annotations: { destructiveHint: true },
     gate: [{ action: 'put', resource: 'generations' }],
     input: z.object({
       generationId,

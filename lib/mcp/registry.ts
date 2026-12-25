@@ -25,15 +25,33 @@ export type ConfirmationAction =
   | 'deleteProject'
   | 'deleteSession'
 
-/** 확정 화면에 보이는 대상. 모두 지금 DB에서 읽은 값이거나 스키마가 고정한 값이다. */
+/**
+ * 확정 화면에 보이는 대상. 모두 지금 DB에서 읽은 값이거나 스키마가 고정한 값이다. 이름은 겹칠 수 있고 같은
+ * 토큰의 `update_*`로 먼저 바꿀 수도 있어, 이름 말고도 대상을 알아볼 값을 함께 둔다.
+ */
 export type ConfirmationTarget = {
+  id: string
   name: string
   nameKo?: string | null
   /** 대상이 속한 기수 이름. */
   generation?: string | null
+  /** 세션이 속한 파트 이름. */
+  part?: string | null
+  /** 세션 시작 시각(서울 벽시계). */
+  startAt?: Date | null
+  /** 프로젝트·세션을 만든 사람의 이름. */
+  author?: string | null
   email?: string
   role?: Role
   nextRole?: Role
+  createdAt: Date | null
+  /** 지우면 함께 사라지는 것의 수. */
+  counts?: {
+    members?: number
+    participants?: number
+    parts?: number
+    projects?: number
+  }
 }
 
 // zod input의 설명은 MCP 도구 문서로 공개된다.
@@ -45,6 +63,10 @@ export type ToolDefinition<S extends z.ZodType = z.ZodType> = {
   /** 이 중 하나라도 역할상 가능(소유권 무시)하면 도구 목록에 노출한다. */
   gate: Array<{ action: ActionType; resource: ResourceType }>
   input: S
+  /**
+   * 있던 값을 덮어쓰거나 지우는 쓰기 도구는 `destructiveHint: true`로 둔다. 기본값은 관리 도구만 true라서,
+   * 이 값을 보고 사용자에게 물을지 정하는 클라이언트가 묻지 않고 실행할 수 있다.
+   */
   annotations?: ToolAnnotations
   /**
    * 결과에 외부인(사이트 방문자, 승인 전 가입자)이 쓴 글이 섞여 나오면 어떤 값인지 영어로 적는다.

@@ -183,6 +183,7 @@ export const sessionTools = [
     description:
       'Updates a session. Send only the fields to change; participantIds and contentImages replace the current lists when given. The hosting part must stay in the same generation.',
     scope: 'gyms:write',
+    annotations: { destructiveHint: true },
     gate: [{ action: 'put', resource: 'sessions' }],
     input: z.object({
       sessionId,
@@ -236,6 +237,7 @@ export const sessionTools = [
     title: 'Cancel session registration',
     description: 'Cancels your registration for a session that has not ended.',
     scope: 'gyms:write',
+    annotations: { destructiveHint: true },
     gate: [{ action: 'get', resource: 'sessionsPage' }],
     input: z.object({ sessionId }),
     run: (actor, input) => unregisterFromSession(actor, input.sessionId),
@@ -246,6 +248,7 @@ export const sessionTools = [
     title: 'Remove session participant',
     description: 'Removes a participant from a session you wrote or manage.',
     scope: 'gyms:write',
+    annotations: { destructiveHint: true },
     gate: [{ action: 'put', resource: 'sessions' }],
     input: z.object({ sessionId, userId: z.string().max(MAX_ID_LENGTH) }),
     run: (actor, input) =>

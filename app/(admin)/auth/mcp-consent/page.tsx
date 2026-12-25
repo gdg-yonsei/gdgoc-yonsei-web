@@ -12,7 +12,7 @@ import { getAdminLocale } from '@/lib/admin-i18n/server'
 import { getUserRole } from '@/lib/server/fetcher/admin/get-user-role'
 import {
   canConnectMcp,
-  displayClientName,
+  displayName,
   metadataDocumentHost,
   oauthQueryString,
   redirectDestination,
@@ -95,7 +95,7 @@ export default async function McpConsentPage({
     <ConsentCard>
       <ConsentForm
         locale={locale}
-        clientName={displayClientName(client?.name)}
+        clientName={displayName(client?.name)}
         destination={destination}
         metadataHost={metadataDocumentHost(clientId)}
         requestedScopes={requestedScopes}
