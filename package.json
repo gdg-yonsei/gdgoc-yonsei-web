@@ -22,10 +22,9 @@
     "perf:instant": "node scripts/verify-instant-navigation.mjs",
     "perf:budget": "node scripts/check-performance-budget.mjs",
     "format": "prettier -w .",
-    "db:push": "drizzle-kit generate && drizzle-kit migrate",
+    "db:push": "pnpm db:generate && pnpm db:migrate",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
-    "db:studio": "drizzle-kit studio",
+    "db:migrate": "tsx scripts/migrate-local.ts",
     "db:seed": "tsx scripts/seed-dev.ts",
     "auth:prepare": "tsx --conditions=react-server scripts/prepare-auth.ts",
     "email:dev": "email dev"

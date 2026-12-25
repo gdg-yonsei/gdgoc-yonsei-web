@@ -1,8 +1,4 @@
 import { defineConfig, devices } from '@playwright/test'
-import { assertDisposableDatabase } from './scripts/lib/disposable-database'
-
-// Global setup truncates tables and admin tests write through the app, so the entire run needs a disposable DB.
-assertDisposableDatabase(process.env.AUTH_DRIZZLE_URL, 'Playwright e2e')
 
 const port = Number(process.env.PORT ?? 3100)
 // WebAuthn rejects IP relying-party IDs, so passkey e2e uses the localhost hostname.

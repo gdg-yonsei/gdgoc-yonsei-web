@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { expect, type Browser } from '@playwright/test'
-import postgres from 'postgres'
 
 export const REDIRECT_URI = 'http://127.0.0.1:9999/callback'
 
@@ -219,9 +218,4 @@ export async function connectAs(
       return body.result
     },
   }
-}
-
-/** 감사 로그와 역할 변경 확인용. 일회용 DB 가드는 Playwright 설정이 이미 통과시켰다. */
-export function e2eDatabase() {
-  return postgres(process.env.AUTH_DRIZZLE_URL!, { max: 1 })
 }

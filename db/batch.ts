@@ -2,15 +2,13 @@
  * D1 쓰기 도구. D1에는 대화형 트랜잭션과 행 잠금이 없고, `db.batch`가 한 트랜잭션으로 실행되는 유일한 단위다.
  * 읽은 뒤 쓰는 사이에 다른 쓰기가 끼어들 수 있으므로, 읽고 정한 조건은 batch 안에서 `guard`로 다시 확인한다.
  */
-import { getTableColumns, sql, type SQL } from 'drizzle-orm'
+import { sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { db } from '@/db'
+import { insertChunks } from '@/db/rows'
 
 export type Statement = BatchItem<'sqlite'>
-
-/** 문장 하나에 넣을 수 있는 매개변수 수. */
-const MAX_BOUND_PARAMETERS = 100
 
 /** 문장을 순서대로 한 트랜잭션으로 실행한다. 하나라도 실패하면 모두 되돌려진다. */
 export function runBatch(statements: readonly Statement[]) {
@@ -39,13 +37,8 @@ export function insertAll<Table extends SQLiteTable>(
   table: Table,
   rows: readonly Table['$inferInsert'][]
 ) {
-  const perStatement = Math.floor(
-    MAX_BOUND_PARAMETERS / Object.keys(getTableColumns(table)).length
-  )
-  return Array.from({ length: Math.ceil(rows.length / perStatement) }, (_, i) =>
-    db
-      .insert(table)
-      .values(rows.slice(i * perStatement, (i + 1) * perStatement))
+  return insertChunks(table, rows).map((chunk) =>
+    db.insert(table).values(chunk)
   )
 }
 

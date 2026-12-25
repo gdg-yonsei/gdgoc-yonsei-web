@@ -5,7 +5,8 @@ import {
   MEMBER_STORAGE_STATE,
   UNVERIFIED_STORAGE_STATE,
 } from '../setup/constants'
-import { connectAs, e2eDatabase, mcpRequest } from './helpers'
+import { openE2EDatabase } from '../setup/database'
+import { connectAs, mcpRequest } from './helpers'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -175,11 +176,12 @@ test.describe('GYMS MCP over OAuth', () => {
     const afterConfirm = await lead.call('get_session', { sessionId })
     expect(afterConfirm.isError).toBe(true)
 
-    const sql = e2eDatabase()
+    const database = await openE2EDatabase()
     try {
-      const rows = await sql<{ tool: string; outcome: string }[]>`
-        select tool, outcome from mcp_audit_log
-        where "targetId" = ${sessionId} order by "createdAt"`
+      const rows = await database.rows<{ tool: string; outcome: string }>(
+        `select tool, outcome from mcp_audit_log where "targetId" = ? order by "createdAt"`,
+        sessionId
+      )
       expect(rows.map((row) => row.tool)).toEqual([
         'create_session',
         'update_session',
@@ -188,7 +190,7 @@ test.describe('GYMS MCP over OAuth', () => {
       ])
       expect(rows.every((row) => row.outcome === 'ok')).toBe(true)
     } finally {
-      await sql.end()
+      await database.dispose()
     }
   })
 
@@ -217,13 +219,19 @@ test.describe('GYMS MCP over OAuth', () => {
     ])
     expect((await member.rawCall('tools/list')).status).toBe(200)
 
-    const sql = e2eDatabase()
+    const database = await openE2EDatabase()
+    const setRole = (role: string) =>
+      database.rows(
+        'update "user" set role = ? where id = ?',
+        role,
+        seeded.memberUserId
+      )
     try {
-      await sql`update "user" set role = 'UNVERIFIED' where id = ${seeded.memberUserId}`
+      await setRole('UNVERIFIED')
       expect((await member.rawCall('tools/list')).status).toBe(401)
     } finally {
-      await sql`update "user" set role = 'MEMBER' where id = ${seeded.memberUserId}`
-      await sql.end()
+      await setRole('MEMBER')
+      await database.dispose()
     }
   })
 

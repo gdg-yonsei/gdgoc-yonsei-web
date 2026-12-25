@@ -1,29 +1,40 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
-import postgres from 'postgres'
 import {
   MEMBER_STORAGE_STATE,
   UNVERIFIED_STORAGE_STATE,
 } from './setup/constants'
+import { openE2EDatabase } from './setup/database'
 
 test.describe('member', () => {
   test.use({ storageState: MEMBER_STORAGE_STATE })
 
   test('sees collected visits on every analytics tab', async ({ page }) => {
-    const sql = postgres(process.env.AUTH_DRIZZLE_URL!, { max: 1 })
+    const database = await openE2EDatabase()
+    const now = Date.now()
+    const yesterday = now - 24 * 60 * 60 * 1000
     const sessionId = randomUUID()
     const visitorId = randomUUID()
     try {
-      await sql`
-        insert into analytics_sessions (id, "visitorId", "startedAt", "lastSeenAt", "isNewVisitor", "isInternal",
+      await database.rows(
+        `insert into analytics_sessions (id, "visitorId", "startedAt", "lastSeenAt", "isNewVisitor", "isInternal",
           "landingPath", "referrerHost", channel, "deviceType", browser, os, country)
-        values (${sessionId}, ${visitorId}, now() at time zone 'utc' - interval '1 day', now() at time zone 'utc',
-          true, false, '/ko/e2e-analytics', 'google.com', 'Organic Search', 'mobile', 'Safari', 'iOS', 'KR')`
-      await sql`
-        insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale, title,
+        values (?, ?, ?, ?, true, false, '/ko/e2e-analytics', 'google.com', 'Organic Search', 'mobile', 'Safari',
+          'iOS', 'KR')`,
+        sessionId,
+        visitorId,
+        yesterday,
+        now
+      )
+      await database.rows(
+        `insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale, title,
           "engagementMs", "maxScrollPercent")
-        values (${randomUUID()}, ${sessionId}, ${visitorId}, now() at time zone 'utc' - interval '1 day', 1,
-          '/ko/e2e-analytics', 'ko', 'E2E 분석 | GDGoC Yonsei', 30000, 80)`
+        values (?, ?, ?, ?, 1, '/ko/e2e-analytics', 'ko', 'E2E 분석 | GDGoC Yonsei', 30000, 80)`,
+        randomUUID(),
+        sessionId,
+        visitorId,
+        yesterday
+      )
 
       await page.goto('/admin/analytics?range=7d')
       await expect(
@@ -57,8 +68,11 @@ test.describe('member', () => {
         'gdgoc-analytics-pages.csv'
       )
     } finally {
-      await sql`delete from analytics_sessions where id = ${sessionId}`
-      await sql.end()
+      await database.rows(
+        'delete from analytics_sessions where id = ?',
+        sessionId
+      )
+      await database.dispose()
     }
   })
 })

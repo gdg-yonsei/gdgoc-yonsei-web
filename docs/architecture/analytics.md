@@ -58,7 +58,7 @@ VACUUM FULL analytics_events, analytics_page_views, analytics_sessions;
 
 ## 테스트
 
-분석 SQL은 `tests/helpers/analytics-test-db.ts`(PGlite)로 실제 Postgres 문법을 검증한다. 이 헬퍼는 `drizzle/`에서 분석 테이블을 만드는 마이그레이션만 적용한다.
+분석 SQL은 `tests/helpers/d1-test-db.ts`가 띄우는 로컬 D1(Miniflare)에서 실제로 실행해 검증한다.
 
 ## 핵심 이벤트 추가
 

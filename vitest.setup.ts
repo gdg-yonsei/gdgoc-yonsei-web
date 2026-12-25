@@ -3,8 +3,6 @@ import { cleanup } from '@testing-library/react'
 import React from 'react'
 import { afterEach, vi } from 'vitest'
 
-process.env.AUTH_DRIZZLE_URL ??=
-  'postgres://postgres:postgres@localhost:5432/test'
 process.env.BETTER_AUTH_SECRET ??= 'test-secret-at-least-32-characters-long'
 process.env.GITHUB_CLIENT_ID ??= 'test-github-client-id'
 process.env.GITHUB_CLIENT_SECRET ??= 'test-github-client-secret'

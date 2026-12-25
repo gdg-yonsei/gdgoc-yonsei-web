@@ -1,8 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { ADMIN_STORAGE_STATE } from './setup/constants'
 import { readSeededData } from './helpers/read-seeded-data'
-import postgres from 'postgres'
-import { assertDisposableDatabase } from '../../scripts/lib/disposable-database'
+import { openE2EDatabase, slowReads } from './setup/database'
 import { setHiddenInputValue } from './admin-crud/helpers'
 
 async function ratio(locator: Locator, property = 'color', pseudo?: string) {
@@ -416,8 +415,6 @@ test.describe('admin loading and gallery accessibility', () => {
       page,
       baseURL,
     }) => {
-      const databaseURL = process.env.AUTH_DRIZZLE_URL
-      assertDisposableDatabase(databaseURL, 'e2e initial admin loading')
       await page.context().addCookies([
         {
           name: 'admin-locale',
@@ -427,11 +424,9 @@ test.describe('admin loading and gallery accessibility', () => {
           sameSite: 'Lax',
         },
       ])
-      const sql = postgres(databaseURL, { max: 1 })
-      const reserved = await sql.reserve()
+      const { d1, dispose } = await openE2EDatabase()
+      const restore = await slowReads(d1, 'user')
       try {
-        await reserved`BEGIN`
-        await reserved`LOCK TABLE "user" IN ACCESS EXCLUSIVE MODE`
         await page.goto(`/${locale}/admin/members`, { waitUntil: 'commit' })
         const status = page.getByRole('status')
         await expect(status).toBeVisible()
@@ -439,9 +434,8 @@ test.describe('admin loading and gallery accessibility', () => {
         await expect(status).toHaveAttribute('lang', locale)
         await expect(page.locator('#admin-theme-root')).toHaveCount(0)
       } finally {
-        await reserved`ROLLBACK`
-        reserved.release()
-        await sql.end()
+        await restore()
+        await dispose()
       }
       await expect(page.locator('#admin-theme-root')).toBeVisible()
       await expect(page.getByRole('status')).toHaveCount(0)
@@ -451,15 +445,11 @@ test.describe('admin loading and gallery accessibility', () => {
   test('a delayed admin response announces loading until content arrives', async ({
     page,
   }) => {
-    const databaseURL = process.env.AUTH_DRIZZLE_URL
-    assertDisposableDatabase(databaseURL, 'e2e loading-state verification')
     await page.goto('/admin/projects/create')
     await page.waitForLoadState('networkidle')
-    const sql = postgres(databaseURL, { max: 1 })
-    const reserved = await sql.reserve()
+    const { d1, dispose } = await openE2EDatabase()
+    const restore = await slowReads(d1, 'tags')
     try {
-      await reserved`BEGIN`
-      await reserved`LOCK TABLE tags IN ACCESS EXCLUSIVE MODE`
       await page.goto('/admin/projects/create', { waitUntil: 'commit' })
       await expect(
         page
@@ -468,9 +458,8 @@ test.describe('admin loading and gallery accessibility', () => {
           .first()
       ).toBeVisible()
     } finally {
-      await reserved`ROLLBACK`
-      reserved.release()
-      await sql.end()
+      await restore()
+      await dispose()
     }
     await expect(page.getByRole('button', { name: 'Submit' })).toBeVisible()
     await expect(
