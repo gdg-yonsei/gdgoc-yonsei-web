@@ -122,7 +122,7 @@ sequenceDiagram
   B->>P: GET /ko/session/25-26
   P->>DB: 기수 존재 확인 (HTML 요청만)
   P->>Pg: 통과
-  Pg-->>B: 정적 셸 즉시 전송 (빌드 시 prerender)
+  Pg-->>B: 정적 셸 즉시 전송 (첫 요청에서 그린 캐시)
   Pg->>Q: getSessionArchive(bucket)
   Q->>C: 캐시 조회 (태그·수명 포함)
   alt 캐시 적중
@@ -134,7 +134,7 @@ sequenceDiagram
   Pg-->>B: Suspense 경계 안 내용 스트리밍
 ```
 
-- `cacheComponents: true`라서 페이지 셸은 빌드 때 미리 만들고, 데이터 부분은 Suspense로 스트리밍한다.
+- `cacheComponents: true`다. 페이지는 빌드 때 만들지 않고 첫 요청에서 그려 캐시에 둔다. 데이터 부분은 Suspense로 스트리밍한다.
 - 공개 조회는 두 언어 값을 한 번에 읽어 캐시하므로 캐시 키에 언어가 없다. 태그는 언어별로 붙는다.
 - 세션은 "공개 시각"을 한 시간 단위 버킷으로 캐시 키에 넣어, 시간이 지나 공개되는 세션이 한 시간 안에 보이게 한다.
 - 존재하지 않는 기수·상세는 proxy가 DB로 먼저 확인해 진짜 404 상태 코드를 돌려준다(스트리밍 중에는 상태 코드를 바꿀 수 없다).
@@ -142,7 +142,8 @@ sequenceDiagram
   관리자 상세 화면도 승인된 사용자의 요청이면 같은 방식으로 확인한다. 어떤 라우트와도 맞지 않는 URL은 `app/global-not-found.tsx`가 맡는다.
 - API 라우트 핸들러(`/api/admin|auth|mcp|pulse/…`)는 proxy matcher에서 빠져 있다. Next는 proxy가 도는 요청의 본문을 핸들러보다
   먼저 메모리에 담으므로, proxy를 지나면 핸들러가 본문을 읽으며 거는 상한이 소용없다. `app/api`에 폴더를 더하면 `proxy.ts`의
-  matcher에도 더한다. 그 밖의 경로에서 담는 크기는 `proxyClientMaxBodySize`(2MB, 서버 액션 상한 1MB보다 조금 크게)로 줄였다.
+  matcher에도 더한다. 서버 액션의 본문은 1MB까지이고 넘으면 413으로 답한다
+  (`tests/e2e/request-limits.spec.ts`).
 
 ### 3-2. 관리자 쓰기 (내가 쓴 내용을 바로 보기)
 
