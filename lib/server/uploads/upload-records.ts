@@ -232,12 +232,13 @@ export async function pruneSettledUploads(before: Date) {
 }
 
 // 거절 객체를 지우지 못하면 거절로 닫지 않고 즉시 만료시켜 정리에서 재시도한다. 한도에는 계속 포함된다.
+// 완료 표시를 남기면 정리가 2일 뒤에야 가져가므로(claimExpiredUploads) 함께 지운다.
 export async function expireUploadNow(
   target: { id: string } | { objectKey: string }
 ) {
   await db
     .update(mcpImageUpload)
-    .set({ expiresAt: new Date() })
+    .set({ expiresAt: new Date(), completedAt: null })
     .where(
       'id' in target
         ? eq(mcpImageUpload.id, target.id)

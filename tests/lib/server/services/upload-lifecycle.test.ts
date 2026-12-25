@@ -45,6 +45,7 @@ import {
   UPLOAD_BYTES_PER_DAY,
   beginUpload,
   cleanUpAbandonedUploads,
+  rejectUpload,
 } from '@/lib/server/services/admin/images/lifecycle'
 import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
 import {
@@ -322,6 +323,17 @@ describe('MCP uploads', () => {
 
     await cleanUpAbandonedUploads(after(49 * HOUR))
     expect(r2.deleteImage).toHaveBeenCalledExactlyOnceWith(key)
+  })
+
+  // 메타데이터를 빼지 못해 거절한 원본이다. 완료로 적혀 있어도 이틀 동안 공개 주소에 두지 않는다.
+  it('soon retries a rejected upload whose object could not be deleted', async () => {
+    const key = await completedUpload()
+    r2.deleteImage.mockRejectedValueOnce(new Error('R2 timeout'))
+    await rejectUpload({ objectKey: key }, key)
+
+    await cleanUpAbandonedUploads(after(60 * 1000))
+    expect(r2.deleteImage).toHaveBeenCalledTimes(2)
+    expect((await recordOf(key))?.rejectedAt).not.toBeNull()
   })
 
   it('keeps a completed upload that was saved', async () => {
