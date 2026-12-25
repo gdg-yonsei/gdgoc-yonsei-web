@@ -229,6 +229,7 @@ describe(STRIP_METADATA_TASK, () => {
       unchanged: 1,
       notImage: 2,
       passes: 1,
+      failedPasses: 0,
       firstStartedAt: expect.any(Number),
       passStartedAt: expect.any(Number),
     })
@@ -323,7 +324,7 @@ describe(STRIP_METADATA_TASK, () => {
   })
 
   // 처음 돌기 직전에 예전 코드로 올라온 사진이다. 건너뛴 채 닫으면 다시 보지 않는다.
-  it('comes back a day later for the objects it skipped as recent, then closes', async () => {
+  it('comes back later for the objects it skipped as recent, then closes', async () => {
     putObject('projects/new.jpg', dirtyJpeg, {
       lastModified: ago(60 * MINUTE),
     })
@@ -339,15 +340,25 @@ describe(STRIP_METADATA_TASK, () => {
     expect((await taskOf(STRIP_METADATA_TASK))!.finishedAt).toBeNull()
     expect(await exifOf('projects/new.jpg')).toContain('SecretPhone')
 
-    // 다음 날에도 새로 올라온 사진이 있지만, 처음에 있던 것을 모두 봤으므로 닫는다.
-    const nextDay = new Date(startedAt.getTime() + DAY)
-    putObject('projects/newer.jpg', cleanPng, { lastModified: nextDay })
-    await runStoredImageMaintenance(nextDay)
+    // 배포가 겹치는 동안 예전 코드가 발급한 URL로 올라온 사진이다.
+    putObject('projects/overlap.jpg', dirtyJpeg, {
+      lastModified: new Date(startedAt.getTime() + 10 * MINUTE),
+    })
+    // 다음 날 R2가 한 번 실패한다. 최근 객체 때문에 여러 번 훑었어도 다시 시도한다.
+    fakeR2.replaceImage.mockRejectedValueOnce(new Error('R2 timeout'))
+    await runStoredImageMaintenance(new Date(startedAt.getTime() + DAY))
+    expect(await exifOf('projects/new.jpg')).toContain('SecretPhone')
+
+    // 그다음 날에도 새로 올라온 사진이 있지만, 첫 하루까지 올라온 것을 모두 봤으므로 닫는다.
+    const later = new Date(startedAt.getTime() + 2 * DAY)
+    putObject('projects/newer.jpg', cleanPng, { lastModified: later })
+    await runStoredImageMaintenance(later)
 
     expect(await exifOf('projects/new.jpg')).not.toContain('SecretPhone')
+    expect(await exifOf('projects/overlap.jpg')).not.toContain('SecretPhone')
     const task = await taskOf(STRIP_METADATA_TASK)
     expect(task!.finishedAt).not.toBeNull()
-    expect(task!.result).toMatchObject({ rewritten: 1, recent: 1 })
+    expect(task!.result).toMatchObject({ rewritten: 2, recent: 1 })
   })
 
   it('does not load an object over the size cap into memory', async () => {
@@ -509,9 +520,12 @@ describe(STRIP_METADATA_TASK, () => {
     await runStoredImageMaintenance(new Date(startedAt.getTime() + DAY))
 
     expect(await exifOf('projects/a.jpg')).not.toContain('SecretPhone')
+
+    // 다시 쓴 객체는 최근 객체로 보인다. 하루 더 훑어 남은 것이 없으면 닫는다.
+    await runStoredImageMaintenance(new Date(startedAt.getTime() + 2 * DAY))
     const task = await taskOf(STRIP_METADATA_TASK)
     expect(task!.finishedAt).not.toBeNull()
-    expect(task!.result).toMatchObject({ rewritten: 1, passes: 2 })
+    expect(task!.result).toMatchObject({ passes: 3, failedPasses: 1 })
   })
 
   it('closes after three passes when an object keeps failing', async () => {
@@ -554,7 +568,9 @@ describe(DELETE_ORPHANS_TASK, () => {
     putObject('users/gone-member/old.png', cleanPng, veryOld)
     putObject('users/legacy-flat.png', cleanPng, veryOld)
     // 최근 사진: 저장 중이거나 만료 정리가 맡고 있을 수 있다.
-    putObject('users/m2/recent.png', cleanPng, { lastModified: ago(6 * DAY) })
+    putObject('users/m2/recent.png', cleanPng, {
+      lastModified: ago(23 * 60 * MINUTE),
+    })
     // 닫히지 않은 업로드 기록이 있는 사진.
     putObject('users/m2/open.png', cleanPng, veryOld)
     await testDb.current!.db.insert(mcpImageUpload).values({
@@ -602,6 +618,7 @@ describe(DELETE_ORPHANS_TASK, () => {
       usersReferenced: 2,
       deleted: 3,
       passes: 1,
+      failedPasses: 0,
     })
   })
 

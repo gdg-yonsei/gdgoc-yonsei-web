@@ -56,10 +56,13 @@ const ORPHAN_BATCH = 50
 export const MAX_REWRITE_BYTES = 32 * 1024 * 1024
 /** 업로드 URL이 살아 있거나 폼이 열려 있을 수 있는 최근 객체는 다시 쓰지 않는다. 하루가 지난 뒤에 다시 훑어 처리한다. */
 const RECENT_MS = 24 * 60 * 60 * 1000
-/** 이보다 새 객체는 쓰이지 않아도 지우지 않는다. 저장 중이거나 만료 정리가 맡고 있을 수 있다. */
-const ORPHAN_MIN_AGE_MS = 7 * 24 * 60 * 60 * 1000
-/** 실패했거나 그사이 바뀐 객체가 있으면 다음 실행에서 처음부터 다시 한다. 이 횟수만큼 해도 남으면 닫는다. */
-const MAX_PASSES = 3
+/**
+ * 이보다 새 객체는 쓰이지 않아도 지우지 않는다. 기록 없이 올린 뒤 아직 저장하지 않았을 수 있다. 만료 정리가 웹
+ * 업로드를 기다리는 시간과 같다. 기록이 있는 업로드는 나이와 관계없이 만료 정리에 맡긴다.
+ */
+const ORPHAN_MIN_AGE_MS = 24 * 60 * 60 * 1000
+/** 실패했거나 그사이 바뀐 객체가 있으면 다음 실행에서 처음부터 다시 한다. 그런 훑기가 이만큼 되면 닫는다. */
+const MAX_FAILED_PASSES = 3
 
 type Counts = Record<string, number>
 type Lease = { cursor: string | null; counts: Counts; leaseUntil: Date }
@@ -165,23 +168,25 @@ function startPass(lease: Lease, now: Date) {
 /**
  * 한 번 훑기가 끝났을 때. 남은 객체가 없으면 닫는다. 있으면 닫지 않고 cursor를 비워 다음 실행(하루 뒤)이
  * 처음부터 다시 하게 한다. 이미 고친 객체는 다시 훑어도 바뀌지 않는다.
- * - 실패(`failed`)했거나 처리하는 사이 바뀐(`changed`) 객체: R2 오류는 대부분 일시적이다. MAX_PASSES번 훑어도
- *   남으면 매일 버킷 전체를 읽지 않도록 닫는다.
- * - 최근이라 건너뛴(`recent`) 객체: 처음 시작한 때부터 하루가 지난 뒤에 시작한 훑기가 한 번 끝나면, 처음에
- *   있던 객체는 모두 본 것이다. 그 뒤에 올라온 것은 올릴 때 메타데이터를 뺐다.
+ * - 실패(`failed`)했거나 처리하는 사이 바뀐(`changed`) 객체: R2 오류는 대부분 일시적이다. 그런 훑기가
+ *   MAX_FAILED_PASSES번이 되면 매일 버킷 전체를 읽지 않도록 닫는다. 최근 객체 때문에 다시 훑은 것은 세지 않는다.
+ * - 최근이라 건너뛴(`recent`) 객체: 처음 시작한 때부터 이틀이 지난 뒤에 시작한 훑기가 한 번 끝나면, 첫 하루까지
+ *   올라온 객체는 모두 본 것이다(배포가 겹치는 동안 예전 코드로 올린 것까지). 그 뒤의 것은 올릴 때 메타데이터를 뺐다.
  */
 async function finishPass(name: string, lease: Lease, clock: Clock) {
+  const { failed = 0, changed = 0, recent = 0 } = lease.counts
+  const { firstStartedAt = 0, passStartedAt = 0 } = lease.counts
   const passes = (lease.counts.passes ?? 0) + 1
-  const counts: Counts = { ...lease.counts, passes }
-  const { failed = 0, changed = 0, recent = 0 } = counts
-  const { firstStartedAt = 0, passStartedAt = 0 } = counts
+  const failedPasses =
+    (lease.counts.failedPasses ?? 0) + (failed + changed > 0 ? 1 : 0)
+  const counts: Counts = { ...lease.counts, passes, failedPasses }
   const retry =
-    (failed + changed > 0 && passes < MAX_PASSES) ||
-    (recent > 0 && passStartedAt - firstStartedAt < RECENT_MS)
+    (failed + changed > 0 && failedPasses < MAX_FAILED_PASSES) ||
+    (recent > 0 && passStartedAt - firstStartedAt < 2 * RECENT_MS)
 
   lease.cursor = null
   // 다시 훑을 때는 수를 처음부터 센다(마지막으로 훑은 결과가 남는다).
-  lease.counts = retry ? { passes, firstStartedAt } : counts
+  lease.counts = retry ? { passes, failedPasses, firstStartedAt } : counts
   if (!(await saveProgress(name, lease, clock, !retry))) return
 
   if (retry) {

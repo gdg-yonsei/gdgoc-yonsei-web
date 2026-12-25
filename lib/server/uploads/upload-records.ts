@@ -117,7 +117,9 @@ export async function markUploadCompleted(
         eq(mcpImageUpload.objectKey, objectKey),
         isNull(mcpImageUpload.completedAt),
         isNull(mcpImageUpload.rejectedAt),
-        isNull(mcpImageUpload.claimedAt)
+        isNull(mcpImageUpload.claimedAt),
+        // 거절한 업로드는 바로 만료시켜 둔다(`rejectUpload`). 같은 키로 다시 완료하지 못한다.
+        gt(mcpImageUpload.expiresAt, new Date())
       )
     )
     .returning({ id: mcpImageUpload.id })

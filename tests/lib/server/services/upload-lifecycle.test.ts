@@ -346,6 +346,8 @@ describe('MCP uploads', () => {
       { kind: 'presigned', objectKey: key, sizeBytes: 10, ttlMs: HOUR }
     )
     await rejectUpload({ objectKey: key }, key)
+    // 같은 토큰으로 다시 완료해 다시 쓰기를 되풀이시킬 수 없다.
+    await expect(markUploadCompleted(key)).resolves.toBe(false)
     await cleanUpAbandonedUploads(after(60 * 1000))
     expect((await recordOf(key))?.rejectedAt).toBeNull()
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { renderToString } from 'react-dom/server'
 
 const { decide } = vi.hoisted(() => ({ decide: vi.fn() }))
 vi.mock('@/app/(admin)/admin/mcp/requests/actions', () => ({
@@ -54,6 +55,22 @@ describe('MCP request decision form', () => {
       shown: 'fingerprint',
       decision: 'confirm',
     })
+  })
+
+  // 이 폼은 스크립트가 붙기 전에도 제출된다. 그때는 위의 대기가 걸리지 않는다.
+  it('cannot confirm before the page has hydrated', () => {
+    const html = renderToString(
+      <DecisionForm
+        requestId={'request-1'}
+        shown={'fingerprint'}
+        destructive
+        label={'Delete part, Web'}
+      />
+    )
+    const page = document.createElement('div')
+    page.innerHTML = html
+    expect(page.querySelector('button[value="confirm"]')).toBeDisabled()
+    expect(page.querySelector('button[value="reject"]')).toBeEnabled()
   })
 
   it('can reject at once, and offers only that when the request cannot run', async () => {

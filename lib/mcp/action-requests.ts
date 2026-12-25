@@ -3,7 +3,7 @@
 import 'server-only'
 
 import { createHash } from 'node:crypto'
-import { and, asc, eq, gt, lt, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, lt, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { mcpActionRequest } from '@/db/schema/mcp-action-request'
 import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
@@ -80,28 +80,36 @@ export type PendingActionRequest = {
   editedByTool: boolean
 }
 
-/** 화면에 보인 대상의 지문. 확정할 때 다시 읽은 값과 비교한다. 참가자 수처럼 저절로 바뀌는 값은 뺀다. */
+/**
+ * 화면에 보인 대상의 지문. 확정할 때 다시 읽은 값과 비교한다. 참가자 수는 신청으로 저절로 바뀌므로 빼고,
+ * 함께 지워지는 파트·프로젝트 수와 소속 멤버 수는 넣는다.
+ */
 function targetFingerprint({ counts, ...shown }: ConfirmationTarget): string {
-  void counts
-  const entries = Object.entries(shown).sort(([a], [b]) => (a < b ? -1 : 1))
+  const compared = { ...shown, ...counts, participants: undefined }
+  const entries = Object.entries(compared).sort(([a], [b]) => (a < b ? -1 : 1))
   return createHash('sha256').update(JSON.stringify(entries)).digest('hex')
 }
 
-async function wasEditedByTool(
-  action: ConfirmationAction,
-  targetId: string,
+const editKey = (tool: string, targetId: string) => `${tool} ${targetId}`
+
+/** 최근에 AI 도구로 고친 대상들(`editKey`). 대상 자신을 고친 것만 본다(속한 파트나 기수의 이름을 바꾼 것은 아니다). */
+async function recentToolEdits(
+  targetIds: string[],
   now: Date
-): Promise<boolean> {
-  const edits = await db.$count(
-    mcpAuditLog,
-    and(
-      eq(mcpAuditLog.tool, EDIT_TOOLS[action]),
-      eq(mcpAuditLog.targetId, targetId),
-      eq(mcpAuditLog.outcome, 'ok'),
-      gt(mcpAuditLog.createdAt, new Date(now.getTime() - RECENT_EDIT_MS))
+): Promise<ReadonlySet<string>> {
+  if (targetIds.length === 0) return new Set()
+  const edits = await db
+    .selectDistinct({ tool: mcpAuditLog.tool, targetId: mcpAuditLog.targetId })
+    .from(mcpAuditLog)
+    .where(
+      and(
+        inArray(mcpAuditLog.tool, Object.values(EDIT_TOOLS)),
+        inArray(mcpAuditLog.targetId, targetIds),
+        eq(mcpAuditLog.outcome, 'ok'),
+        gt(mcpAuditLog.createdAt, new Date(now.getTime() - RECENT_EDIT_MS))
+      )
     )
-  )
-  return edits > 0
+  return new Set(edits.map((edit) => editKey(edit.tool, edit.targetId!)))
 }
 
 /** 확정 화면에서 요청 하나가 놓이는 자리. `confirmUrl`의 앵커와 같아야 한다. */
@@ -249,16 +257,21 @@ export async function listActionRequests(
       expiresAt: row.expiresAt,
       target,
       shown: target.ok ? targetFingerprint(target.data) : null,
-      editedByTool:
-        target.ok &&
-        (await wasEditedByTool(
-          tool!.confirmation!.action,
-          target.data.id,
-          now
-        )),
+      editedByTool: false,
     })
   }
-  return requests
+
+  const edits = await recentToolEdits(
+    requests.flatMap(({ target }) => (target.ok ? [target.data.id] : [])),
+    now
+  )
+  return requests.map((request) => ({
+    ...request,
+    editedByTool:
+      request.target.ok &&
+      request.action !== null &&
+      edits.has(editKey(EDIT_TOOLS[request.action], request.target.data.id)),
+  }))
 }
 
 /** 화면에 보인 대상과 지금 대상이 다른지. 지금 할 수 없는 일은 실행이 이유를 알려 주므로 여기서 막지 않는다. */

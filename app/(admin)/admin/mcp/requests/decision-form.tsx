@@ -1,7 +1,7 @@
 'use client'
 
 /** 요청 하나의 확정·거절 버튼. 처리에 실패한 요청은 다시 쓸 수 없으므로 이유만 남기고 버튼을 치운다. */
-import { useActionState } from 'react'
+import { useActionState, useSyncExternalStore } from 'react'
 import { useFormStatus } from 'react-dom'
 import {
   decideMcpRequestAction,
@@ -12,6 +12,17 @@ import { cn } from '@/lib/cn'
 import { useArmed } from '@/lib/hooks/use-armed'
 
 const initialState: McpRequestDecisionState = { error: '' }
+
+const subscribeToNothing = () => () => undefined
+
+/** 스크립트가 붙었는지. 서버가 만든 HTML에서는 false다. */
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false
+  )
+}
 
 function DecisionButtons({
   canConfirm,
@@ -25,6 +36,8 @@ function DecisionButtons({
   const { pending } = useFormStatus()
   const { messages: t } = useAdminI18n()
   const armed = useArmed()
+  // Server Action 폼은 스크립트가 붙기 전에도 제출된다. 그동안은 아래의 대기가 걸리지 않으므로 버튼을 꺼 둔다.
+  const hydrated = useHydrated()
 
   return (
     <div className={'flex flex-wrap items-center gap-2'}>
@@ -37,7 +50,7 @@ function DecisionButtons({
             destructive ? 'admin-btn-danger' : 'admin-btn-primary',
             !armed && 'cursor-not-allowed opacity-60'
           )}
-          disabled={pending}
+          disabled={pending || !hydrated}
           aria-disabled={!armed}
           onClick={(event) => {
             if (!armed) event.preventDefault()

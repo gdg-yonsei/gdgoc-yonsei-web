@@ -109,7 +109,12 @@ export default async function McpRequestsPage() {
           description={t.mcpRequestsEmptyHint}
         />
       ) : (
-        <ul className={'flex flex-col gap-3'} aria-label={t.mcpRequests}>
+        // 하나를 처리해 목록이 줄면 모두 새로 그린다. 다음 요청의 버튼이 이미 켜진 채 누르던 자리로 올라오지 않게 한다.
+        <ul
+          key={requests.map((request) => request.id).join()}
+          className={'flex flex-col gap-3'}
+          aria-label={t.mcpRequests}
+        >
           {requests.map((request) => (
             <RequestCard
               key={request.id}

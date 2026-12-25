@@ -659,6 +659,33 @@ describe('the list of requests on the website', () => {
     expect(listed[0]!.shown).not.toBe(listed[1]!.shown)
   })
 
+  it('does not delete a generation that got more parts after the page was opened', async () => {
+    const { db } = await getGymsTestDb()
+    const lead = await addUser('LEAD')
+    const [generation] = await db
+      .insert(generations)
+      .values({ name: '14th', startDate: '2026-09-01' })
+      .returning({ id: generations.id })
+    const generationId = generation!.id
+    await callTool(mcpActor(lead.id), 'delete_generation', { generationId })
+    const [request] = await listActionRequests(webActor(lead.id), ALL_TOOLS)
+    expect(request!.target).toMatchObject({
+      data: { counts: { parts: 0, projects: 0 } },
+    })
+    await db
+      .insert(parts)
+      .values({ name: 'New part', generationsId: generationId })
+
+    await expect(
+      confirmActionRequest(
+        webActor(lead.id),
+        request!.id,
+        request!.shown!,
+        ALL_TOOLS
+      )
+    ).resolves.toMatchObject({ ok: false, code: 'CONFLICT' })
+  })
+
   // 가입 대기자의 삭제를 확인하는 사이에 다른 LEAD가 그 사람을 승인했다.
   it('does not run when the target changed after the page was opened, and keeps the request', async () => {
     const { db } = await getGymsTestDb()
