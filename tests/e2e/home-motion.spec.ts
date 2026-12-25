@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/test'
 
 /** anime.js's scroll observer ships this class name; no other code has it. */
 const ANIME_SIGNATURE = 'animejs-onscroll-debug'

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/test'
 
 /** Screens where the programs stack is active, including the room a real
     1366×768 laptop leaves below the browser chrome (1366×657). */

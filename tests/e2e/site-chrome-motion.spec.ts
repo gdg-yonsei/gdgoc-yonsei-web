@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/test'
 
 /** Site-wide chrome motion: CSS and View Transitions only, on every page. */
 test.describe('chrome motion', () => {

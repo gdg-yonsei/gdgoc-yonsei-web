@@ -1,8 +1,7 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from './helpers/test'
 import { ADMIN_STORAGE_STATE } from './setup/constants'
 import { readSeededData } from './helpers/read-seeded-data'
-import postgres from 'postgres'
-import { assertDisposableDatabase } from '../../scripts/lib/disposable-database'
+import { holdLateContent } from './helpers/held-stream'
 import { setHiddenInputValue } from './admin-crud/helpers'
 
 async function ratio(locator: Locator, property = 'color', pseudo?: string) {
@@ -98,7 +97,8 @@ for (const theme of ['light', 'dark'] as const) {
     test('filter count contrast remains readable after selection and hover', async ({
       page,
     }) => {
-      await page.goto('/en/project')
+      // 스크립트가 준비되기 전에 누르면 클릭이 사라진다. Worker는 화면을 Next보다 먼저 보여 줘 그 틈이 드러난다.
+      await page.goto('/en/project', { waitUntil: 'networkidle' })
       expect(
         (await ratio(page.getByRole('searchbox'), 'color', '::placeholder'))
           .ratio
@@ -247,7 +247,10 @@ for (const theme of ['light', 'dark'] as const) {
       page,
     }) => {
       const seeded = await readSeededData()
-      await page.goto(`/admin/generations/${seeded.generationId.toString()}`)
+      // 스크립트가 준비되기 전에 누르면 클릭이 사라진다. Worker는 화면을 Next보다 먼저 보여 줘 그 틈이 드러난다.
+      await page.goto(`/admin/generations/${seeded.generationId.toString()}`, {
+        waitUntil: 'networkidle',
+      })
       const trigger = page.getByRole('button', { name: /Delete/i }).first()
       await trigger.click()
       const dialog = page.getByRole('dialog')
@@ -416,8 +419,6 @@ test.describe('admin loading and gallery accessibility', () => {
       page,
       baseURL,
     }) => {
-      const databaseURL = process.env.AUTH_DRIZZLE_URL
-      assertDisposableDatabase(databaseURL, 'e2e initial admin loading')
       await page.context().addCookies([
         {
           name: 'admin-locale',
@@ -427,55 +428,41 @@ test.describe('admin loading and gallery accessibility', () => {
           sameSite: 'Lax',
         },
       ])
-      const sql = postgres(databaseURL, { max: 1 })
-      const reserved = await sql.reserve()
+      const held = await holdLateContent()
       try {
-        await reserved`BEGIN`
-        await reserved`LOCK TABLE "user" IN ACCESS EXCLUSIVE MODE`
-        await page.goto(`/${locale}/admin/members`, { waitUntil: 'commit' })
+        await page.goto(`${held.origin}/${locale}/admin/members`, {
+          waitUntil: 'commit',
+        })
         const status = page.getByRole('status')
         await expect(status).toBeVisible()
         await expect(status).toHaveText(label)
         await expect(status).toHaveAttribute('lang', locale)
         await expect(page.locator('#admin-theme-root')).toHaveCount(0)
+        held.release()
+        await expect(page.locator('#admin-theme-root')).toBeVisible()
+        await expect(page.getByRole('status')).toHaveCount(0)
       } finally {
-        await reserved`ROLLBACK`
-        reserved.release()
-        await sql.end()
+        await held.close()
       }
-      await expect(page.locator('#admin-theme-root')).toBeVisible()
-      await expect(page.getByRole('status')).toHaveCount(0)
     })
   }
 
   test('a delayed admin response announces loading until content arrives', async ({
     page,
   }) => {
-    const databaseURL = process.env.AUTH_DRIZZLE_URL
-    assertDisposableDatabase(databaseURL, 'e2e loading-state verification')
-    await page.goto('/admin/projects/create')
-    await page.waitForLoadState('networkidle')
-    const sql = postgres(databaseURL, { max: 1 })
-    const reserved = await sql.reserve()
+    const held = await holdLateContent()
     try {
-      await reserved`BEGIN`
-      await reserved`LOCK TABLE tags IN ACCESS EXCLUSIVE MODE`
-      await page.goto('/admin/projects/create', { waitUntil: 'commit' })
-      await expect(
-        page
-          .getByRole('status')
-          .filter({ hasText: /loading/i })
-          .first()
-      ).toBeVisible()
+      await page.goto(`${held.origin}/admin/projects/create`, {
+        waitUntil: 'commit',
+      })
+      const loading = page.getByRole('status').filter({ hasText: /loading/i })
+      await expect(loading.first()).toBeVisible()
+      held.release()
+      await expect(page.getByRole('button', { name: 'Submit' })).toBeVisible()
+      await expect(loading).toHaveCount(0)
     } finally {
-      await reserved`ROLLBACK`
-      reserved.release()
-      await sql.end()
+      await held.close()
     }
-    await expect(page.getByRole('button', { name: 'Submit' })).toBeVisible()
-    await expect(
-      page.getByRole('status').filter({ hasText: /loading/i })
-    ).toHaveCount(0)
   })
 
   test('gallery controls work by keyboard and jump immediately with reduced motion', async ({
@@ -527,7 +514,10 @@ test.describe('admin loading and gallery accessibility', () => {
       generationId === seeded.generationId.toString()
         ? seeded.generationName
         : seeded.secondGenerationName
-    await page.goto(`/en/project/${generation}/${projectId}`)
+    // 스크립트가 준비되기 전에 누르면 클릭이 사라진다. Worker는 화면을 Next보다 먼저 보여 줘 그 틈이 드러난다.
+    await page.goto(`/en/project/${generation}/${projectId}`, {
+      waitUntil: 'networkidle',
+    })
     const gallery = page.getByRole('group', { name, exact: true })
     await expect(gallery).toBeVisible()
     for (const button of await gallery.getByRole('button').all())

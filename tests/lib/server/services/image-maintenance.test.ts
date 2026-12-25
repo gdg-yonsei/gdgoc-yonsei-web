@@ -57,6 +57,7 @@ vi.mock('@/lib/image-metadata', async (importOriginal) => {
   }
 })
 
+import { env as workerEnv } from 'cloudflare:workers'
 import { maintenanceTasks } from '@/db/schema/maintenance-tasks'
 import { mcpImageUpload } from '@/db/schema/mcp-image-upload'
 import { users } from '@/db/schema/users'
@@ -67,6 +68,9 @@ import {
   runStoredImageMaintenance,
 } from '@/lib/server/services/admin/images/maintenance'
 import { bucket, fakeR2, putObject } from '@/tests/helpers/fake-r2'
+import { openWorkerBindings } from '@/tests/helpers/worker-bindings'
+
+Object.assign(workerEnv, await openWorkerBindings())
 
 const DAY = 24 * 60 * 60 * 1000
 const MINUTE = 60 * 1000

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/test'
 import { readSeededData } from './helpers/read-seeded-data'
 
 /* Layout regressions here depend on real font metrics and viewport-relative type sizes. */

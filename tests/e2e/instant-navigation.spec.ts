@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test'
-import { instant } from '@next/playwright'
+import { expect, test } from './helpers/test'
+import { withoutServer } from './helpers/without-server'
 import { readSeededData } from './helpers/read-seeded-data'
 
 test.describe('public instant navigation shells', () => {
@@ -10,7 +10,7 @@ test.describe('public instant navigation shells', () => {
   }) => {
     await page.goto('/en')
 
-    await instant(page, async () => {
+    await withoutServer(page, async () => {
       await page.locator('a[href="/en/project"]').first().click()
       await page.waitForURL((url) => url.pathname === '/en/project')
       await expect(page.getByRole('banner')).toBeVisible()
@@ -26,7 +26,7 @@ test.describe('public instant navigation shells', () => {
   }) => {
     await page.goto('/en')
 
-    await instant(page, async () => {
+    await withoutServer(page, async () => {
       await page.locator('a[href="/en/session"]').first().click()
       await page.waitForURL((url) => url.pathname === '/en/session')
       await expect(page.getByRole('banner')).toBeVisible()
@@ -47,7 +47,7 @@ test.describe('public instant navigation shells', () => {
     const generationLink = page.locator(`a[href="${destination}"]`)
     await expect(generationLink).toBeVisible()
 
-    await instant(page, async () => {
+    await withoutServer(page, async () => {
       await generationLink.click()
       await page.waitForURL((url) => url.pathname === destination)
       await expect(page.getByRole('banner')).toBeVisible()
@@ -70,7 +70,7 @@ test.describe('public instant navigation shells', () => {
     const generationLink = page.locator(`a[href="${destination}"]`)
     await expect(generationLink).toBeVisible()
 
-    await instant(page, async () => {
+    await withoutServer(page, async () => {
       await generationLink.click()
       await page.waitForURL((url) => url.pathname === destination)
       await expect(page.getByRole('banner')).toBeVisible()
@@ -83,7 +83,7 @@ test.describe('public instant navigation shells', () => {
     })
   })
 
-  test('project generation to detail exposes the route fallback immediately', async ({
+  test('project generation to detail shows the prefetched project immediately', async ({
     page,
   }) => {
     const seededData = await readSeededData()
@@ -94,18 +94,14 @@ test.describe('public instant navigation shells', () => {
     const projectLink = page.locator(`a[href="${destination}"]`)
     await expect(projectLink).toBeVisible()
 
-    await instant(page, async () => {
+    await withoutServer(page, async () => {
       await projectLink.click()
       await page.waitForURL((url) => url.pathname === destination)
       await expect(page.getByRole('banner')).toBeVisible()
       await expect(
-        page.getByRole('status', { name: 'Loading project details' })
+        page.getByRole('heading', { level: 1, name: 'E2E Project' })
       ).toBeVisible()
     })
-
-    await expect(
-      page.getByRole('heading', { name: /E2E Project/i }).first()
-    ).toBeVisible()
   })
 
   test('session index to a generation is prefetched for a likely navigation', async ({
@@ -118,7 +114,7 @@ test.describe('public instant navigation shells', () => {
     const generationLink = page.locator(`a[href="${destination}"]`)
     await expect(generationLink).toBeVisible()
 
-    await instant(page, async () => {
+    await withoutServer(page, async () => {
       await generationLink.click()
       await page.waitForURL((url) => url.pathname === destination)
       await expect(page.getByRole('banner')).toBeVisible()
@@ -131,7 +127,7 @@ test.describe('public instant navigation shells', () => {
     })
   })
 
-  test('session generation to detail exposes the route fallback immediately', async ({
+  test('session generation to detail shows the prefetched session immediately', async ({
     page,
   }) => {
     const seededData = await readSeededData()
@@ -142,17 +138,13 @@ test.describe('public instant navigation shells', () => {
     const sessionLink = page.locator(`a[href="${destination}"]`)
     await expect(sessionLink).toBeVisible()
 
-    await instant(page, async () => {
+    await withoutServer(page, async () => {
       await sessionLink.click()
       await page.waitForURL((url) => url.pathname === destination)
       await expect(page.getByRole('banner')).toBeVisible()
       await expect(
-        page.getByRole('status', { name: 'Loading session details' })
+        page.getByRole('heading', { level: 1, name: 'E2E Session' })
       ).toBeVisible()
     })
-
-    await expect(
-      page.getByRole('heading', { name: /E2E Session/i }).first()
-    ).toBeVisible()
   })
 })

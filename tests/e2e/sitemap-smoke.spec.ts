@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/test'
 import { readSeededData } from './helpers/read-seeded-data'
 
 function extractSitemapUrls(xml: string): string[] {
