@@ -60,7 +60,19 @@ npx wrangler d1 time-travel info gdgoc-yonsei-db      # 빈 DB의 bookmark를 �
 
 - **`BETTER_AUTH_SECRET`은 옛 서버와 같은 값이어야 한다.** 다르면 모두 로그아웃되고, 옮긴 MCP 서명 키를 읽지 못한다.
 - 나중에 값을 바꿀 때는 `npx wrangler secret put <이름> --name gdgoc-yonsei-web`.
-- 배포 명령과 배포할 때 필요한 환경 변수: **[채울 것: 첫 배포와 이후 배포의 정확한 명령]**
+- 비밀값을 저장소 밖의 JSON 파일에 모아 첫 배포 때 함께 넣는다. 11개 중 하나라도 없으면 배포가 거절된다. 끝나면 파일을 지운다.
+- `CLOUDFLARE_ACCOUNT_ID`만 셸에 넣으면 된다. 없거나 형식이 틀리면 빌드가 실패한다. 주소와 버킷은 [`lib/deployment-targets.ts`](../lib/deployment-targets.ts)의
+  값으로 정해지고 셸이나 `.env`의 값은 쓰지 않는다.
+
+```bash
+export CLOUDFLARE_ACCOUNT_ID=<계정 ID>
+pnpm build --mode production
+npx cf deploy --prebuilt --mode production --dry-run                     # 올리지 않고 이름과 바인딩만 확인한다
+npx cf deploy --prebuilt --mode production --secrets-file <파일>          # 첫 배포
+npx cf deploy --prebuilt --mode production                               # 이후 배포(빌드부터 다시). 앞의 비밀값이 이어진다
+```
+
+시험 배포(`gdgoc-preview.moveto.kr`)는 [따로 적은 순서](./cloudflare-preview.md)를 따른다. 다른 모드의 빌드를 올리려고 하면 `cf`가 거절한다.
 
 확인: `https://gdgoc.moveto.kr/ko`가 200이다. 아직 빈 DB라 목록은 비어 있다. 로그인은 `BETTER_AUTH_URL`이 진짜 주소라 여기서 되지 않는다.
 
