@@ -212,6 +212,8 @@ export async function* tableStatements(
   let tuples: string[] = []
   let bytes = 0
   let count = 0
+  // 이 행은 Worker가 첫 요청 때 스스로 만든다. 옮기기 전에 요청이 있었으면 identifier가 겹치므로 옮기는 행으로 바꾼다.
+  if (table.name === 'oauth_resource') yield 'delete from oauth_resource'
   for await (const row of readRows(source, table)) {
     count += 1
     const { tuple, appends } = rowSql(
