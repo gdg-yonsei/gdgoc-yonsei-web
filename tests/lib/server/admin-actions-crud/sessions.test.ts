@@ -149,7 +149,10 @@ describe('sessions CRUD server actions', () => {
     mockDelete.mockReturnValue({ where: mockDeleteWhere })
 
     mockSelectLimit.mockResolvedValue([])
-    mockSelectWhere.mockReturnValue({ limit: mockSelectLimit })
+    mockSelectWhere.mockReturnValue({
+      limit: mockSelectLimit,
+      for: mockSelectLimit,
+    })
     mockSelectFrom.mockReturnValue({ where: mockSelectWhere })
     mockSelect.mockReturnValue({ from: mockSelectFrom })
 
@@ -339,21 +342,21 @@ describe('sessions CRUD server actions', () => {
   })
 
   it('updates session and refreshes participant mappings', async () => {
-    mockSelectLimit.mockResolvedValue([
-      {
-        images: [
-          'https://cdn.example/sessions/keep.png',
-          'https://cdn.example/sessions/remove.png',
-        ],
-        mainImage: 'https://cdn.example/sessions/old-main.png',
-      },
-    ])
+    const saved = {
+      images: [
+        'https://cdn.example/sessions/keep.png',
+        'https://cdn.example/sessions/remove.png',
+      ],
+      mainImage: 'https://cdn.example/sessions/old-main.png',
+    }
+    mockSelectLimit.mockResolvedValue([saved])
 
     const participantValues = vi.fn().mockResolvedValue(undefined)
     mockInsert.mockReturnValue({
       values: participantValues,
     })
     mockQuery.sessions.findFirst.mockResolvedValue({
+      ...saved,
       id: '00000000-0000-4000-8000-000000000444',
       part: {
         generationsId: 1,
@@ -423,13 +426,13 @@ describe('sessions CRUD server actions', () => {
   })
 
   it('publishes a hidden session that still uses the default main image', async () => {
-    mockSelectLimit.mockResolvedValue([
-      { images: [], mainImage: '/session-default.png' },
-    ])
+    const saved = { images: [], mainImage: '/session-default.png' }
+    mockSelectLimit.mockResolvedValue([saved])
     mockInsert.mockReturnValue({
       values: vi.fn().mockResolvedValue(undefined),
     })
     mockQuery.sessions.findFirst.mockResolvedValue({
+      ...saved,
       id: '00000000-0000-4000-8000-000000000555',
       displayOnWebsite: false,
       part: {

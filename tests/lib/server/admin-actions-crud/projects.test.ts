@@ -129,7 +129,10 @@ describe('projects CRUD server actions', () => {
     mockDelete.mockReturnValue({ where: mockDeleteWhere })
 
     mockSelectLimit.mockResolvedValue([])
-    mockSelectWhere.mockReturnValue({ limit: mockSelectLimit })
+    mockSelectWhere.mockReturnValue({
+      limit: mockSelectLimit,
+      for: mockSelectLimit,
+    })
     mockSelectFrom.mockReturnValue({ where: mockSelectWhere })
     mockSelect.mockReturnValue({ from: mockSelectFrom })
 
@@ -260,17 +263,19 @@ describe('projects CRUD server actions', () => {
   })
 
   it('keeps a saved update when removing old images from R2 fails', async () => {
-    mockSelectLimit.mockResolvedValue([
-      {
-        images: [
-          'https://cdn.example/projects/keep.png',
-          'https://cdn.example/projects/remove.png',
-        ],
-        mainImage: 'https://cdn.example/projects/main.png',
-      },
-    ])
+    const saved = {
+      images: [
+        'https://cdn.example/projects/keep.png',
+        'https://cdn.example/projects/remove.png',
+      ],
+      mainImage: 'https://cdn.example/projects/main.png',
+    }
+    mockSelectLimit.mockResolvedValue([saved])
     mockGetGenerationNameById.mockResolvedValue({ name: '3rd' })
-    mockQuery.projects.findFirst.mockResolvedValue({ generationId: 3 })
+    mockQuery.projects.findFirst.mockResolvedValue({
+      ...saved,
+      generationId: 3,
+    })
     mockInsert.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) })
     mockR2Send.mockRejectedValue(new Error('R2 down'))
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -306,17 +311,17 @@ describe('projects CRUD server actions', () => {
   })
 
   it('updates project and deletes removed images from R2', async () => {
-    mockSelectLimit.mockResolvedValue([
-      {
-        images: [
-          'https://cdn.example/projects/keep.png',
-          'https://cdn.example/projects/remove.png',
-        ],
-        mainImage: 'https://cdn.example/projects/old-main.png',
-      },
-    ])
+    const saved = {
+      images: [
+        'https://cdn.example/projects/keep.png',
+        'https://cdn.example/projects/remove.png',
+      ],
+      mainImage: 'https://cdn.example/projects/old-main.png',
+    }
+    mockSelectLimit.mockResolvedValue([saved])
     mockGetGenerationNameById.mockResolvedValue({ name: '3rd' })
     mockQuery.projects.findFirst.mockResolvedValue({
+      ...saved,
       generationId: 3,
     })
 
@@ -391,14 +396,16 @@ describe('projects CRUD server actions', () => {
         ['https://cdn.example/projects/new-shot.png', copyOf('shot.png')],
       ]),
     })
-    mockSelectLimit.mockResolvedValue([
-      {
-        images: ['https://cdn.example/projects/keep.png'],
-        mainImage: 'https://cdn.example/projects/old-main.png',
-      },
-    ])
+    const saved = {
+      images: ['https://cdn.example/projects/keep.png'],
+      mainImage: 'https://cdn.example/projects/old-main.png',
+    }
+    mockSelectLimit.mockResolvedValue([saved])
     mockGetGenerationNameById.mockResolvedValue({ name: '3rd' })
-    mockQuery.projects.findFirst.mockResolvedValue({ generationId: 3 })
+    mockQuery.projects.findFirst.mockResolvedValue({
+      ...saved,
+      generationId: 3,
+    })
     mockInsert.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) })
 
     const { updateProjectAction } =
