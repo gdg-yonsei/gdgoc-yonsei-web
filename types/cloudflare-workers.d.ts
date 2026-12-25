@@ -31,7 +31,7 @@ interface WorkerBindings {
       lastRejectedAt: () => Promise<number | null>
     }
   }
-  ASSETS: { fetch: (url: string) => Promise<Response> }
+  ASSETS: { fetch: (url: string, init?: RequestInit) => Promise<Response> }
   IMAGES: {
     info: (
       image: ReadableStream<Uint8Array>

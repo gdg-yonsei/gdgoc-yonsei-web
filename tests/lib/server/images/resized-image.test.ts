@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { users } from '@/db/schema/users'
 import { transformedImageUrl } from '@/lib/image-url'
-import { getTestDb } from '@/tests/helpers/d1-test-db'
+import { getTestDb, queryLog } from '@/tests/helpers/d1-test-db'
 
 const { assets } = vi.hoisted(() => ({ assets: { fetch: vi.fn() } }))
 vi.mock('cloudflare:workers', () => ({ env: { ASSETS: assets } }))
@@ -32,10 +32,16 @@ beforeEach(async () => {
   send.mockReset().mockImplementation(async () => {
     return new Response('small', { headers: { 'content-type': 'image/avif' } })
   })
-  assets.fetch.mockReset().mockImplementation(async (url: string) => {
-    const exists = new URL(url).pathname === '/project-default.png'
-    return new Response(null, { status: exists ? 200 : 404 })
-  })
+  assets.fetch
+    .mockReset()
+    .mockImplementation(async (url: string, init?: RequestInit) => {
+      const { pathname } = new URL(url)
+      if (pathname === '/moved.png' && init?.redirect === 'manual') {
+        return new Response(null, { status: 307 })
+      }
+      const exists = ['/project-default.png', '/moved.png'].includes(pathname)
+      return new Response(null, { status: exists ? 200 : 404 })
+    })
   const { db } = await getTestDb()
   await db.delete(users)
   await db.insert(users).values([
@@ -114,6 +120,34 @@ describe('resizedImage', () => {
       400,
     ],
     ['a detour to an upload', { url: UPLOAD.replace('/a', '/x/../a') }, 400],
+    [
+      'an upload address with a user name',
+      { url: UPLOAD.replace('image.', 'n1@image.') },
+      400,
+    ],
+    [
+      'an upload address with a password',
+      { url: UPLOAD.replace('image.', 'n1:p@image.') },
+      400,
+    ],
+    [
+      'an upload address with a port',
+      { url: UPLOAD.replace('.kr/', '.kr:443/') },
+      400,
+    ],
+    [
+      'an upload address in capitals',
+      { url: UPLOAD.replace('image.', 'IMAGE.') },
+      400,
+    ],
+    ['an upload address with an empty query', { url: `${UPLOAD}?` }, 400],
+    [
+      'an upload address with a doubled slash',
+      { url: UPLOAD.replace('/a', '//a') },
+      400,
+    ],
+    ['a site file with a doubled slash', { url: '/logos//a.png' }, 400],
+    ['a site file that answers with a redirect', { url: '/moved.png' }, 404],
     ['another spelling of a site file', { url: '/project%2Ddefault.png' }, 400],
     ['a page or missing file of the site', { url: '/ko/opengraph-image' }, 404],
     [
@@ -155,6 +189,48 @@ describe('resizedImage', () => {
     await get(transformedImageUrl(UPLOAD, 640)!)
     await get(transformedImageUrl(UPLOAD, 750)!)
     expect(send).toHaveBeenCalledTimes(3)
+  })
+
+  // 번호를 지어내면 얼마든지 다른 주소를 만들 수 있다. 주소마다 DB를 읽으면 안 된다.
+  it('reads the member photos once for many made-up addresses, and sees a new photo soon', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const photo = (id: number) =>
+        transformedImageUrl(
+          `https://avatars.githubusercontent.com/u/${id.toString()}?v=4`,
+          64
+        )!
+      queryLog.length = 0
+      for (let id = 1000; id < 1050; id++) {
+        expect((await get(photo(id))).status).toBe(404)
+      }
+      expect(queryLog).toHaveLength(1)
+
+      const { db } = await getTestDb()
+      await db.insert(users).values({
+        id: 'c',
+        name: 'C',
+        email: 'c@example.com',
+        image: 'https://avatars.githubusercontent.com/u/1000?v=4',
+      })
+      vi.advanceTimersByTime(5_000)
+      expect((await get(photo(1000))).status).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not pass on an answer that is not an image', async () => {
+    send.mockImplementation(
+      async () =>
+        new Response('<script>', { headers: { 'content-type': 'text/html' } })
+    )
+    const response = await get(transformedImageUrl(UPLOAD, 640)!)
+    expect([response.status, response.headers.get('location')]).toEqual([
+      302,
+      UPLOAD,
+    ])
+    expect(await response.text()).toBe('')
   })
 
   it('answers only reads', async () => {
