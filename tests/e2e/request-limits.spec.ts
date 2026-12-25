@@ -58,7 +58,8 @@ test.describe('server action body limit', () => {
   })
 
   test('refuses more than 1MB, with and without a declared length', async () => {
-    const { contentType, body } = await signInForm(1_200_000)
+    // 상한(1,048,576바이트)을 조금 넘는 만큼만 보낸다. 많이 남기면 로컬 미리보기의 프록시가 500을 낸다(아래와 같다).
+    const { contentType, body } = await signInForm(1_050_000)
     const declared = await fetch(`${E2E_BASE_URL}/auth/sign-in`, {
       method: 'POST',
       headers: { 'content-type': contentType, origin: E2E_BASE_URL },
