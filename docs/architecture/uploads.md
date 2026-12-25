@@ -269,8 +269,8 @@ SSRF 방어가 핵심이다(`lib/server/uploads/remote-fetch.ts`).
 `runStoredImageMaintenance(now)`(`lib/server/services/admin/images/maintenance.ts`)가 두 작업을 순서대로 한다.
 하루 한 번 도는 Cron이 부르며, 끝난 작업은 다시 하지 않는다.
 
-PostgreSQL에서 마지막으로 옮긴 데이터가 확인됐다는 표시(`maintenance_tasks`의 `postgres-copy` 행)가 D1에 없으면 하루 한 번 도는 정리는 아무것도 하지
-않는다. 덜 옮긴 DB를 기준으로 지우면 옛 사이트가 쓰는 이미지가 없어지기 때문이다. 표시는 [`../cloudflare-cutover.md`](../cloudflare-cutover.md)의 순서로만 넣는다.
+PostgreSQL에서 마지막으로 옮긴 데이터가 확인됐다는 표시(`maintenance_tasks`의 `postgres-copy` 행)가 D1에 없으면 운영 버킷의 이미지는 지우지도
+고치지도 않는다(`lib/server/storage/removal-gate.ts`). 하루 한 번 도는 정리뿐 아니라 관리자가 바꾸거나 지운 이미지도 남긴다. 다른 버킷에는 걸리지 않는다. 덜 옮긴 DB를 기준으로 지우면 옛 사이트가 쓰는 이미지가 없어지기 때문이다. 표시는 [`../cloudflare-cutover.md`](../cloudflare-cutover.md)의 순서로만 넣는다.
 
 | 작업 (`maintenance_tasks.name`)   | 하는 일                                                                                   |
 | --------------------------------- | ----------------------------------------------------------------------------------------- |
