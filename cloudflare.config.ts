@@ -3,7 +3,8 @@ import { createWorkersResponseStoreSelfContainedConfig } from '@vinext/cloudflar
 import { bindings, defineConfig, defineWorker, triggers } from 'cf/config'
 
 const WORKER = 'gdgoc-yonsei-web'
-const ROUTES = ['gdgoc.moveto.kr/*', 'gdgoc.yonsei.ac.kr/*']
+const route = (pattern: string) =>
+  triggers.fetch({ pattern, zone: 'moveto.kr' })
 
 const responseStore = await createWorkersResponseStoreSelfContainedConfig({
   worker: WORKER,
@@ -16,7 +17,7 @@ const text = (name: string, fallback: string) =>
 export default defineConfig({
   worker: defineWorker({
     name: WORKER,
-    entrypoint: 'vinext/server/fetch-handler',
+    entrypoint: './worker/index.ts',
     compatibilityDate: '2026-12-20',
     workersDev: false,
     assets: {
@@ -26,9 +27,12 @@ export default defineConfig({
     },
     observability: { enabled: true },
     ...responseStore,
-    triggers: ROUTES.map((pattern) =>
-      triggers.fetch({ pattern, zone: 'moveto.kr' })
-    ),
+    triggers: [
+      route('gdgoc.moveto.kr/*'),
+      route('gdgoc.yonsei.ac.kr/*'),
+      // 매일 03:17(서울). 정리 작업(lib/server/maintenance.ts)이 방문이 적은 시각에 돈다.
+      triggers.scheduled({ schedule: '17 18 * * *' }),
+    ],
     exports: responseStore.exports,
     env: {
       ...responseStore.env,

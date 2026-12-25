@@ -16,7 +16,6 @@ vi.mock('@/db', () => ({
 
 import { createAnalyticsTestDb } from '@/tests/helpers/analytics-test-db'
 import {
-  claimMaintenanceSlot,
   pruneExpiredAnalytics,
   retentionCutoff,
 } from '@/lib/server/analytics/collect/retention'
@@ -58,13 +57,5 @@ describe('retention', () => {
     expect(left.rows.map((row) => row.id)).toEqual([
       '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d22',
     ])
-  })
-
-  it('grants one maintenance slot per day per instance', () => {
-    expect(claimMaintenanceSlot(NOW)).toBe(true)
-    expect(claimMaintenanceSlot(new Date(NOW.getTime() + 60_000))).toBe(false)
-    expect(
-      claimMaintenanceSlot(new Date(NOW.getTime() + 24 * 60 * 60 * 1000))
-    ).toBe(true)
   })
 })

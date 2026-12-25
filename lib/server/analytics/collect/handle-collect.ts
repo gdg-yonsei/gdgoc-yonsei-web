@@ -1,6 +1,5 @@
 /**
- * 수집 요청 처리 순서: 출처 → 크기 → 스키마 → 봇 → 속도 제한(주소별, 사이트 전체) → 용량 상한 → 저장(동시 실행 제한) →
- * 응답 뒤 정리.
+ * 수집 요청 처리 순서: 출처 → 크기 → 스키마 → 봇 → 속도 제한(주소별, 사이트 전체) → 용량 상한 → 저장(동시 실행 제한).
  * 거부 이유를 드러내지 않고 항상 204를 돌려줘 트래커가 재시도하지 않게 한다(중복보다 손실을 택함).
  */
 import 'server-only'
@@ -8,7 +7,6 @@ import 'server-only'
 import type { NextRequest } from 'next/server'
 import { MAX_BODY_BYTES } from '@/lib/analytics/constants'
 import { hasApprovedSession } from '@/lib/server/admin-route-exists'
-import { runAfterResponse } from '@/lib/server/after-response'
 import {
   getStorageGauge,
   storageCost,
@@ -23,7 +21,6 @@ import {
   rateLimitKey,
   type RateLimiter,
 } from '@/lib/server/analytics/collect/rate-limit'
-import { claimMaintenanceSlot } from '@/lib/server/analytics/collect/retention'
 import { analyticsBatchSchema } from '@/lib/server/analytics/collect/schema'
 import { storeAnalyticsBatch } from '@/lib/server/analytics/collect/store'
 import {
@@ -34,7 +31,6 @@ import type { ConcurrencyLimiter } from '@/lib/server/analytics/concurrency'
 import { getClientAddress } from '@/lib/server/client-address'
 import { getSiteEnv } from '@/lib/server/env'
 import { logger } from '@/lib/server/logger'
-import { runDailyMaintenance } from '@/lib/server/maintenance'
 
 /** 테스트에서 저장·제한·로그인 확인을 바꿔 끼울 수 있게 모았다. */
 export type CollectDependencies = {
@@ -118,11 +114,6 @@ function parseJson(body: string): unknown {
   }
 }
 
-function runMaintenanceOnceADay(now: Date) {
-  if (claimMaintenanceSlot(now))
-    runAfterResponse('maintenance', () => runDailyMaintenance(now))
-}
-
 /** `/api/pulse`의 본체. 항상 204 응답을 돌려준다. */
 export async function handleCollectRequest(
   request: NextRequest,
@@ -167,8 +158,6 @@ export async function handleCollectRequest(
 
   if (await dependencies.storage.isFull(now)) {
     warnDropped('Analytics tables reached their size limit', now)
-    // 오래된 기록을 지우는 정리는 수집을 멈춘 동안에도 돌아야 한다.
-    runMaintenanceOnceADay(now)
     return noContent()
   }
 
@@ -192,6 +181,5 @@ export async function handleCollectRequest(
     release()
   }
 
-  runMaintenanceOnceADay(now)
   return noContent()
 }
