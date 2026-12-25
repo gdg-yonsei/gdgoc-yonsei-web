@@ -68,8 +68,8 @@ const ORDERED_BY_TIME: Record<string, string[]> = {
 }
 
 /**
- * 마지막 복사가 끝났다는 표시인 `maintenance_tasks` 행의 이름. 앱은 이 행이 있어야 이미지를 지우는 정리를 시작한다
- * (lib/server/maintenance.ts). 확인되지 않은 복사본으로 지우면 옛 사이트가 쓰는 이미지가 없어진다.
+ * 마지막 복사가 끝났다는 표시인 `maintenance_tasks` 행의 이름. 앱은 이 행이 있어야 운영 버킷의 이미지를 지운다
+ * (lib/server/storage/removal-gate.ts). 확인되지 않은 복사본으로 지우면 옛 사이트가 쓰는 이미지가 없어진다.
  */
 const COPY_MARK = 'postgres-copy'
 
