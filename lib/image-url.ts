@@ -1,7 +1,7 @@
 // next.config.ts가 가져오므로 server-only와 경로 별칭 import를 쓰지 않는다. 브라우저 번들에도 들어간다.
 
 /**
- * 화면에 그리고 next/image가 최적화해도 되는 외부 이미지의 출처. 호스트만이 아니라 실제로 쓰는 경로까지 적는다.
+ * 화면에 그리고 Cloudflare가 줄여도 되는 외부 이미지의 출처. 호스트만이 아니라 실제로 쓰는 경로까지 적는다.
  * - R2 공개 도메인: 업로드 객체 키는 `projects/`, `sessions/`, `users/`로 시작한다(lib/server/storage/object-key.ts).
  *   `dev.` 호스트는 개발 배포가 쓴다.
  * - Google: 로그인 프로필 사진(`/a/…`, `/a-/…`)만. lh3의 다른 경로는 누구나 올린 임의 크기의 이미지를 준다.
@@ -36,20 +36,14 @@ const REMOTE_IMAGE_SOURCES = [
   },
 ] as const
 
-/** `images.remotePatterns`에 그대로 넣는 값. */
-export const REMOTE_IMAGE_PATTERNS = REMOTE_IMAGE_SOURCES.flatMap(
-  ({ hostname, pathPrefixes, search }) =>
-    pathPrefixes.map((prefix) => ({
-      protocol: 'https' as const,
-      hostname,
-      pathname: `${prefix}**`,
-      search,
-    }))
+/** CSP의 `img-src`에 넣는 호스트. */
+export const REMOTE_IMAGE_HOSTS = REMOTE_IMAGE_SOURCES.map(
+  ({ hostname }) => hostname
 )
 
 // 사이트 내부 경로(`/…`). `//host`와 `/\host`는 브라우저가 다른 호스트로 읽으므로 내부 경로가 아니다.
 // 브라우저는 URL의 탭·줄바꿈을 지우고 읽으므로(`/<탭>/host` → `//host`) 공백·제어 문자도 받지 않는다.
-// 쿼리가 붙은 내부 경로는 next/image가 운영 빌드에서 예외를 던지므로 받지 않는다.
+// 쿼리가 붙은 내부 경로도 받지 않는다. 같은 원본에 쿼리만 바꿔 변환을 계속 새로 시킬 수 있다.
 const SITE_PATH = /^\/(?![/\\])[^?#\\\u0000-\u0020\u007f]*$/
 
 function matchesRemoteSource(src: string, siteOwnedOnly: boolean): boolean {
@@ -88,8 +82,6 @@ const GITHUB_AVATAR =
  * 화면에 그려도 되는 사용자 프로필 이미지면 그 값을, 아니면 `null`을 돌려준다. `null`이면 부른 곳이
  * 기본 이미지나 머리글자를 쓴다. 허용하는 값은 사이트 내부 경로, 업로드 이미지 호스트, Google·GitHub 아바타다.
  * `users.image`는 우리 서비스의 검사를 거치지 않는 경로로도 저장될 수 있어 그릴 때 다시 확인한다.
- * next/image는 `.svg` 주소를 최적화 없이 그대로 내보내고(보는 사람의 브라우저가 그 호스트에 직접 요청한다),
- * 쿼리가 붙은 내부 경로에는 운영 빌드에서 예외를 던진다.
  */
 export function allowedUserImage(
   src: string | null | undefined
@@ -99,6 +91,26 @@ export function allowedUserImage(
   return SITE_PATH.test(image) || matchesRemoteSource(image, false)
     ? image
     : null
+}
+
+/**
+ * Cloudflare가 `width`에 맞춰 줄이고 브라우저가 받는 형식(AVIF, WebP)으로 바꾼 이미지의 주소. 원본보다 키우지 않는다.
+ * 허용 목록 밖의 주소면 `null`이다. 변환에 실패하면(월 한도 초과 등) 우리 존의 이미지는 원본으로 돌려보낸다. Google과
+ * GitHub의 사진은 돌려보내지 않는다. 방문자의 브라우저가 그 호스트에 직접 요청하게 된다.
+ */
+export function transformedImageUrl(src: string, width: number): string | null {
+  const siteOwned = isSiteImageUrl(src)
+  if (!siteOwned && !matchesRemoteSource(src, false)) return null
+
+  const options = [
+    `width=${width}`,
+    'quality=75',
+    'format=auto',
+    'fit=scale-down',
+    'metadata=none',
+    ...(siteOwned ? ['onerror=redirect'] : []),
+  ]
+  return `/cdn-cgi/image/${options.join(',')}/${src.replace(/^\//, '')}`
 }
 
 export function joinImageUrl(baseUrl: string, objectKey: string): string {

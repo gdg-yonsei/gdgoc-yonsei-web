@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import Image from 'next/image'
+import SiteImage from '@/app/components/site-image'
 import type { AdminColumn } from '@/app/components/admin/data-table'
 import { useAdminI18n } from '@/app/components/admin/admin-i18n-provider'
 import AdminTableToolbar from '@/app/(admin)/admin/_components/admin-table-toolbar'
@@ -97,7 +97,7 @@ export default function SessionsTableClient({
       primary: true,
       render: (session) => (
         <span className={'flex min-w-0 items-center gap-3'}>
-          <Image
+          <SiteImage
             src={session.mainImage}
             alt={''}
             width={160}
@@ -105,8 +105,6 @@ export default function SessionsTableClient({
             className={
               'border-hairline aspect-3/2 w-14 shrink-0 rounded-sm border object-cover'
             }
-            placeholder={'blur'}
-            blurDataURL={'/default-image.png'}
           />
           <span className={'flex min-w-0 flex-col'}>
             <span className={'truncate'}>{session.name}</span>

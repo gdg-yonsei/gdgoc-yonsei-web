@@ -18,11 +18,9 @@ process.env.R2_SECRET_KEY ??= 'test-secret-key'
 process.env.R2_BUCKET_NAME ??= 'test-bucket'
 process.env.RESEND_API_KEY ??= 'test-resend-key'
 
-type NextImageMockProps = React.ImgHTMLAttributes<HTMLImageElement> & {
-  src: string | { src?: string }
-  blurDataURL?: string
+type SiteImageMockProps = React.ImgHTMLAttributes<HTMLImageElement> & {
   fill?: boolean
-  placeholder?: 'blur' | 'empty'
+  preload?: boolean
 }
 
 // after는 요청 밖에서 예외를 던지므로 테스트에서는 예약 작업을 즉시 실행한다.
@@ -33,26 +31,12 @@ vi.mock('next/server', async (importOriginal) => ({
   },
 }))
 
-vi.mock('next/image', async (importOriginal) => ({
-  // 서버용 StaticImage가 쓴다. 속성만 만드는 함수라 진짜를 그대로 둔다.
-  getImageProps: (await importOriginal<typeof import('next/image')>())
-    .getImageProps,
-  default: ({
-    src,
-    alt,
-    blurDataURL,
-    fill,
-    placeholder,
-    ...props
-  }: NextImageMockProps) => {
-    void blurDataURL
+// 화면 테스트는 어떤 이미지를 그렸는지만 본다. 변환 주소와 srcset은 site-image.test.tsx가 진짜로 검사한다.
+vi.mock('@/app/components/site-image', () => ({
+  default: ({ alt, fill, preload, ...props }: SiteImageMockProps) => {
     void fill
-    void placeholder
-    return React.createElement('img', {
-      src: typeof src === 'string' ? src : src?.src,
-      alt,
-      ...props,
-    })
+    void preload
+    return React.createElement('img', { alt, ...props })
   },
 }))
 

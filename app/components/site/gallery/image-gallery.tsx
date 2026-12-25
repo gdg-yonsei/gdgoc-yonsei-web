@@ -1,4 +1,4 @@
-import Image from 'next/image'
+import SiteImage from '@/app/components/site-image'
 import ImageGalleryController from '@/app/components/site/gallery/image-gallery-controller'
 import { galleryCopy } from '@/lib/contents/gallery-copy'
 import { fillTemplate } from '@/lib/format/text'
@@ -23,7 +23,7 @@ export default function ImageGallery({
       alt={alt}
       copy={copy}
       slides={images.map((image, index) => (
-        <Image
+        <SiteImage
           key={`${image}:slide:${index}`}
           src={image}
           alt={fillTemplate(copy.slideAlt, {
@@ -37,7 +37,7 @@ export default function ImageGallery({
         />
       ))}
       thumbnails={images.map((image, index) => (
-        <Image
+        <SiteImage
           key={`${image}:thumbnail:${index}`}
           src={image}
           alt=""

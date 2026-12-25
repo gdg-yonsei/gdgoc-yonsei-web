@@ -1,4 +1,4 @@
-import Image from 'next/image'
+import SiteImage from '@/app/components/site-image'
 import Link from 'next/link'
 import { ViewTransition } from 'react'
 import ArrowRightIcon from '@heroicons/react/24/outline/ArrowRightIcon'
@@ -110,7 +110,7 @@ export default function ProjectDetailView({
               <BracketPoster side="right" />
             </span>
           ) : (
-            <Image
+            <SiteImage
               src={project.mainImage}
               alt={title}
               fill
@@ -137,7 +137,12 @@ export default function ProjectDetailView({
                     <li key={contributor.id} className="team-member">
                       <span aria-hidden="true" className="team-avatar">
                         {image ? (
-                          <Image src={image} alt="" width={32} height={32} />
+                          <SiteImage
+                            src={image}
+                            alt=""
+                            width={32}
+                            height={32}
+                          />
                         ) : (
                           initials(name)
                         )}

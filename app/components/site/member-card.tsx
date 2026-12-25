@@ -5,7 +5,7 @@ import {
   InstagramIcon,
   LinkedInIcon,
 } from '@/app/components/site/social-icons'
-import StaticImage from '@/app/components/site/static-image'
+import SiteImage from '@/app/components/site-image'
 import type { MemberArchiveCopy } from '@/lib/contents/archive-copy'
 import { initials } from '@/lib/format/text'
 import { allowedUserImage } from '@/lib/image-url'
@@ -50,7 +50,7 @@ export default function MemberCard({
     <li className="member-card">
       <span className="member-avatar">
         {image ? (
-          <StaticImage
+          <SiteImage
             src={image}
             alt=""
             width={112}
