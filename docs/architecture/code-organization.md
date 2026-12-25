@@ -73,7 +73,7 @@ export async function createPartAction(
 1. `authorize(actor, action, resource, ownerId?)`: 스코프와 역할
 2. 기수 접근(`canAccessGeneration`) 같은 표 밖 규칙
 3. zod로 입력 검증 → 실패하면 `fail('VALIDATION', …, fieldErrorsFromZod(error))`
-4. `db.transaction`으로 행과 관계 행을 함께 쓴다
+4. `db.batch`로 행과 관계 행을 함께 쓴다. 앞서 읽은 조건은 배치 안에서 다시 확인한다(`db/batch.ts`)
 5. `invalidate*PublicCache(...)`로 공개 캐시 무효화
 6. 외부 부수효과(R2 삭제, 메일)는 `runAfterResponse`로 커밋 뒤에
 7. `ok(data)` 또는 `fail(code, message)`
@@ -126,12 +126,12 @@ export async function createPartAction(
 
 ## 8. 테스트 배치
 
-| 대상                                | 위치                           | 도구                             |
-| ----------------------------------- | ------------------------------ | -------------------------------- |
-| 순수 함수(경로, 필터, 포매터, 정책) | `tests/lib/**`                 | Vitest                           |
-| 서비스(권한·검증·트랜잭션)          | `tests/lib/server/services/**` | Vitest + DB 모의                 |
-| 컴포넌트                            | `tests/components/**`          | Testing Library                  |
-| 사용자 흐름                         | `tests/e2e/**`                 | Playwright(일회용 Postgres 필요) |
+| 대상                                | 위치                           | 도구                                |
+| ----------------------------------- | ------------------------------ | ----------------------------------- |
+| 순수 함수(경로, 필터, 포매터, 정책) | `tests/lib/**`                 | Vitest                              |
+| 서비스(권한·검증·배치)              | `tests/lib/server/services/**` | Vitest + DB 모의                    |
+| 컴포넌트                            | `tests/components/**`          | Testing Library                     |
+| 사용자 흐름                         | `tests/e2e/**`                 | Playwright(빌드한 Worker와 로컬 D1) |
 
 `vitest.setup.ts`는 `next/server`의 `after`를 즉시 실행하도록 모의한다. 날짜에 의존하는 테스트는
 `vi.setSystemTime`으로 시간을 고정한다.
