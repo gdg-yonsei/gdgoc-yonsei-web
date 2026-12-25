@@ -24,7 +24,6 @@ describe('remote image patterns', () => {
     'https://image.gdgyonsei.moveto.kr/sessions/a.png',
     'https://image.gdgyonsei.moveto.kr/users/user-id/4ef0a326.jpg',
     'https://dev.image.gdgyonsei.moveto.kr/users/a.avif',
-    'https://avatars.githubusercontent.com/u/1',
     'https://avatars.githubusercontent.com/u/12345?v=4',
     'https://lh3.googleusercontent.com/a/ACg8ocKabc=s96-c',
     'https://lh3.googleusercontent.com/a-/ALV-UjXabc=s96-c',
@@ -33,6 +32,9 @@ describe('remote image patterns', () => {
     // 같은 원본에 쿼리만 바꿔 최적화 캐시를 계속 빗나가게 하는 요청
     'https://image.gdgyonsei.moveto.kr/projects/a.webp?n=1',
     'https://lh3.googleusercontent.com/a/ACg8ocKabc=s96-c?n=1',
+    'https://avatars.githubusercontent.com/u/1',
+    'https://avatars.githubusercontent.com/u/1?v=5',
+    'https://avatars.githubusercontent.com/u/1?v=4&n=1',
     // 업로드 접두사 밖의 경로, Google 계정 사진이 아닌 lh3 콘텐츠
     'https://image.gdgyonsei.moveto.kr/cdn-cgi/image/width=9999/projects/a.webp',
     'https://image.gdgyonsei.moveto.kr/other/a.webp',
@@ -51,13 +53,13 @@ describe('remote image patterns', () => {
     expect(hasRemoteMatch([], REMOTE_IMAGE_PATTERNS, new URL(url))).toBe(false)
   })
 
-  it('never leaves the path or the R2 and Google query open', () => {
+  it('never leaves the path or the query open', () => {
     for (const pattern of REMOTE_IMAGE_PATTERNS) {
       expect(pattern.protocol).toBe('https')
       expect(pattern.pathname).toMatch(/^\/[a-z-]+\/\*\*$/)
-      if (pattern.hostname !== 'avatars.githubusercontent.com') {
-        expect(pattern.search, pattern.hostname).toBe('')
-      }
+      expect(pattern.search, pattern.hostname).toBe(
+        pattern.hostname === 'avatars.githubusercontent.com' ? '?v=4' : ''
+      )
     }
   })
 })
@@ -102,6 +104,19 @@ describe('allowedUserImage', () => {
     'https://lh3.googleusercontent.com/a/ACg8ocKabc=s96-c',
   ])('keeps %s', (src) => {
     expect(allowedUserImage(src)).toBe(src)
+  })
+
+  // 저장된 GitHub 아바타 주소의 쿼리는 여러 가지다. 최적화가 받는 주소 하나로 맞춰야 그림이 나온다.
+  it.each([
+    'https://avatars.githubusercontent.com/u/12345',
+    'https://avatars.githubusercontent.com/u/12345?v=3',
+    'https://avatars.githubusercontent.com/u/12345?s=400&u=abc&v=4',
+  ])('turns %s into the one address the optimizer accepts', (src) => {
+    const image = allowedUserImage(src)
+    expect(image).toBe('https://avatars.githubusercontent.com/u/12345?v=4')
+    expect(hasRemoteMatch([], REMOTE_IMAGE_PATTERNS, new URL(image!))).toBe(
+      true
+    )
   })
 
   it.each([
