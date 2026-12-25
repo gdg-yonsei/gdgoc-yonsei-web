@@ -20,6 +20,10 @@ import {
   type R2ImagePrefix,
 } from '@/lib/server/storage/object-key'
 import { r2Client } from '@/lib/server/storage/r2-client'
+import {
+  logSkippedRemoval,
+  mayRemoveImages,
+} from '@/lib/server/storage/removal-gate'
 
 /** 사전 서명 업로드 URL 유효 시간(초). 웹과 MCP 모두 크기·형식을 서명에 넣고 15분만 연다. */
 export const PRESIGNED_UPLOAD_TTL_SECONDS = 900
@@ -27,6 +31,16 @@ export const PRESIGNED_UPLOAD_TTL_SECONDS = 900
 const HEAD_BYTES = 32
 
 const bucket = () => getR2BucketEnv().R2_BUCKET_NAME
+
+/**
+ * 이미 있는 이미지를 지우거나 바꾸는 요청이 거절됐다는 예외(removal-gate.ts). 부르는 쪽이 지운 것으로 여기고 업로드
+ * 기록을 닫으면 그 객체는 영영 남으므로, 건너뛰지 않고 던진다.
+ */
+async function assertMayRemove() {
+  if (await mayRemoveImages()) return
+  logSkippedRemoval(1)
+  throw new Error('Stored images are locked until the data copy is complete.')
+}
 
 // PUT URL은 크기·Content-Type을 서명해 서버를 거치지 않는 업로드도 R2가 선언대로 제한한다.
 // Content-Type을 서명하지 않으면 업로더가 text/html 같은 형식으로 올려 이미지 도메인에서
@@ -183,6 +197,7 @@ export async function replaceImage(
   bytes: Uint8Array,
   { etag, contentType }: { etag: string; contentType: string | undefined }
 ): Promise<void> {
+  await assertMayRemove()
   await r2Client.send(
     new PutObjectCommand({
       Bucket: bucket(),
@@ -195,16 +210,22 @@ export async function replaceImage(
 }
 
 export async function deleteImage(key: string): Promise<void> {
+  await assertMayRemove()
   await r2Client.send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }))
 }
 
 // 삭제 요청 실패는 예외 대신 false다. true는 요청 처리만 뜻하며 모든 객체 삭제를 보장하지 않는다.
+// 아직 지울 수 없어 남긴 것도 실패가 아니라 true다. 전환한 뒤 고아 정리가 다룬다.
 export async function deleteImages(keys: readonly string[]): Promise<boolean> {
   if (keys.length === 0) {
     return true
   }
 
   try {
+    if (!(await mayRemoveImages())) {
+      logSkippedRemoval(keys.length)
+      return true
+    }
     await r2Client.send(
       new DeleteObjectsCommand({
         Bucket: bucket(),
@@ -254,6 +275,10 @@ export async function deleteRemovedImages({
     ),
   ]
   if (imageKeys.length === 0) return
+  if (!(await mayRemoveImages())) {
+    logSkippedRemoval(imageKeys.length)
+    return
+  }
 
   const referencedKeys = await findReferencedKeys(imageKeys)
   await Promise.all(

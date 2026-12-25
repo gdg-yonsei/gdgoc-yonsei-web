@@ -13,6 +13,7 @@ vi.mock(
   async () => (await import('@/tests/helpers/fake-r2')).fakeR2
 )
 vi.mock('@/lib/server/env', () => ({
+  getR2BucketEnv: () => ({ R2_BUCKET_NAME: 'test-bucket' }),
   getImageEnv: () => ({ NEXT_PUBLIC_IMAGE_URL: 'https://cdn.example/' }),
 }))
 vi.mock('@/lib/server/after-response', () => ({ runAfterResponse: vi.fn() }))

@@ -8,6 +8,7 @@ import {
   PRESIGNED_UPLOAD_TTL_SECONDS,
   deleteImage,
 } from '@/lib/server/storage/r2'
+import { mayRemoveImages } from '@/lib/server/storage/removal-gate'
 import {
   fail,
   ok,
@@ -110,6 +111,8 @@ export async function beginUpload(
 // 지나지 않은 기록은 닫지 않고 다음 정리로 넘긴다. 이번에 잡은 기록 수를 돌려준다.
 export async function cleanUpAbandonedUploads(now: Date): Promise<number> {
   try {
+    // 지울 수 없는 동안에는 기록도 잡지 않는다. 전환한 뒤 첫 정리가 이어서 치운다.
+    if (!(await mayRemoveImages())) return 0
     const claimed = await claimExpiredUploads(
       now,
       CLEANUP_BATCH,

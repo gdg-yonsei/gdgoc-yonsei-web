@@ -24,8 +24,10 @@ const r2 = vi.hoisted(() => ({
   deleteImage: vi.fn(),
 }))
 vi.mock('@/lib/server/storage/r2', () => r2)
+const r2Bucket = vi.hoisted(() => ({ name: 'test-bucket' }))
 vi.mock('@/lib/server/env', () => ({
   getImageEnv: () => ({ NEXT_PUBLIC_IMAGE_URL: 'https://cdn.example/' }),
+  getR2BucketEnv: () => ({ R2_BUCKET_NAME: r2Bucket.name }),
 }))
 
 // 응답 뒤로 미룬 정리는 테스트가 원하는 시각으로 직접 돌린다.
@@ -367,6 +369,24 @@ describe('MCP uploads', () => {
 
     await cleanUpAllAbandonedUploads(after(2 * HOUR))
     expect(r2.deleteImage).toHaveBeenCalledTimes(45)
+  })
+
+  it('leaves expired uploads of the production bucket for after the cutover', async () => {
+    const key = `projects/${crypto.randomUUID()}.png`
+    await beginUpload(
+      { userId },
+      { kind: 'presigned', objectKey: key, sizeBytes: 10, ttlMs: HOUR }
+    )
+    r2Bucket.name = 'gdgoc-yonsei'
+    try {
+      expect(await cleanUpAbandonedUploads(after(2 * HOUR))).toBe(0)
+    } finally {
+      r2Bucket.name = 'test-bucket'
+    }
+    expect(r2.deleteImage).not.toHaveBeenCalled()
+
+    await cleanUpAbandonedUploads(after(2 * HOUR))
+    expect(r2.deleteImage).toHaveBeenCalledExactlyOnceWith(key)
   })
 
   it('keeps a completed upload that was saved', async () => {
