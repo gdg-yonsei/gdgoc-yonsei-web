@@ -22,7 +22,7 @@ import type { CalendarSession } from '@/lib/site/calendar'
 import type { LogSession } from '@/lib/site/session-log'
 import { publicCachePolicy } from '@/lib/server/cache/policy'
 import { isUuid } from '@/lib/server/queries/public/uuid'
-import { and, asc, desc, eq, isNotNull, lte } from 'drizzle-orm'
+import { and, asc, desc, eq, isNotNull, lte, sql } from 'drizzle-orm'
 
 function toVisibilityDate(visibilityBucket: string): Date {
   return new Date(visibilityBucket)
@@ -33,37 +33,40 @@ function selectSessionArchive(
   visibilityBucket: string,
   generationName?: string
 ): Promise<LogSession[]> {
-  return db
-    .select({
-      id: sessions.id,
-      name: sessions.name,
-      nameKo: sessions.nameKo,
-      category: sessions.category,
-      type: sessions.type,
-      mainImage: sessions.mainImage,
-      startAt: sessions.startAt,
-      endAt: sessions.endAt,
-      location: sessions.location,
-      locationKo: sessions.locationKo,
-      createdAt: sessions.createdAt,
-      updatedAt: sessions.updatedAt,
-      partName: parts.name,
-      generationName: generations.name,
-      generationStartDate: generations.startDate,
-    })
-    .from(sessions)
-    .innerJoin(parts, eq(sessions.partId, parts.id))
-    .innerJoin(generations, eq(parts.generationsId, generations.id))
-    .where(
-      and(
-        eq(sessions.displayOnWebsite, true),
-        lte(sessions.endAt, toVisibilityDate(visibilityBucket)),
-        generationName === undefined
-          ? undefined
-          : eq(generations.name, generationName)
+  return (
+    db
+      .select({
+        id: sessions.id,
+        name: sessions.name,
+        nameKo: sessions.nameKo,
+        category: sessions.category,
+        type: sessions.type,
+        mainImage: sessions.mainImage,
+        startAt: sessions.startAt,
+        endAt: sessions.endAt,
+        location: sessions.location,
+        locationKo: sessions.locationKo,
+        createdAt: sessions.createdAt,
+        updatedAt: sessions.updatedAt,
+        partName: parts.name,
+        generationName: generations.name,
+        generationStartDate: generations.startDate,
+      })
+      .from(sessions)
+      .innerJoin(parts, eq(sessions.partId, parts.id))
+      .innerJoin(generations, eq(parts.generationsId, generations.id))
+      .where(
+        and(
+          eq(sessions.displayOnWebsite, true),
+          lte(sessions.endAt, toVisibilityDate(visibilityBucket)),
+          generationName === undefined
+            ? undefined
+            : eq(generations.name, generationName)
+        )
       )
-    )
-    .orderBy(desc(sessions.startAt))
+      // SQLite는 내림차순에서 NULL을 끝에 둔다. 시각을 정하지 않은 세션을 앞에 둔다.
+      .orderBy(sql`${sessions.startAt} desc nulls first`)
+  )
 }
 
 async function getSharedSessionArchive(

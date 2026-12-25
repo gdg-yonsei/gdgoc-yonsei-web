@@ -1,11 +1,12 @@
+// @vitest-environment node
 /** 아무도 승인하지 않은 OAuth 클라이언트 등록의 정리와 개수 상한을 메모리 Postgres로 확인한다. */
 import { eq, inArray, like } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { oauthClient, oauthConsent, oauthRefreshToken } from '@/db/schema/oauth'
 import { users } from '@/db/schema/users'
-import { getAuthTestDb, queryLog } from '@/tests/helpers/auth-test-db'
+import { getTestDb, queryLog, rows } from '@/tests/helpers/d1-test-db'
 
-vi.mock('@/db', async () => ({ db: (await getAuthTestDb()).db }))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
 import {
   MAX_UNAPPROVED_DCR_CLIENTS,
@@ -26,7 +27,7 @@ async function addClient(
   at: Date,
   extra: Partial<typeof oauthClient.$inferInsert> = {}
 ) {
-  const { db } = await getAuthTestDb()
+  const { db } = await getTestDb()
   await db.insert(oauthClient).values({
     clientId,
     redirectUris: ['https://client.example/callback'],
@@ -37,7 +38,7 @@ async function addClient(
 }
 
 async function addConsent(clientId: string) {
-  const { db } = await getAuthTestDb()
+  const { db } = await getTestDb()
   await db.insert(oauthConsent).values({
     clientId,
     userId,
@@ -51,7 +52,7 @@ async function addRefreshToken(
   clientId: string,
   { revoked, expiresAt }: { revoked?: Date; expiresAt: Date }
 ) {
-  const { db } = await getAuthTestDb()
+  const { db } = await getTestDb()
   await db.insert(oauthRefreshToken).values({
     token: crypto.randomUUID(),
     clientId,
@@ -64,29 +65,28 @@ async function addRefreshToken(
 }
 
 async function remaining(prefix: string) {
-  const { db } = await getAuthTestDb()
-  const rows = await db
+  const { db } = await getTestDb()
+  const found = await db
     .select({ clientId: oauthClient.clientId })
     .from(oauthClient)
     .where(like(oauthClient.clientId, `${prefix}%`))
-  return rows.map((row) => row.clientId).sort()
+  return found.map((row) => row.clientId).sort()
 }
 
 /** `count`개의 승인되지 않은 DCR 등록을 한 문장으로 넣는다. 번호가 작을수록 오래됐다. */
 async function fill(count: number, newestAt: Date) {
-  const { client } = await getAuthTestDb()
-  await client.query(
-    `insert into oauth_client (id, "clientId", "redirectUris", "createdAt", "updatedAt")
-     select 'fill-' || n, 'fill-' || lpad(n::text, 4, '0'), '{}',
-            $1::timestamp - (($2 - n) || ' seconds')::interval,
-            $1::timestamp - (($2 - n) || ' seconds')::interval
-     from generate_series(1, $2) n`,
-    [newestAt.toISOString(), count]
+  await rows(
+    `with recursive numbers(n) as (select 1 union all select n + 1 from numbers where n < ?2)
+     insert into oauth_client (id, "clientId", "redirectUris", "createdAt", "updatedAt")
+     select 'fill-' || n, printf('fill-%04d', n), '[]', ?1 - (?2 - n) * 1000, ?1 - (?2 - n) * 1000
+     from numbers`,
+    newestAt.getTime(),
+    count
   )
 }
 
 beforeAll(async () => {
-  const { db } = await getAuthTestDb()
+  const { db } = await getTestDb()
   const [user] = await db
     .insert(users)
     .values({ name: 'Member', email: 'registry@example.com', role: 'MEMBER' })
@@ -95,8 +95,8 @@ beforeAll(async () => {
 }, 60_000)
 
 beforeEach(async () => {
-  const { client } = await getAuthTestDb()
-  await client.exec('TRUNCATE oauth_client CASCADE')
+  const { db } = await getTestDb()
+  await db.delete(oauthClient)
 })
 
 describe('pruneUnusedOauthClients', () => {
@@ -133,7 +133,7 @@ describe('pruneUnusedOauthClients', () => {
   })
 
   it('counts from the disconnect and is not held back by revoked or expired tokens', async () => {
-    const { db } = await getAuthTestDb()
+    const { db } = await getTestDb()
     await addClient('d-long-ago', daysAgo(400), { updatedAt: daysAgo(31) })
     await addRefreshToken('d-long-ago', {
       revoked: daysAgo(31),
@@ -159,7 +159,7 @@ describe('pruneUnusedOauthClients', () => {
   })
 
   it('starts the 30 days again when a member disconnects a registered client', async () => {
-    const { db } = await getAuthTestDb()
+    const { db } = await getTestDb()
     await addClient('r-dcr', daysAgo(400))
     await addConsent('r-dcr')
     const validatedAt = daysAgo(3)
@@ -289,7 +289,7 @@ describe('POST /oauth2/register at the cap', () => {
     await expect(response.json()).resolves.toMatchObject({
       error: 'temporarily_unavailable',
     })
-    const { db } = await getAuthTestDb()
+    const { db } = await getTestDb()
     expect(await db.$count(oauthClient)).toBe(MAX_UNAPPROVED_DCR_CLIENTS)
   }, 60_000)
 })

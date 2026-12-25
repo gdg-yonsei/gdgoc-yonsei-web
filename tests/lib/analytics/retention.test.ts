@@ -1,20 +1,10 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const testDb = vi.hoisted(() => ({
-  current: null as null | Awaited<
-    ReturnType<
-      typeof import('@/tests/helpers/analytics-test-db').createAnalyticsTestDb
-    >
-  >,
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
-vi.mock('@/db', () => ({
-  get db() {
-    return testDb.current!.db
-  },
-}))
-
-import { createAnalyticsTestDb } from '@/tests/helpers/analytics-test-db'
+import { utc } from '@/tests/helpers/analytics-fixtures'
+import { emptyTables, getTestDb, rows } from '@/tests/helpers/d1-test-db'
 import {
   pruneExpiredAnalytics,
   retentionCutoff,
@@ -23,16 +13,17 @@ import {
 const NOW = new Date('2026-10-14T05:00:00.000Z')
 
 async function insertSession(id: string, lastSeenAt: string) {
-  await testDb.current!.client.query(
+  await rows(
     `insert into analytics_sessions (id, "visitorId", "startedAt", "lastSeenAt", "isNewVisitor", "isInternal",
       "landingPath", channel, "deviceType", browser, os, country)
-     values ($1, $1, $2, $2, true, false, '/ko', 'Direct', 'desktop', 'Chrome', 'macOS', 'KR')`,
-    [id, lastSeenAt]
+     values (?1, ?1, ?2, ?2, true, false, '/ko', 'Direct', 'desktop', 'Chrome', 'macOS', 'KR')`,
+    id,
+    utc(lastSeenAt)
   )
 }
 
 beforeEach(async () => {
-  testDb.current = await createAnalyticsTestDb()
+  await emptyTables()
 })
 
 describe('retention', () => {
@@ -51,10 +42,8 @@ describe('retention', () => {
     )
 
     await expect(pruneExpiredAnalytics(NOW)).resolves.toBe(1)
-    const left = await testDb.current!.client.query<{ id: string }>(
-      'select id from analytics_sessions'
-    )
-    expect(left.rows.map((row) => row.id)).toEqual([
+    const left = await rows<{ id: string }>('select id from analytics_sessions')
+    expect(left.map((row) => row.id)).toEqual([
       '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d22',
     ])
   })

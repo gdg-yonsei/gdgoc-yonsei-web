@@ -14,7 +14,6 @@ import type { AnalyticsFilter } from '@/lib/analytics/filters'
 import {
   bucketSql,
   pageConditions,
-  selectRows,
   sessionConditions,
   timestampParam,
   whereAll,
@@ -79,18 +78,12 @@ function filteredViews(input: RangeInput, extra: SQL[] = []): SQL {
     )`
 }
 
-/**
- * 같은 세션에서 순번이 `sequence`인 조회 하나(별칭 `alias`, 없으면 NULL).
- * 순번은 세션 안에서 유일해(유니크 인덱스) 조회마다 이웃이 하나를 넘지 않는다.
- */
+/** 같은 세션에서 순번이 `sequence`인 조회(별칭 `alias`, 없으면 NULL). 순번은 세션 안에서 유일해 하나를 넘지 않는다. */
 function neighbourView(alias: string, sequence: SQL): SQL {
   const n = sql.raw(`"${alias}"`)
   return sql`
-    LEFT JOIN LATERAL (
-      SELECT nv.path FROM analytics_page_views nv
-      WHERE nv."sessionId" = fv."sessionId" AND nv.sequence = ${sequence}
-      LIMIT 1
-    ) ${n} ON TRUE`
+    LEFT JOIN analytics_page_views ${n}
+      ON ${n}."sessionId" = fv."sessionId" AND ${n}.sequence = ${sequence}`
 }
 
 type PageAggregate = {
@@ -103,12 +96,12 @@ type PageAggregate = {
 }
 
 const PAGE_AGGREGATES = sql`
-  count(*)::int AS views,
-  count(DISTINCT fv."visitorId")::int AS users,
-  coalesce(sum(fv."engagementMs"), 0)::float8 AS engagement_ms,
-  count(*) FILTER (WHERE fv."maxScrollPercent" >= 75)::int AS scroll75,
-  count(*) FILTER (WHERE fv.sequence = 1)::int AS entrances,
-  count(*) FILTER (WHERE fv.sequence = fv.last_sequence)::int AS exits`
+  count(*) AS views,
+  count(DISTINCT fv."visitorId") AS users,
+  coalesce(sum(fv."engagementMs"), 0) AS engagement_ms,
+  count(*) FILTER (WHERE fv."maxScrollPercent" >= 75) AS scroll75,
+  count(*) FILTER (WHERE fv.sequence = 1) AS entrances,
+  count(*) FILTER (WHERE fv.sequence = fv.last_sequence) AS exits`
 
 function toTotals(row: PageAggregate | undefined): PageDetail['totals'] {
   const views = Number(row?.views ?? 0)
@@ -129,22 +122,21 @@ export async function getPages(
   executor: QueryExecutor,
   input: RangeInput & { limit?: number }
 ): Promise<PageRow[]> {
-  const rows = await selectRows<
+  const rows = await executor.all<
     PageAggregate & { path: string; title: string | null }
-  >(
-    executor,
-    sql`
-      WITH ${filteredViews(input)}
-      SELECT fv.path,
-        (array_agg(fv.title ORDER BY fv."occurredAt" DESC) FILTER (WHERE fv.title IS NOT NULL))[1] AS title,
-        ${PAGE_AGGREGATES}
-      FROM fv
+  >(sql`
+      WITH ${filteredViews(input)},
+      titles AS (
+        SELECT path, title, row_number() OVER (PARTITION BY path ORDER BY "occurredAt" DESC) AS recency
+        FROM fv WHERE title IS NOT NULL AND NOT "isNotFound"
+      )
+      SELECT fv.path, titles.title, ${PAGE_AGGREGATES}
+      FROM fv LEFT JOIN titles ON titles.path = fv.path AND titles.recency = 1
       WHERE NOT fv."isNotFound"
       GROUP BY fv.path
       ORDER BY views DESC, fv.path
       LIMIT ${input.limit ?? 100}
-    `
-  )
+    `)
   return rows.map((row) => ({
     path: row.path,
     title: row.title ? row.title.replace(TITLE_SUFFIX, '') : null,
@@ -158,53 +150,40 @@ export async function getPageDetail(
   input: RangeInput & { bucket: TimeBucket; path: string }
 ): Promise<PageDetail> {
   const onPath = [sql`v.path = ${input.path}`]
-  const [totals] = await selectRows<PageAggregate>(
-    executor,
+  const [totals] = await executor.all<PageAggregate>(
     sql`WITH ${filteredViews(input, onPath)} SELECT ${PAGE_AGGREGATES} FROM fv`
   )
-  const series = await selectRows<{ bucket: string; views: number }>(
-    executor,
-    sql`
+  const series = await executor.all<{ bucket: string; views: number }>(sql`
       WITH ${filteredViews(input, onPath)}
-      SELECT ${bucketSql(sql`fv."occurredAt"`, input.bucket)} AS bucket, count(*)::int AS views
+      SELECT ${bucketSql(sql`fv."occurredAt"`, input.bucket)} AS bucket, count(*) AS views
       FROM fv GROUP BY 1 ORDER BY 1
-    `
-  )
-  const [scroll] = await selectRows<Record<string, number>>(
-    executor,
-    sql`
+    `)
+  const [scroll] = await executor.all<Record<string, number>>(sql`
       WITH ${filteredViews(input, onPath)}
-      SELECT count(*)::int AS total,
-        count(*) FILTER (WHERE "maxScrollPercent" >= 25)::int AS s25,
-        count(*) FILTER (WHERE "maxScrollPercent" >= 50)::int AS s50,
-        count(*) FILTER (WHERE "maxScrollPercent" >= 75)::int AS s75,
-        count(*) FILTER (WHERE "maxScrollPercent" >= 90)::int AS s90,
-        count(*) FILTER (WHERE "maxScrollPercent" >= 100)::int AS s100
+      SELECT count(*) AS total,
+        count(*) FILTER (WHERE "maxScrollPercent" >= 25) AS s25,
+        count(*) FILTER (WHERE "maxScrollPercent" >= 50) AS s50,
+        count(*) FILTER (WHERE "maxScrollPercent" >= 75) AS s75,
+        count(*) FILTER (WHERE "maxScrollPercent" >= 90) AS s90,
+        count(*) FILTER (WHERE "maxScrollPercent" >= 100) AS s100
       FROM fv
-    `
-  )
+    `)
   const flow = (offset: -1 | 1, marker: string) =>
-    selectRows<PageFlowRow>(
-      executor,
-      sql`
+    executor.all<PageFlowRow>(sql`
         WITH ${filteredViews(input, onPath)}
-        SELECT coalesce(n.path, ${marker}) AS path, count(*)::int AS views
+        SELECT coalesce(n.path, ${marker}) AS path, count(*) AS views
         FROM fv
         ${neighbourView('n', sql`fv.sequence + ${offset}`)}
         GROUP BY 1 ORDER BY views DESC, 1 LIMIT 10
-      `
-    )
+      `)
   const [previousPages, nextPages] = [
     await flow(-1, ENTRANCE_MARKER),
     await flow(1, EXIT_MARKER),
   ]
-  const channels = await selectRows<{ channel: string; views: number }>(
-    executor,
-    sql`
+  const channels = await executor.all<{ channel: string; views: number }>(sql`
       WITH ${filteredViews(input, onPath)}
-      SELECT fv.channel, count(*)::int AS views FROM fv GROUP BY 1 ORDER BY views DESC, 1
-    `
-  )
+      SELECT fv.channel, count(*) AS views FROM fv GROUP BY 1 ORDER BY views DESC, 1
+    `)
 
   const total = Number(scroll?.total ?? 0)
   return {
@@ -236,11 +215,9 @@ export async function getEvents(
   executor: QueryExecutor,
   input: RangeInput & { limit?: number }
 ): Promise<EventRow[]> {
-  const rows = await selectRows<EventRow>(
-    executor,
-    sql`
+  const rows = await executor.all<EventRow>(sql`
       SELECT e.name, coalesce(e.label, e."targetUrl", '(not set)') AS label,
-        count(*)::int AS count, count(DISTINCT e."sessionId")::int AS sessions
+        count(*) AS count, count(DISTINCT e."sessionId") AS sessions
       FROM analytics_events e
       JOIN analytics_sessions s ON s.id = e."sessionId"
       JOIN analytics_page_views v ON v.id = e."pageViewId"
@@ -251,8 +228,7 @@ export async function getEvents(
       GROUP BY 1, 2
       ORDER BY count DESC, 1, 2
       LIMIT ${input.limit ?? 100}
-    `
-  )
+    `)
   return rows.map((row) => ({
     ...row,
     count: Number(row.count),
@@ -265,20 +241,17 @@ export async function getNotFound(
   executor: QueryExecutor,
   input: RangeInput & { limit?: number }
 ): Promise<NotFoundRow[]> {
-  const rows = await selectRows<NotFoundRow>(
-    executor,
-    sql`
+  const rows = await executor.all<NotFoundRow>(sql`
       WITH ${filteredViews(input, [sql`v."isNotFound"`])}
       SELECT fv.path,
         CASE WHEN fv.sequence = 1 THEN coalesce(fv."referrerHost", '(direct)') ELSE coalesce(p.path, '(unknown)') END AS referrer,
-        count(*)::int AS views
+        count(*) AS views
       FROM fv
       ${neighbourView('p', sql`fv.sequence - 1`)}
       GROUP BY 1, 2
       ORDER BY views DESC, 1, 2
       LIMIT ${input.limit ?? 100}
-    `
-  )
+    `)
   return rows.map((row) => ({
     path: row.path,
     views: Number(row.views),

@@ -1,27 +1,13 @@
+// @vitest-environment node
 import { eq, isNull } from 'drizzle-orm'
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+// 가짜 @/db가 쓰므로 @/db를 읽는 모듈보다 먼저 불러온다.
+import { emptyTables, getTestDb, rows } from '@/tests/helpers/d1-test-db'
 
 // 발급한 PUT URL은 15분 동안 살아 있어, 저장할 때 객체를 확인해도 그 뒤에 같은 키에 다른 파일을 올릴 수 있다.
-// 저장은 확인한 내용을 발급된 적 없는 키로 복사해 그 주소를 쓴다. 기록·정리는 실제 SQL(PGlite)로,
+// 저장은 확인한 내용을 발급된 적 없는 키로 복사해 그 주소를 쓴다. 기록·정리는 실제 SQL(로컬 D1)로,
 // R2는 조건부 요청을 흉내 내는 메모리 버킷으로 실행한다.
-const testDb = vi.hoisted(() => ({
-  current: null as null | Awaited<
-    ReturnType<typeof import('@/tests/helpers/auth-test-db').getAuthTestDb>
-  >,
-}))
-vi.mock('@/db', () => ({
-  get db() {
-    return testDb.current!.db
-  },
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 vi.mock(
   '@/lib/server/storage/r2',
   async () => (await import('@/tests/helpers/fake-r2')).fakeR2
@@ -38,7 +24,6 @@ import { storedImage } from '@/lib/server/services/admin/images/shared'
 import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
 import { presignWebImageUploads } from '@/lib/server/services/admin/images/web-upload'
 import { reserveUploads } from '@/lib/server/uploads/upload-records'
-import { getAuthTestDb } from '@/tests/helpers/auth-test-db'
 import { bucket, fakeR2, putObject } from '@/tests/helpers/fake-r2'
 
 const PNG = new Uint8Array([
@@ -52,21 +37,15 @@ const keyOf = (imageUrl: string) =>
   imageUrl.slice('https://cdn.example/'.length)
 const after = (ms: number) => new Date(Date.now() + ms)
 
+const { db } = await getTestDb()
 let userId = ''
-
-beforeAll(async () => {
-  testDb.current = await getAuthTestDb()
-}, 60_000)
 
 beforeEach(async () => {
   vi.clearAllMocks()
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   bucket.clear()
-  const { db, client } = testDb.current!
-  await client.exec(
-    'TRUNCATE "mcp_image_upload", "announcements", "projects", "sessions", "parts", "generations" CASCADE'
-  )
+  await emptyTables()
   const [user] = await db
     .insert(users)
     .values({
@@ -83,7 +62,7 @@ afterEach(() => {
 })
 
 const run = (statement: string, params: unknown[] = []) =>
-  testDb.current!.client.query(statement, params)
+  rows(statement, ...params)
 
 /** 웹 업로드 URL을 발급받고 그 키에 내용을 올린다. */
 async function upload(
@@ -111,25 +90,32 @@ async function save(
 }
 
 async function addProject(columns: Record<string, unknown>) {
-  const [generation] = (
-    await run(
-      `INSERT INTO "generations" ("startDate", "name") VALUES ('2026-01-01', $1) RETURNING "id"`,
-      [crypto.randomUUID()]
-    )
-  ).rows as { id: number }[]
-  const names = ['name', 'authorId', 'generationId', ...Object.keys(columns)]
+  const [generation] = (await run(
+    `INSERT INTO "generations" ("startDate", "name") VALUES ('2026-01-01', ?1) RETURNING "id"`,
+    [crypto.randomUUID()]
+  )) as { id: number }[]
+  const names = [
+    'id',
+    'name',
+    'authorId',
+    'generationId',
+    ...Object.keys(columns),
+  ]
   await run(
     `INSERT INTO "projects" (${names.map((name) => `"${name}"`).join(', ')})
-     VALUES (${names.map((_, index) => `$${index + 1}`).join(', ')})`,
-    ['Project', userId, generation!.id, ...Object.values(columns)]
+     VALUES (${names.map((_, index) => `?${index + 1}`).join(', ')})`,
+    [
+      crypto.randomUUID(),
+      'Project',
+      userId,
+      generation!.id,
+      ...Object.values(columns),
+    ]
   )
 }
 
 const records = () =>
-  testDb
-    .current!.db.select()
-    .from(mcpImageUpload)
-    .orderBy(mcpImageUpload.createdAt)
+  db.select().from(mcpImageUpload).orderBy(mcpImageUpload.createdAt)
 
 describe('saving an uploaded image', () => {
   it('stores a key that was never issued, so the upload URL cannot change the saved image', async () => {
@@ -308,8 +294,8 @@ describe('copies and the expiry cleanup', () => {
 
     expect(bucket.has(keyOf(saved!))).toBe(true)
     expect(bucket.has(key)).toBe(false)
-    const open = await testDb
-      .current!.db.select()
+    const open = await db
+      .select()
       .from(mcpImageUpload)
       .where(isNull(mcpImageUpload.rejectedAt))
     expect(open).toHaveLength(0)
@@ -363,8 +349,8 @@ describe('uploads that only a Markdown body links to', () => {
 
     expect(bucket.has(installer)).toBe(false)
     expect(bucket.has(photo)).toBe(true)
-    const open = await testDb
-      .current!.db.select()
+    const open = await db
+      .select()
       .from(mcpImageUpload)
       .where(isNull(mcpImageUpload.rejectedAt))
     expect(open).toHaveLength(0)
@@ -389,8 +375,8 @@ describe('uploads that only a Markdown body links to', () => {
 
     await cleanUpAbandonedUploads(after(25 * HOUR))
     expect(bucket.has(key)).toBe(true)
-    const [record] = await testDb
-      .current!.db.select()
+    const [record] = await db
+      .select()
       .from(mcpImageUpload)
       .where(eq(mcpImageUpload.objectKey, key))
     expect(record!.rejectedAt).toBeNull()
@@ -404,14 +390,14 @@ describe('uploads that only a Markdown body links to', () => {
     // 지우지 못한 거절 업로드는 바로 만료된다. 발급 15분 안이라 같은 키에 아직 올릴 수 있다.
     const key = await upload(PNG)
     await addProject({ content: url(key) })
-    await testDb
-      .current!.db.update(mcpImageUpload)
+    await db
+      .update(mcpImageUpload)
       .set({ expiresAt: after(-1000) })
       .where(eq(mcpImageUpload.objectKey, key))
 
     await cleanUpAbandonedUploads(after(60 * 1000))
-    const [record] = await testDb
-      .current!.db.select()
+    const [record] = await db
+      .select()
       .from(mcpImageUpload)
       .where(eq(mcpImageUpload.objectKey, key))
     // "이미지라서 남김"으로 닫으면, 그 뒤에 올린 다른 파일은 다시 확인되지 않는다.

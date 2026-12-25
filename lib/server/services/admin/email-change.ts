@@ -7,6 +7,7 @@ import 'server-only'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { and, eq, gt, sql } from 'drizzle-orm'
 import { db } from '@/db'
+import { guard, isGuardFailure, runBatch } from '@/db/batch'
 import { users } from '@/db/schema/users'
 import { verification } from '@/db/schema/verification-tokens'
 import { runAfterResponse } from '@/lib/server/after-response'
@@ -147,6 +148,54 @@ export async function getPendingEmailChange(
   return pending ? readPending(pending.value).email : null
 }
 
+/** 대기 행을 지우고 주소를 바꾼다. 대기 행이 없거나 만료됐거나 토큰이 맞지 않으면 `null`이다. */
+async function applyPendingChange(
+  userId: string,
+  presentedHash: string
+): Promise<{ previousEmail: string; email: string } | null> {
+  const id = pendingId(userId)
+  const [pending] = await db
+    .select({ value: verification.value })
+    .from(verification)
+    .where(and(eq(verification.id, id), gt(verification.expiresAt, new Date())))
+  if (!pending) return null
+  const { email, tokenHash } = readPending(pending.value)
+  const stored = Buffer.from(tokenHash)
+  const presented = Buffer.from(presentedHash)
+  if (
+    stored.length !== presented.length ||
+    !timingSafeEqual(stored, presented)
+  ) {
+    return null
+  }
+
+  const [previous] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.id, userId))
+  if (!previous) return null
+  try {
+    await runBatch([
+      // 같은 링크로 동시에 두 번 눌러도 읽은 그 행이 남아 있던 요청만 주소를 바꾼다. 그사이 LEAD가 주소를
+      // 바꿨으면(대기 행을 먼저 지운다) 예전 링크가 새 주소를 덮어쓰지 못한다.
+      guard(
+        sql`exists (select 1 from ${verification} where ${verification.id} = ${id} and ${verification.value} = ${pending.value})
+          and exists (select 1 from ${users} where ${users.id} = ${userId} and ${users.email} = ${previous.email})`
+      ),
+      db.delete(verification).where(eq(verification.id, id)),
+      // 그사이 다른 계정이 이 주소를 쓰면 유일 제약이 막고, batch 전체가 되돌려진다.
+      db
+        .update(users)
+        .set({ email, emailVerified: true, updatedAt: new Date() })
+        .where(eq(users.id, userId)),
+    ])
+  } catch (error) {
+    if (isGuardFailure(error)) return null
+    throw error
+  }
+  return { previousEmail: previous.email, email }
+}
+
 /**
  * 메일의 링크를 연 사람이 화면에서 확인 버튼을 눌렀을 때 부른다. 요청한 본인이 최근에 로그인한 웹
  * 세션이어야 하고, 토큰이 그 사람의 대기 행과 맞아야 한다. 실패는 이유와 무관하게 같은 답이다.
@@ -167,51 +216,12 @@ export async function confirmEmailChange(
     return refused
   }
 
-  const id = pendingId(actor.userId)
-  const tokenHash = Buffer.from(hashToken(token))
   let change: { previousEmail: string; email: string } | null
   let generationNames: string[]
   try {
     // 캐시 무효화에 쓴다. 주소를 바꾼 뒤에 읽다 실패하면 반영된 변경이 실패로 보이므로 먼저 읽는다.
     generationNames = await getGenerationNamesForUserId(actor.userId)
-    change = await db.transaction(async (tx) => {
-      const [pending] = await tx
-        .select({ value: verification.value })
-        .from(verification)
-        .where(
-          and(eq(verification.id, id), gt(verification.expiresAt, new Date()))
-        )
-      if (!pending) return null
-      const { email, tokenHash: storedHash } = readPending(pending.value)
-      const stored = Buffer.from(storedHash)
-      if (
-        stored.length !== tokenHash.length ||
-        !timingSafeEqual(stored, tokenHash)
-      ) {
-        return null
-      }
-
-      // 같은 링크로 동시에 두 번 눌러도 읽은 그 행을 지운 요청만 주소를 바꾼다.
-      const consumed = await tx
-        .delete(verification)
-        .where(
-          and(eq(verification.id, id), eq(verification.value, pending.value))
-        )
-        .returning({ id: verification.id })
-      if (consumed.length === 0) return null
-
-      const [previous] = await tx
-        .select({ email: users.email })
-        .from(users)
-        .where(eq(users.id, actor.userId))
-      if (!previous) return null
-      // 그사이 다른 계정이 이 주소를 쓰면 유일 제약이 막고, 트랜잭션이 되돌려진다.
-      await tx
-        .update(users)
-        .set({ email, emailVerified: true, updatedAt: new Date() })
-        .where(eq(users.id, actor.userId))
-      return { previousEmail: previous.email, email }
-    })
+    change = await applyPendingChange(actor.userId, hashToken(token))
     if (!change) return refused
   } catch (error) {
     logger.error('admin.email-change.confirm', error, { userId: actor.userId })

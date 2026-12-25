@@ -1,5 +1,5 @@
 /** 분석 쿼리 테스트용으로 세션·조회·이벤트 행을 짧게 만든다. 기본값은 직접 방문한 서울 데스크톱 사용자다. */
-import type { PGlite } from '@electric-sql/pglite'
+import { rows } from '@/tests/helpers/d1-test-db'
 
 export type FixtureView = {
   path: string
@@ -48,23 +48,23 @@ function nextUuid() {
   return `00000000-0000-4000-8000-${String(counter).padStart(12, '0')}`
 }
 
+/** 'YYYY-MM-DD HH:MM:SS'(UTC)를 저장하는 모양(밀리초)으로 바꾼다. */
+export const utc = (text: string) => Date.parse(`${text.replace(' ', 'T')}Z`)
+
 /** 시각은 'YYYY-MM-DD HH:MM:SS'(UTC). 조회 순번은 배열 순서로 매긴다. */
-export async function insertSession(
-  client: PGlite,
-  session: FixtureSession
-): Promise<void> {
+export async function insertSession(session: FixtureSession): Promise<void> {
   const views = session.views ?? [{ path: '/ko', at: session.startedAt }]
   const lastSeen = views.at(-1)?.at ?? session.startedAt
-  await client.query(
+  await rows(
     `insert into analytics_sessions (id, "visitorId", "startedAt", "lastSeenAt", "isNewVisitor", "isInternal",
       "landingPath", "referrerHost", "utmSource", "utmMedium", "utmCampaign", channel, "deviceType", browser, os,
       "screenWidth", "screenHeight", language, timezone, country)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'Asia/Seoul',$19)`,
-    [
+     values (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,'Asia/Seoul',?19)`,
+    ...[
       session.id,
       session.visitorId,
-      session.startedAt,
-      lastSeen,
+      utc(session.startedAt),
+      utc(lastSeen),
       session.isNewVisitor ?? true,
       session.isInternal ?? false,
       views[0]!.path,
@@ -86,15 +86,15 @@ export async function insertSession(
   for (const [index, view] of views.entries()) {
     const id = nextUuid()
     viewIds.push(id)
-    await client.query(
+    await rows(
       `insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale, title,
         "isNotFound", "engagementMs", "maxScrollPercent")
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [
+       values (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)`,
+      ...[
         id,
         session.id,
         session.visitorId,
-        view.at,
+        utc(view.at),
         index + 1,
         view.path,
         view.path.split('/')[1] === 'en' ? 'en' : 'ko',
@@ -106,14 +106,14 @@ export async function insertSession(
     )
   }
   for (const event of session.events ?? []) {
-    await client.query(
+    await rows(
       `insert into analytics_events ("sessionId", "pageViewId", "occurredAt", name, path, label, "targetUrl",
         metric, rating, value)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [
+       values (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)`,
+      ...[
         session.id,
         viewIds[event.viewIndex ?? 0],
-        event.at,
+        utc(event.at),
         event.name,
         views[event.viewIndex ?? 0]!.path,
         event.label ?? null,

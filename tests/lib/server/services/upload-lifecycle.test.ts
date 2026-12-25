@@ -1,26 +1,19 @@
+// @vitest-environment node
 import { eq, sql } from 'drizzle-orm'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+// 가짜 @/db가 쓰므로 @/db를 읽는 모듈보다 먼저 불러온다.
 import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest'
+  emptyTables,
+  failQueries,
+  getTestDb,
+  interleave,
+  rows,
+  takePendingInterleave,
+} from '@/tests/helpers/d1-test-db'
 
-// 한도·임대·참조 확인은 SQL이 맡으므로 모든 마이그레이션을 적용한 메모리 Postgres에서 실행한다.
+// 한도·임대·참조 확인은 SQL이 맡으므로 모든 마이그레이션을 적용한 로컬 D1에서 실행한다.
 // R2와 응답 뒤 실행만 가짜로 바꾼다.
-const testDb = vi.hoisted(() => ({
-  current: null as null | Awaited<
-    ReturnType<typeof import('@/tests/helpers/auth-test-db').getAuthTestDb>
-  >,
-}))
-vi.mock('@/db', () => ({
-  get db() {
-    return testDb.current!.db
-  },
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
 const r2 = vi.hoisted(() => ({
   PRESIGNED_UPLOAD_TTL_SECONDS: 900,
@@ -39,6 +32,7 @@ vi.mock('@/lib/server/env', () => ({
 const afterResponse = vi.hoisted(() => ({ runAfterResponse: vi.fn() }))
 vi.mock('@/lib/server/after-response', () => afterResponse)
 
+import { insertAll, runBatch } from '@/db/batch'
 import { announcements } from '@/db/schema/announcements'
 import { mcpImageUpload } from '@/db/schema/mcp-image-upload'
 import { users } from '@/db/schema/users'
@@ -59,7 +53,6 @@ import {
   markUploadCompleted,
   reserveUploads,
 } from '@/lib/server/uploads/upload-records'
-import { getAuthTestDb } from '@/tests/helpers/auth-test-db'
 import { MAX_IMAGE_UPLOAD_BYTES } from '@/lib/upload-limits'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -67,11 +60,8 @@ const HOUR = 60 * 60 * 1000
 const url = (key: string) => `https://cdn.example/${key}`
 const after = (ms: number) => new Date(Date.now() + ms)
 
+const { db } = await getTestDb()
 let userId = ''
-
-beforeAll(async () => {
-  testDb.current = await getAuthTestDb()
-}, 60_000)
 
 beforeEach(async () => {
   vi.clearAllMocks()
@@ -82,10 +72,7 @@ beforeEach(async () => {
   r2.readImageHead.mockResolvedValue(PNG)
   r2.copyImage.mockResolvedValue(undefined)
 
-  const { db, client } = testDb.current!
-  await client.exec(
-    'TRUNCATE "mcp_image_upload", "announcements", "projects", "sessions", "parts", "generations" CASCADE'
-  )
+  await emptyTables()
   const [user] = await db
     .insert(users)
     .values({
@@ -112,28 +99,38 @@ async function issueWebUpload(prefix = 'projects', size = 1000) {
 }
 
 async function recordOf(objectKey: string) {
-  const [row] = await testDb
-    .current!.db.select()
+  const [row] = await db
+    .select()
     .from(mcpImageUpload)
     .where(eq(mcpImageUpload.objectKey, objectKey))
   return row
 }
 
 const run = (statement: string, params: unknown[] = []) =>
-  testDb.current!.client.query(statement, params)
+  rows(statement, ...params)
 
 async function addProject(columns: Record<string, unknown>) {
-  const [generation] = (
-    await run(
-      `INSERT INTO "generations" ("startDate", "name") VALUES ('2026-01-01', $1) RETURNING "id"`,
-      [crypto.randomUUID()]
-    )
-  ).rows as { id: number }[]
-  const names = ['name', 'authorId', 'generationId', ...Object.keys(columns)]
+  const [generation] = (await run(
+    `INSERT INTO "generations" ("startDate", "name") VALUES ('2026-01-01', ?1) RETURNING "id"`,
+    [crypto.randomUUID()]
+  )) as { id: number }[]
+  const names = [
+    'id',
+    'name',
+    'authorId',
+    'generationId',
+    ...Object.keys(columns),
+  ]
   await run(
     `INSERT INTO "projects" (${names.map((name) => `"${name}"`).join(', ')})
-     VALUES (${names.map((_, index) => `$${index + 1}`).join(', ')})`,
-    ['Project', userId, generation!.id, ...Object.values(columns)]
+     VALUES (${names.map((_, index) => `?${index + 1}`).join(', ')})`,
+    [
+      crypto.randomUUID(),
+      'Project',
+      userId,
+      generation!.id,
+      ...Object.values(columns),
+    ]
   )
 }
 
@@ -172,16 +169,17 @@ describe('web uploads that are never saved', () => {
     // 예전 정리는 완료되지 않고 만료된 기록의 객체를 참조 확인 없이 지웠다. 예전 코드로 되돌렸을 때
     // 저장된 웹 이미지가 지워지지 않으려면 웹 기록이 그 조건에 걸리지 않아야 한다.
     const key = await issueWebUpload()
-    await testDb
-      .current!.db.update(mcpImageUpload)
+    await db
+      .update(mcpImageUpload)
       .set({ expiresAt: after(-HOUR) })
       .where(eq(mcpImageUpload.objectKey, key))
 
     const claimedByOldCode = await run(
       `SELECT "id" FROM "mcp_image_upload"
-       WHERE "completedAt" IS NULL AND "rejectedAt" IS NULL AND "expiresAt" < now()`
+       WHERE "completedAt" IS NULL AND "rejectedAt" IS NULL AND "expiresAt" < ?1`,
+      [Date.now()]
     )
-    expect(claimedByOldCode.rows).toHaveLength(0)
+    expect(claimedByOldCode).toHaveLength(0)
   })
 
   it('deletes the object once the record expires a day after it was issued', async () => {
@@ -202,8 +200,8 @@ describe('web uploads that are never saved', () => {
 
   it('runs the cleanup after the response when an upload URL is issued', async () => {
     const stale = await issueWebUpload()
-    await testDb
-      .current!.db.update(mcpImageUpload)
+    await db
+      .update(mcpImageUpload)
       .set({ expiresAt: after(-HOUR) })
       .where(eq(mcpImageUpload.objectKey, stale))
     afterResponse.runAfterResponse.mockClear()
@@ -240,18 +238,23 @@ describe('images that are in use', () => {
       demoUrl: url(keys.demo),
     })
     await run(
-      `INSERT INTO "sessions" ("name", "nameKo", "authorId", "mainImage", "descriptionKo") VALUES ('S', 'S', $1, $2, $3)`,
-      [userId, url(keys.session), `![slide](${url(keys.sessionBody)})`]
+      `INSERT INTO "sessions" ("id", "name", "nameKo", "authorId", "mainImage", "descriptionKo") VALUES (?1, 'S', 'S', ?2, ?3, ?4)`,
+      [
+        crypto.randomUUID(),
+        userId,
+        url(keys.session),
+        `![slide](${url(keys.sessionBody)})`,
+      ]
     )
-    await run(`INSERT INTO "parts" ("name", "description") VALUES ('P', $1)`, [
+    await run(`INSERT INTO "parts" ("name", "description") VALUES ('P', ?1)`, [
       `Logo: ${url(keys.part)}`,
     ])
-    await testDb.current!.db.insert(announcements).values({
+    await db.insert(announcements).values({
       title: 'Notice',
       body: `Poster: ${url(keys.announcement)}`,
     })
-    await testDb
-      .current!.db.update(users)
+    await db
+      .update(users)
       .set({ image: url(keys.profile) })
       .where(eq(users.id, userId))
 
@@ -265,15 +268,7 @@ describe('images that are in use', () => {
 
   it('deletes nothing and retries later when the reference check fails', async () => {
     const key = await issueWebUpload()
-    const { client } = testDb.current!
-    const query = client.query.bind(client)
-    const failing = vi
-      .spyOn(client, 'query')
-      .mockImplementation((statement: string, ...rest: unknown[]) =>
-        statement.includes('removed(key)')
-          ? Promise.reject(new Error('db down'))
-          : (query as (...args: unknown[]) => never)(statement, ...rest)
-      )
+    const recover = failQueries(/as removed/)
 
     await cleanUpAbandonedUploads(after(25 * HOUR))
 
@@ -281,7 +276,7 @@ describe('images that are in use', () => {
     // "끝남"으로 닫으면 객체가 영영 남는다. 임대만 걸린 채 남아 있어야 한다.
     expect(await recordOf(key)).toMatchObject({ rejectedAt: null })
 
-    failing.mockRestore()
+    recover()
     // 임대(10분)가 끝나기 전에는 다시 잡지 않는다.
     await cleanUpAbandonedUploads(after(25 * HOUR + 5 * 60 * 1000))
     expect(r2.deleteImage).not.toHaveBeenCalled()
@@ -406,8 +401,8 @@ describe('MCP uploads', () => {
     )
     if (!started.ok) throw new Error('not started')
     const key = `projects/${crypto.randomUUID()}.png`
-    await testDb
-      .current!.db.update(mcpImageUpload)
+    await db
+      .update(mcpImageUpload)
       .set({ objectKey: key })
       .where(eq(mcpImageUpload.id, started.data))
 
@@ -419,8 +414,8 @@ describe('MCP uploads', () => {
 describe('upload quota', () => {
   it('limits the bytes a user can reserve in 24 hours, rejected uploads included', async () => {
     expect(await reserve([400, 300])).toMatchObject({ ids: [{}, {}] })
-    await testDb
-      .current!.db.update(mcpImageUpload)
+    await db
+      .update(mcpImageUpload)
       .set({ rejectedAt: new Date() })
       .where(eq(mcpImageUpload.userId, userId))
 
@@ -434,18 +429,15 @@ describe('upload quota', () => {
     expect(await reserve([1, 1, 1], { limit: 2 })).toEqual({
       exceeded: 'count',
     })
-    const [rows] = await testDb
-      .current!.db.select({ value: sql<number>`count(*)::int` })
-      .from(mcpImageUpload)
-    expect(rows!.value).toBe(0)
+    expect(await db.$count(mcpImageUpload)).toBe(0)
   })
 
   it('stops counting bytes that were reserved more than 24 hours ago', async () => {
     await reserve([1000])
     expect(await reserve([1])).toEqual({ exceeded: 'bytes' })
 
-    await testDb
-      .current!.db.update(mcpImageUpload)
+    await db
+      .update(mcpImageUpload)
       .set({ createdAt: after(-25 * HOUR) })
       .where(eq(mcpImageUpload.userId, userId))
     expect(await reserve([1000])).toMatchObject({ ids: [{}] })
@@ -458,6 +450,32 @@ describe('upload quota', () => {
 
     expect(results.filter((result) => 'ids' in result)).toHaveLength(2)
     expect(results.filter((result) => 'exceeded' in result)).toHaveLength(3)
+  })
+
+  it.each([
+    ['bytes', { byteLimit: 1000 }, [400], 700],
+    ['count', { limit: 2 }, [1, 1], 1],
+  ] as const)(
+    'refuses by %s when another request takes the quota just before this one is stored',
+    async (exceeded, limits, sizes, competing) => {
+      interleave(/insert into "mcp_image_upload"/, () =>
+        reserve([competing], limits)
+      )
+
+      expect(await reserve([...sizes], limits)).toEqual({ exceeded })
+      expect(takePendingInterleave()).toBe(false)
+      expect(await db.$count(mcpImageUpload)).toBe(1)
+    }
+  )
+
+  it('reserves more uploads than one statement can bind, or none of them', async () => {
+    const sizes = Array.from({ length: 30 }, () => 1)
+    expect(await reserve(sizes, { limit: 29 })).toEqual({ exceeded: 'count' })
+    expect(await db.$count(mcpImageUpload)).toBe(0)
+    expect(await reserve(sizes, { limit: 30 })).toMatchObject({
+      ids: { length: 30 },
+    })
+    expect(await db.$count(mcpImageUpload)).toBe(30)
   })
 
   it('counts web and MCP uploads against one quota', async () => {
@@ -502,8 +520,8 @@ describe('upload quota', () => {
 describe('saving while the cleanup runs', () => {
   it('pushes the expiry of an upload back when it is checked for saving', async () => {
     const key = await issueWebUpload()
-    await testDb
-      .current!.db.update(mcpImageUpload)
+    await db
+      .update(mcpImageUpload)
       .set({ expiresAt: after(60 * 1000) })
       .where(eq(mcpImageUpload.objectKey, key))
 
@@ -543,6 +561,35 @@ describe('saving while the cleanup runs', () => {
     expect(r2.headImage).not.toHaveBeenCalled()
   })
 
+  it('gives each expired record to only one of two cleanups that run at once', async () => {
+    const keys = [await issueWebUpload(), await issueWebUpload()]
+    const claim = () =>
+      claimExpiredUploads(after(25 * HOUR), 1, 10 * 60 * 1000, after(-HOUR))
+
+    const claimed = (await Promise.all([claim(), claim(), claim()])).flat()
+
+    expect(claimed.map(({ objectKey }) => objectKey).sort()).toEqual(
+      keys.sort()
+    )
+  })
+
+  it('refuses an image that the cleanup claims just before the save holds it', async () => {
+    const key = await issueWebUpload()
+    interleave(/update "mcp_image_upload" set "expiresAt"/, () =>
+      claimExpiredUploads(
+        after(25 * HOUR),
+        20,
+        10 * 60 * 1000,
+        after(-23 * HOUR)
+      )
+    )
+
+    await expect(
+      verifyUploadedImages([url(key)], [], 'projects')
+    ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
+    expect(takePendingInterleave()).toBe(false)
+  })
+
   it('still accepts an image that was kept because another row uses it', async () => {
     const key = await issueWebUpload()
     await addProject({ mainImage: url(key) })
@@ -555,25 +602,27 @@ describe('saving while the cleanup runs', () => {
 
   it('does not save when the upload records cannot be read', async () => {
     const key = await issueWebUpload()
-    vi.spyOn(testDb.current!.client, 'query').mockRejectedValue(
-      new Error('db down')
-    )
+    const recover = failQueries(/mcp_image_upload/)
 
     await expect(
       verifyUploadedImages([url(key)], [], 'projects')
     ).resolves.toMatchObject({ ok: false, code: 'INTERNAL' })
+    recover()
   })
 })
 
 describe('records written before object keys and sizes were recorded', () => {
   async function legacyReservations(count: number, expiresAt: Date) {
-    await testDb.current!.db.insert(mcpImageUpload).values(
-      Array.from({ length: count }, () => ({
-        userId,
-        kind: 'presigned' as const,
-        objectKey: null,
-        expiresAt,
-      }))
+    await runBatch(
+      insertAll(
+        mcpImageUpload,
+        Array.from({ length: count }, () => ({
+          userId,
+          kind: 'presigned' as const,
+          objectKey: null,
+          expiresAt,
+        }))
+      )
     )
   }
 
@@ -598,8 +647,8 @@ describe('records written before object keys and sizes were recorded', () => {
     await cleanUpAbandonedUploads(new Date())
 
     expect(r2.deleteImage).not.toHaveBeenCalled()
-    const open = await testDb
-      .current!.db.select({ id: mcpImageUpload.id })
+    const open = await db
+      .select({ id: mcpImageUpload.id })
       .from(mcpImageUpload)
       .where(sql`${mcpImageUpload.rejectedAt} is null`)
     expect(open).toHaveLength(0)
@@ -615,13 +664,13 @@ describe('records written before object keys and sizes were recorded', () => {
     await cleanUpAbandonedUploads(after(25 * HOUR))
     expect((await recordOf(swept))?.rejectedAt).not.toBeNull()
 
-    await testDb
-      .current!.db.update(mcpImageUpload)
+    await db
+      .update(mcpImageUpload)
       .set({ createdAt: after(-49 * HOUR) })
       .where(eq(mcpImageUpload.objectKey, swept))
     const held = await issueWebUpload()
-    await testDb
-      .current!.db.update(mcpImageUpload)
+    await db
+      .update(mcpImageUpload)
       .set({ createdAt: after(-49 * HOUR), expiresAt: after(HOUR) })
       .where(eq(mcpImageUpload.objectKey, held))
 

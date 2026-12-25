@@ -1,53 +1,58 @@
-import { PGlite } from '@electric-sql/pglite'
-import { drizzle } from 'drizzle-orm/pglite'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+// 가짜 @/db가 쓰므로 @/db를 읽는 모듈보다 먼저 불러온다.
+import {
+  emptyTables,
+  getTestDb,
+  interleave,
+  takePendingInterleave,
+} from '@/tests/helpers/d1-test-db'
+import { runBatch } from '@/db/batch'
+import { generations } from '@/db/schema/generations'
+import { projects } from '@/db/schema/projects'
+import { projectsToTags } from '@/db/schema/projects-to-tags'
+import { users } from '@/db/schema/users'
 
-// 태그 정리는 직접 쓴 SQL이라 실제 Postgres 문법으로 검증한다. 쓰는 표만 만든다.
-const testDb = vi.hoisted(() => ({
-  current: null as null | {
-    client: import('@electric-sql/pglite').PGlite
-    db: ReturnType<typeof import('drizzle-orm/pglite').drizzle>
-  },
-}))
-vi.mock('@/db', () => ({
-  get db() {
-    return testDb.current!.db
-  },
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
 import {
   getTagNames,
-  syncProjectTags,
+  projectTagStatements,
 } from '@/lib/server/services/admin/project-tags'
 
 const MINE = '00000000-0000-4000-8000-000000000001'
 const THEIRS = '00000000-0000-4000-8000-000000000002'
-
-beforeAll(async () => {
-  const client = new PGlite()
-  await client.exec(`
-    CREATE TABLE "tags" ("id" serial PRIMARY KEY, "name" text NOT NULL UNIQUE);
-    CREATE TABLE "projects_to_tags" (
-      "project_id" uuid NOT NULL,
-      "tag_id" integer NOT NULL REFERENCES "tags"("id") ON DELETE CASCADE ON UPDATE CASCADE
-    );
-  `)
-  testDb.current = { client, db: drizzle(client) }
-})
+const { db } = await getTestDb()
 
 beforeEach(async () => {
-  await testDb.current!.client.exec(
-    'TRUNCATE "projects_to_tags", "tags" RESTART IDENTITY CASCADE'
+  await emptyTables()
+  await db
+    .insert(users)
+    .values({ id: 'me', name: 'Me', email: 'me@example.com' })
+  await db.insert(generations).values({ name: '1st', startDate: '2026-01-01' })
+  await db.insert(projects).values(
+    [MINE, THEIRS].map((id) => ({
+      id,
+      name: id,
+      authorId: 'me',
+      generationId: 1,
+    }))
   )
 })
 
-// 프로젝트 저장과 같은 방식으로, 한 트랜잭션 안에서 태그를 맞춘다.
-const save = (projectId: string, names: string[]) =>
-  testDb.current!.db.transaction((tx) =>
-    syncProjectTags(projectId, names, tx as never)
-  )
+// 프로젝트 저장과 같은 방식으로, 한 batch로 태그를 맞춘다.
+const save = async (projectId: string, names: string[]) =>
+  runBatch(await projectTagStatements(projectId, names))
 
-describe('syncProjectTags', () => {
+async function tagsOf(projectId: string) {
+  const rows = await db.query.projectsToTags.findMany({
+    where: (link, { eq }) => eq(link.projectId, projectId),
+    with: { tag: true },
+  })
+  return rows.map((row) => row.tag.name).sort()
+}
+
+describe('projectTagStatements', () => {
   it('removes tags that no project uses once a save drops them', async () => {
     // 저장할 때마다 새 태그 12개를 넣는 방법으로 전역 태그 표를 끝없이 키울 수 없어야 한다.
     for (let round = 0; round < 5; round++) {
@@ -71,13 +76,36 @@ describe('syncProjectTags', () => {
   })
 
   it('reuses an existing tag whatever its letter case', async () => {
-    await save(THEIRS, ['Next.js'])
+    await save(THEIRS, ['Next.js', 'Café'])
+    // SQLite의 lower()는 ASCII만 바꾼다. 다른 글자도 같은 태그로 알아봐야 한다.
+    await save(MINE, ['next.js', 'CAFÉ'])
+
+    expect(await getTagNames()).toEqual(['Café', 'Next.js'])
+    expect(await db.$count(projectsToTags)).toBe(4)
+  })
+
+  it('keeps a tag that another save deletes just before this one links it', async () => {
+    await save(THEIRS, ['React'])
+    interleave(/insert into "tags"/, () => save(THEIRS, []))
+
+    await save(MINE, ['React'])
+
+    expect(takePendingInterleave()).toBe(false)
+    expect(await tagsOf(MINE)).toEqual(['React'])
+  })
+
+  it('reuses a tag that another save creates just before this one does', async () => {
+    interleave(/insert into "tags"/, () => save(THEIRS, ['Next.js']))
+
     await save(MINE, ['next.js'])
 
+    expect(takePendingInterleave()).toBe(false)
     expect(await getTagNames()).toEqual(['Next.js'])
-    const links = await testDb.current!.client.query(
-      'SELECT count(*)::int AS count FROM "projects_to_tags"'
-    )
-    expect(links.rows).toEqual([{ count: 2 }])
+    expect(await tagsOf(MINE)).toEqual(['Next.js'])
+  })
+
+  it('lists tags in reading order, not with every capital first', async () => {
+    await save(MINE, ['Zod', 'astro', 'React'])
+    expect(await getTagNames()).toEqual(['astro', 'React', 'Zod'])
   })
 })

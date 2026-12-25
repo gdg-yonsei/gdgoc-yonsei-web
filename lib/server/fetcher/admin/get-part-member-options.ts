@@ -3,14 +3,13 @@ import 'server-only'
 
 import { db } from '@/db'
 import { users } from '@/db/schema/users'
-import { asc, ne } from 'drizzle-orm'
+import { ne } from 'drizzle-orm'
 import { canNonLeadAddToPart } from '@/lib/server/services/admin/authorize'
 
 // 선택기가 기수·파트를 조합해 거르도록 대표 소속 대신 승인된 멤버의 모든 소속을 읽는다.
 export async function getPartMemberOptions() {
-  return db.query.users.findMany({
+  const options = await db.query.users.findMany({
     where: ne(users.role, 'UNVERIFIED'),
-    orderBy: [asc(users.name), asc(users.id)],
     columns: {
       id: true,
       name: true,
@@ -32,6 +31,11 @@ export async function getPartMemberOptions() {
       },
     },
   })
+  // SQLite의 글자 순서는 바이트 순이라 대문자가 모두 앞에 온다. 사람이 읽는 순서로 여기서 정렬한다.
+  return options.sort(
+    (a, b) =>
+      a.name.localeCompare(b.name, 'en') || a.id.localeCompare(b.id, 'en')
+  )
 }
 
 type PartMemberOptionRow = Awaited<
