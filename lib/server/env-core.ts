@@ -18,10 +18,6 @@ function requiredUrlEnv(envName: string) {
   )
 }
 
-const redisUrlSchema = z
-  .string()
-  .regex(/^redis(s)?:\/\//, 'REDIS_URL must start with redis:// or rediss://')
-
 // 기능별 스키마가 필수 여부를 정하므로 기본 스키마에서는 모든 값을 선택으로 둔다.
 const baseServerEnvSchema = z.object({
   AUTH_DRIZZLE_URL: z.string().min(1).optional(),
@@ -38,7 +34,6 @@ const baseServerEnvSchema = z.object({
   CLOUDFLARE_ACCOUNT_ID: z.string().min(1).optional(),
   R2_BUCKET_NAME: z.string().min(1).optional(),
   RESEND_API_KEY: z.string().min(1).optional(),
-  REDIS_URL: redisUrlSchema.optional(),
   GSC_CLIENT_EMAIL: z.string().email().optional(),
   GSC_PRIVATE_KEY: z.string().min(1).optional(),
   GSC_SITE_URL: z.string().min(1).optional(),

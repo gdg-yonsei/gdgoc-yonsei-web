@@ -11,8 +11,8 @@
 // 운영 버킷의 원본을 고치고 지우는 일이라 운영 배포에서만 돈다(`isProductionDeployment`).
 import 'server-only'
 
+import { env } from 'cloudflare:workers'
 import { and, eq, isNull, lt, or } from 'drizzle-orm'
-import sharp from 'sharp'
 import { db } from '@/db'
 import { maintenanceTasks } from '@/db/schema/maintenance-tasks'
 import {
@@ -50,10 +50,11 @@ const LEASE_MS = 15 * 60 * 1000
 const STRIP_BATCH = 20
 const ORPHAN_BATCH = 50
 /**
- * 다시 쓰려고 메모리에 올리는 객체의 최대 크기. 원본과 결과를 함께 들고 있어 잠깐 이 크기의 세 배쯤을 쓴다.
- * 한 번에 하나만 처리한다. 넘는 객체는 건드리지 않고 세어서 로그에 남긴다.
+ * 다시 쓰려고 메모리에 올리는 객체의 최대 크기. 원본과 결과를 함께 들고 있어 잠깐 이 크기의 세 배쯤을 쓴다(Worker의
+ * 메모리는 128MB). Images 바인딩이 받는 최대 크기이기도 하다. 한 번에 하나만 처리한다. 넘는 객체는 건드리지 않고
+ * 세어서 로그에 남긴다.
  */
-export const MAX_REWRITE_BYTES = 32 * 1024 * 1024
+export const MAX_REWRITE_BYTES = 20 * 1024 * 1024
 /** 업로드 URL이 살아 있거나 폼이 열려 있을 수 있는 최근 객체는 다시 쓰지 않는다. 하루가 지난 뒤에 다시 훑어 처리한다. */
 const RECENT_MS = 24 * 60 * 60 * 1000
 /**
@@ -240,21 +241,28 @@ async function stripped(bytes: Uint8Array): Promise<Uint8Array> {
   )
 }
 
+const toStream = (bytes: Uint8Array) =>
+  new Blob([Uint8Array.from(bytes)]).stream()
+
 /**
- * 형식, 가로·세로, 방향, 페이지(프레임) 수. 읽지 못하면 예외다.
- * 방향 1은 "돌리지 않음"이라 방향이 없는 것과 같다. 메타데이터를 빼면 1은 함께 빠진다.
+ * 이미지가 어떻게 보이는지: 형식, 가로·세로, 그리고 방향을 적용해 풀어낸 모든 프레임을 줄여 다시 인코딩한 바이트.
+ * 메타데이터는 결과에 남지 않으므로 보이는 모습이 같으면 값도 같다. 풀 수 없으면 예외다.
  */
-async function shape(bytes: Uint8Array): Promise<string> {
-  const { format, width, height, orientation, pages } = await sharp(bytes, {
-    animated: true,
-  }).metadata()
-  return JSON.stringify([format, width, height, orientation || 1, pages])
+async function appearance(bytes: Uint8Array): Promise<Buffer> {
+  const { width, height } = await env.IMAGES.info(toStream(bytes))
+  const preview = await env.IMAGES.input(toStream(bytes))
+    .transform({ width: 512, height: 512, fit: 'scale-down' })
+    .output({ format: 'image/webp', quality: 90 })
+  return Buffer.concat([
+    Buffer.from(`${detectImageType(bytes)} ${width}x${height} `),
+    Buffer.from(await preview.response().arrayBuffer()),
+  ])
 }
 
 /** 원본을 되돌릴 수 없으므로, 뺀 결과가 원본과 같은 이미지로 읽힐 때만 쓴다. */
 async function isSameImage(original: Uint8Array, result: Uint8Array) {
   try {
-    return (await shape(original)) === (await shape(result))
+    return (await appearance(original)).equals(await appearance(result))
   } catch {
     return false
   }

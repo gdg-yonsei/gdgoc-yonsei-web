@@ -1,9 +1,11 @@
 // 리다이렉트마다 DNS가 사설·루프백·링크 로컬 등 차단 대역인지 검사하며 크기·전송 시간을 제한한다.
+// 검사한 뒤 DNS가 바뀌어도(rebinding) 배포된 Worker의 fetch는 IP 주소로 된 URL과 사설·루프백·Cloudflare 내부 주소로
+// 풀리는 호스트에 연결하지 않는다(developers.cloudflare.com/workers/runtime-apis/fetch, Outbound IP protections).
+// 로컬 workerd에는 이 보호가 없다.
 import 'server-only'
 
 import { Resolver } from 'node:dns/promises'
-import { BlockList, isIP, type LookupFunction } from 'node:net'
-import { Agent, fetch as undiciFetch } from 'undici'
+import { BlockList, isIP } from 'node:net'
 
 export type UploadErrorCode =
   'BLOCKED_URL' | 'TOO_LARGE' | 'NOT_IMAGE' | 'FETCH_FAILED'
@@ -76,90 +78,28 @@ export function isPublicAddress(address: string): boolean {
 /** 호스트 이름의 주소를 돌려준다. 여러 개면 모두 공인 주소여야 한다. */
 type LookupFn = (hostname: string) => Promise<string | readonly string[]>
 
-// getaddrinfo(dns.lookup)는 libuv 스레드 풀을 써서, 응답이 느린 네임서버 하나가 프로세스 전체의
-// 이름 해석을 막을 수 있다. 가져오기 호스트는 스레드 풀을 쓰지 않는 c-ares로 짧게 조회한다.
+// Worker의 node:dns는 1.1.1.1에 DNS over HTTPS로 묻는다.
 const DNS_TIMEOUT_MS = 2_000
 const resolver = new Resolver({ timeout: DNS_TIMEOUT_MS, tries: 2 })
 
-type ResolvedAddress = { address: string; family: 4 | 6 }
-
-async function resolveHost(hostname: string): Promise<ResolvedAddress[]> {
+const defaultLookup: LookupFn = async (hostname) => {
   const [v4, v6] = await Promise.allSettled([
     resolver.resolve4(hostname),
     resolver.resolve6(hostname),
   ])
-  const addresses: ResolvedAddress[] = [
-    ...(v4.status === 'fulfilled' ? v4.value : []).map((address) => ({
-      address,
-      family: 4 as const,
-    })),
-    ...(v6.status === 'fulfilled' ? v6.value : []).map((address) => ({
-      address,
-      family: 6 as const,
-    })),
+  return [
+    ...(v4.status === 'fulfilled' ? v4.value : []),
+    ...(v6.status === 'fulfilled' ? v6.value : []),
   ]
-  if (addresses.length === 0) {
-    throw new UploadError('FETCH_FAILED', 'The host could not be resolved.')
-  }
-  return addresses
 }
 
-const defaultLookup: LookupFn = async (hostname) =>
-  (await resolveHost(hostname)).map((entry) => entry.address)
-
-// 연결 시에도 IP를 검사해 검증 후 DNS가 바뀌는 rebinding으로 내부망에 연결하지 않게 한다.
 const HEADERS_TIMEOUT_MS = 30_000
 /** 200MB 를 느린 원본에서 받는 데 필요한 전체 전송 한도. */
 const TRANSFER_TIMEOUT_MS = 10 * 60 * 1000
 
-/** 소켓 연결용 lookup. 조회한 주소 가운데 하나라도 공인 주소가 아니면 연결하지 않는다. */
-export function createPinnedLookup(
-  resolve: (hostname: string) => Promise<ResolvedAddress[]> = resolveHost
-): LookupFunction {
-  return (hostname, options, callback) => {
-    resolve(hostname).then(
-      (resolved) => {
-        if (resolved.some((entry) => !isPublicAddress(entry.address))) {
-          return callback(
-            new UploadError(
-              'BLOCKED_URL',
-              'The URL resolves to a non-public address.'
-            ),
-            []
-          )
-        }
-        const addresses =
-          options.family === 4 || options.family === 6
-            ? resolved.filter((entry) => entry.family === options.family)
-            : resolved
-        const first = addresses[0]
-        if (!first) {
-          return callback(
-            new UploadError('FETCH_FAILED', 'The host could not be resolved.'),
-            []
-          )
-        }
-        if (options.all) return callback(null, addresses)
-        callback(null, first.address, first.family)
-      },
-      (error: Error) => callback(error, [])
-    )
-  }
-}
-
-const pinnedDispatcher = new Agent({
-  connect: { lookup: createPinnedLookup() },
-})
-
-// undici는 응답이 선언한 Content-Encoding을 한도 없이 여러 겹 풀어 준다. 작은 압축 응답으로 CPU를
+// fetch는 응답이 선언한 Content-Encoding을 한도 없이 풀어 준다. 작은 압축 응답으로 CPU를
 // 쓰게 만들 수 없도록 압축하지 않은 응답만 요청하고, 그래도 압축해 보내면 본문을 읽지 않고 거부한다.
 const REQUEST_HEADERS = { 'accept-encoding': 'identity' }
-
-const defaultFetch = ((url: URL, init: RequestInit) =>
-  undiciFetch(url, {
-    ...(init as Parameters<typeof undiciFetch>[1]),
-    dispatcher: pinnedDispatcher,
-  })) as unknown as typeof fetch
 
 /** signal이 먼저 중단되면 기다리지 않고 거절한다(시간 제한이 없는 DNS 조회용). */
 function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -200,7 +140,7 @@ export async function fetchPublicImage(
   contentLength: number | null
 }> {
   const lookup = opts.lookup ?? defaultLookup
-  const fetchImpl = opts.fetchImpl ?? defaultFetch
+  const fetchImpl = opts.fetchImpl ?? fetch
   const maxRedirects = opts.maxRedirects ?? 3
   // 전체 전송은 10분, 홉마다 응답 헤더까지는 30초. 헤더가 오면 그 타이머만 푼다.
   const transfer = AbortSignal.timeout(TRANSFER_TIMEOUT_MS)
@@ -237,7 +177,10 @@ export async function fetchPublicImage(
       } catch {
         throw new UploadError('FETCH_FAILED', 'The host could not be resolved.')
       }
-      if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
+      if (addresses.length === 0) {
+        throw new UploadError('FETCH_FAILED', 'The host could not be resolved.')
+      }
+      if (!addresses.every(isPublicAddress)) {
         throw new UploadError(
           'BLOCKED_URL',
           'The URL resolves to a non-public address.'
@@ -247,6 +190,7 @@ export async function fetchPublicImage(
       try {
         response = await fetchImpl(url, {
           redirect: 'manual',
+          cache: 'no-store',
           headers: REQUEST_HEADERS,
           signal: AbortSignal.any([transfer, headersWait.signal]),
         })

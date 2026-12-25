@@ -19,6 +19,9 @@ export default defineConfig({
     name: WORKER,
     entrypoint: './worker/index.ts',
     compatibilityDate: '2026-12-20',
+    // 없으면 같은 존(moveto.kr)의 다른 호스트로 가는 fetch가 WAF·Access를 건너뛰고 원본 서버에 바로 닿는다. 사용자가
+    // 준 이미지 주소를 받아 오므로(lib/server/uploads/remote-fetch.ts) 방문자와 같은 길로 보낸다.
+    compatibilityFlags: ['global_fetch_strictly_public'],
     workersDev: false,
     assets: {
       htmlHandling: 'none',
@@ -37,6 +40,8 @@ export default defineConfig({
     env: {
       ...responseStore.env,
       ASSETS: bindings.assets(),
+      // 공유 카드의 사진 축소와 JPEG 인코딩(lib/seo/social-image.tsx).
+      IMAGES: bindings.images(),
       DB: bindings.d1({
         name: 'gdgoc-yonsei-db',
         id: '00000000-0000-0000-0000-000000000000',
