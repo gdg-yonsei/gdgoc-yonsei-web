@@ -18,6 +18,8 @@ export async function updateMemberAction(
       updateMember(actor, memberId, parseMemberForm(formData), {
         renderedEmail: readString(formData, 'renderedEmail'),
       }),
-    redirectTo: `/admin/members/${memberId}`,
+    // 자기 이메일을 바꾸려 했다면 확인 메일 안내가 있는 프로필로 보낸다.
+    redirectTo: (data) =>
+      data.emailChangePending ? '/admin/profile' : `/admin/members/${memberId}`,
   })
 }

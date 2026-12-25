@@ -27,6 +27,11 @@ const FIRST = 'https://client.example/callback'
 const SECOND = 'https://client.example/other-callback'
 const MOVED = 'https://moved.example/callback'
 
+// 호출 한도는 모듈을 읽을 때의 Date.now를 잡아 두므로, 읽기 전에 앞당길 수 있는 시계로 바꾼다.
+let clockOffset = 0
+const realNow = Date.now.bind(Date)
+vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockOffset)
+
 // DB에 마이그레이션을 적용하고 인증 모듈을 읽는 데 몇 초가 걸린다. 첫 테스트의 제한 시간에 넣지 않는다.
 beforeAll(async () => {
   await getAuthTestDb()
@@ -87,9 +92,9 @@ async function exchange(code: string, redirectUri: string) {
   expect(response.status).toBe(200)
 }
 
-function publish(redirectUris: string[]) {
-  documents.set(CLIENT_ID, {
-    client_id: CLIENT_ID,
+function publish(redirectUris: string[], clientId = CLIENT_ID) {
+  documents.set(clientId, {
+    client_id: clientId,
     client_name: 'Metadata client',
     redirect_uris: redirectUris,
     token_endpoint_auth_method: 'none',
@@ -189,5 +194,107 @@ describe('client metadata document changes', () => {
     const next = await authorize(cookie, SECOND)
     expect(next.searchParams.get('code')).toBeTruthy()
     expect((await grants(userId)).consents).toBe(1)
+  })
+})
+
+// 로그인하지 않은 방문자가 아무 URL이나 client_id로 보내면 서버가 그 문서를 받으러 간다.
+// 그 요청이 받기 한도를 다 써도 이미 승인된 앱은 계속 연결돼야 한다.
+describe('metadata fetches started by strangers', () => {
+  // 한도는 1분 창으로 센다. 테스트마다 새 창에서 시작한다.
+  beforeEach(() => {
+    clockOffset += 5 * 60_000
+    publish([FIRST])
+  })
+
+  /** 로그인하지 않고 인가를 요청한다. 문서가 있는 클라이언트면 로그인 화면으로 보낸다(302). */
+  async function strangerStatus(clientId: string, address: string) {
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: FIRST,
+      code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+      code_challenge_method: 'S256',
+    })
+    const response = await call(`/oauth2/authorize?${query.toString()}`, {
+      headers: { 'x-forwarded-for': address },
+    })
+    return response.status
+  }
+
+  it('leave room for an approved client when they come from everywhere', async () => {
+    const { cookie } = await signInTestUser('LEAD')
+    await allow(cookie, await authorize(cookie, FIRST))
+
+    for (let i = 0; i < 130; i += 1) {
+      await strangerStatus(
+        `https://host-${i % 10}.example/${i}`,
+        `203.0.113.${i}`
+      )
+    }
+
+    const next = await authorize(cookie, FIRST)
+    expect(next.searchParams.get('code')).toBeTruthy()
+  })
+
+  it('leave room for an approved client on the same host', async () => {
+    const { cookie } = await signInTestUser('LEAD')
+    await allow(cookie, await authorize(cookie, FIRST))
+
+    for (let i = 0; i < 40; i += 1) {
+      await strangerStatus(`https://client.example/${i}`, `203.0.113.${i}`)
+    }
+
+    const next = await authorize(cookie, FIRST)
+    expect(next.searchParams.get('code')).toBeTruthy()
+  })
+
+  // 승인된 클라이언트의 client_id도 공개된 값이다. 그 이름으로 요청을 퍼부어도 막히면 안 된다.
+  it('cannot block an approved client by sending its own client_id', async () => {
+    const { cookie } = await signInTestUser('LEAD')
+    await allow(cookie, await authorize(cookie, FIRST))
+
+    for (let i = 0; i < 60; i += 1) {
+      await strangerStatus(CLIENT_ID, `203.0.113.${i}`)
+    }
+
+    const next = await authorize(cookie, FIRST)
+    expect(next.searchParams.get('code')).toBeTruthy()
+  })
+
+  // 지어낸 주소는 표적 호스트의 이름으로도 보낼 수 있다. 한 사람이 그 호스트의 첫 연결을 막으면 안 된다.
+  it('cannot block the first connection to a host from one address', async () => {
+    const clientId = 'https://first.example/oauth/metadata.json'
+    publish([FIRST], clientId)
+    for (let i = 0; i < 60; i += 1) {
+      await strangerStatus(`https://first.example/junk-${i}`, '203.0.113.1')
+    }
+    expect(await strangerStatus(clientId, '203.0.113.2')).toBe(302)
+  })
+
+  // 모임에서 여러 명이 같은 앱을 한꺼번에 처음 연결하는 경우다. 같은 와이파이라 주소도 같다.
+  it('lets a group connect the same new client at once', async () => {
+    const clientId = 'https://group.example/oauth/metadata.json'
+    publish([FIRST], clientId)
+    const statuses: number[] = []
+    for (let i = 0; i < 60; i += 1) {
+      statuses.push(await strangerStatus(clientId, '203.0.113.1'))
+    }
+    expect(new Set(statuses)).toEqual(new Set([302]))
+  })
+
+  it('cannot keep others from connecting a new client from one address', async () => {
+    const statuses: number[] = []
+    for (let i = 0; i < 60; i += 1) {
+      statuses.push(
+        await strangerStatus(
+          `https://host-${i % 10}.example/${i}`,
+          '203.0.113.1'
+        )
+      )
+    }
+    expect(statuses.at(-1)).toBe(429)
+    expect(
+      await strangerStatus('https://other.example/new', '203.0.113.2')
+    ).not.toBe(429)
   })
 })

@@ -64,7 +64,7 @@ export const imageTools = [
     name: 'complete_image_upload',
     title: 'Finish an image upload',
     description:
-      'Verifies the uploaded object (size and real image bytes), removes metadata such as EXIF location, and returns its public URL for mainImage/contentImages/profileImage. sizeBytes is the stored size. Invalid files are deleted. On RATE_LIMITED, call again with the same uploadToken.',
+      'Verifies the uploaded object (size and real image bytes), removes metadata such as EXIF location, and returns its public URL for mainImage/contentImages/profileImage. sizeBytes is the stored size. Invalid files are deleted. On RATE_LIMITED, call again with the same uploadToken. Save the URL in a record within 2 days; unused uploads are deleted.',
     scope: 'gyms:write',
     gate: [...gate],
     input: z.object({
@@ -84,7 +84,7 @@ export const imageTools = [
     name: 'import_image_from_url',
     title: 'Import an image from a URL',
     description:
-      'For clients without a shell. The server downloads a public https image (up to 200MB; jpg, png, webp, gif or avif) into storage and returns its URL. Private or internal addresses are refused.',
+      'For clients without a shell. The server downloads a public https image (up to 200MB; jpg, png, webp, gif or avif) into storage and returns its URL. Private or internal addresses are refused. Save the URL in a record within 2 days; unused uploads are deleted.',
     scope: 'gyms:write',
     gate: [...gate],
     // 호출자가 고른 외부 주소에서 내려받는다.

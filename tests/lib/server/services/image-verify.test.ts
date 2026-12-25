@@ -5,6 +5,9 @@ const r2 = vi.hoisted(() => ({
   readImageHead: vi.fn(),
 }))
 vi.mock('@/lib/server/storage/r2', () => r2)
+// 업로드 기록과 정리의 관계는 upload-lifecycle.test.ts가 실제 DB로 검증한다.
+const records = vi.hoisted(() => ({ holdUploadsForSave: vi.fn() }))
+vi.mock('@/lib/server/uploads/upload-records', () => records)
 vi.mock('@/lib/server/env', () => ({
   getImageEnv: () => ({ NEXT_PUBLIC_IMAGE_URL: 'https://cdn.example/' }),
 }))
@@ -21,6 +24,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   r2.headImage.mockResolvedValue({ ContentLength: 100 })
   r2.readImageHead.mockResolvedValue(PNG)
+  records.holdUploadsForSave.mockResolvedValue([])
 })
 
 describe('verifyUploadedImages', () => {

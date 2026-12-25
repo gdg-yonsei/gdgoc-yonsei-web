@@ -4,6 +4,7 @@ import { getMember } from '@/lib/server/fetcher/admin/get-member'
 import { notFound } from 'next/navigation'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 import BilingualPanel from '@/app/components/admin/bilingual-panel'
+import { getPendingEmailChange } from '@/lib/server/services/admin/email-change'
 
 /** 세션이나 로그인 사용자 행이 없으면 404다. */
 export default async function UserProfile() {
@@ -15,7 +16,10 @@ export default async function UserProfile() {
     notFound()
   }
 
-  const userData = await getMember(session.user.id)
+  const [userData, pendingEmail] = await Promise.all([
+    getMember(session.user.id),
+    getPendingEmailChange(session.user.id),
+  ])
   if (!userData) {
     notFound()
   }
@@ -64,6 +68,13 @@ export default async function UserProfile() {
       <div className={'admin-card'}>
         <div className={'admin-field-label'}>{t.email}</div>
         <div className={'admin-field-value'}>{userData.email}</div>
+        {/* 새 주소가 이미 다른 계정의 것이어도 같은 안내를 보인다. 가입 여부를 알리지 않기 위해서다. */}
+        {pendingEmail && (
+          <p role={'status'} className={'type-caption text-ink-muted'}>
+            <span className={'break-all'}>{pendingEmail}</span>:{' '}
+            {t.emailChangeSent}
+          </p>
+        )}
       </div>
       <div className={'admin-card'}>
         <div className={'admin-field-label'}>{t.role}</div>

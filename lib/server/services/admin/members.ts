@@ -14,6 +14,11 @@ import { logger } from '@/lib/server/logger'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
 import { cleanupDeletedResource } from '@/lib/server/services/admin/deleted-resource-cleanup'
 import {
+  dropPendingEmailChange,
+  reserveEmailChangeRequest,
+  startEmailChange,
+} from '@/lib/server/services/admin/email-change'
+import {
   authorize,
   canEditMember,
   resolveEmailChange,
@@ -245,13 +250,15 @@ export async function cleanupReplacedProfileImage(
 /**
  * 멤버 정보를 갱신한다. 역할 필드는 역할 변경 권한이 있을 때만 반영한다.
  * `renderedEmail`은 웹 폼이 그려질 때의 이메일이다. 이메일을 바꾸려면 저장된 값과 같아야 한다.
+ * LEAD가 아닌 사람이 자기 기록의 이메일을 바꾸면 바로 쓰지 않고 확인 메일을 보낸다(`email-change.ts`).
+ * 이때만 `emailChangePending`을 돌려준다.
  */
 export async function updateMember(
   actor: Actor,
   memberId: string,
   input: unknown,
   { renderedEmail }: { renderedEmail?: string | null } = {}
-): Promise<ServiceResult<{ id: string }>> {
+): Promise<ServiceResult<{ id: string; emailChangePending?: true }>> {
   const editable = await authorizeMemberEdit(actor, memberId)
   if (!editable.ok) return editable
   const target = editable.data
@@ -279,6 +286,13 @@ export async function updateMember(
     'users'
   )
   if (!stored.ok) return stored
+  // 확인이 필요한 변경은 본인 기록에서만 나온다(`resolveEmailChange`).
+  const pendingEmail =
+    emailChange.data?.kind === 'confirm' ? emailChange.data.email : null
+  if (pendingEmail) {
+    const reserved = reserveEmailChangeRequest(memberId)
+    if (!reserved.ok) return reserved
+  }
 
   const {
     name,
@@ -304,6 +318,9 @@ export async function updateMember(
     async () => {
       const generationNames = await getGenerationNamesForUserId(memberId)
 
+      if (emailChange.data?.kind === 'write') {
+        await dropPendingEmailChange(memberId)
+      }
       await db
         .update(users)
         .set({
@@ -312,8 +329,10 @@ export async function updateMember(
           firstNameKo,
           lastName,
           lastNameKo,
-          // 바뀐 주소는 소유를 확인하지 않았으므로 확인 상태를 다시 정한다.
-          ...(emailChange.data ?? {}),
+          // 확인이 필요한 주소는 여기서 쓰지 않는다.
+          ...(emailChange.data?.kind === 'write'
+            ? emailChange.data.values
+            : {}),
           githubId,
           instagramId,
           linkedInId,
@@ -329,6 +348,7 @@ export async function updateMember(
           image: profileImage,
         })
         .where(eq(users.id, memberId))
+      if (pendingEmail) await startEmailChange(memberId, pendingEmail)
 
       invalidateMemberPublicCache({
         memberId,
@@ -336,7 +356,11 @@ export async function updateMember(
       })
       await cleanupReplacedProfileImage(memberId, target.image, profileImage)
 
-      return ok({ id: memberId })
+      return ok(
+        pendingEmail
+          ? { id: memberId, emailChangePending: true }
+          : { id: memberId }
+      )
     },
     {
       memberId,
@@ -491,6 +515,7 @@ export async function deleteMember(
       })
 
       await db.delete(users).where(eq(users.id, userId))
+      await dropPendingEmailChange(userId)
 
       invalidateMemberPublicCache({
         memberId: userId,

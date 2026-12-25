@@ -11,7 +11,7 @@ const mockInvalidateMemberPublicCache = vi.fn()
 const mockGetGenerationNamesForUserId = vi.fn()
 const mockGetUserRole = vi.fn()
 const mockUserFindFirst = vi.fn()
-const mockReserveUploadSlots = vi.fn()
+const mockReserveUploads = vi.fn()
 
 vi.mock('@/auth', () => ({
   getAuthSession: mockAuth,
@@ -27,8 +27,11 @@ vi.mock('@/lib/server/storage/r2', async (importOriginal) => ({
 }))
 
 vi.mock('@/lib/server/uploads/upload-records', () => ({
-  reserveUploadSlots: mockReserveUploadSlots,
+  reserveUploads: mockReserveUploads,
 }))
+
+// 만료된 업로드 정리는 응답 뒤로 미룬다. 정리 자체는 services/upload-lifecycle.test.ts가 검증한다.
+vi.mock('@/lib/server/after-response', () => ({ runAfterResponse: vi.fn() }))
 
 vi.mock('@/lib/server/storage/r2-client', () => ({
   r2Client: {
@@ -75,7 +78,7 @@ describe('admin api route validations', () => {
       email: 'user-1@example.com',
     })
     mockGetPreSignedUrl.mockResolvedValue('https://upload.example')
-    mockReserveUploadSlots.mockResolvedValue(true)
+    mockReserveUploads.mockResolvedValue({ ids: ['upload-1'] })
     mockGetGenerationNamesForUserId.mockResolvedValue(['seed-gen'])
 
     mockUpdateWhere.mockResolvedValue(undefined)
@@ -319,8 +322,17 @@ describe('admin api route validations', () => {
       'image/jpeg',
       2048
     )
-    expect(mockReserveUploadSlots).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: 'lead-user-id', count: 1 })
+    expect(mockReserveUploads).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'lead-user-id',
+        kind: 'web',
+        uploads: [
+          {
+            objectKey: expect.stringMatching(/^projects\/[0-9a-f-]{36}\.jpg$/),
+            sizeBytes: 2048,
+          },
+        ],
+      })
     )
   })
 
@@ -341,11 +353,11 @@ describe('admin api route validations', () => {
 
     expect(response.status).toBe(400)
     expect(mockGetPreSignedUrl).not.toHaveBeenCalled()
-    expect(mockReserveUploadSlots).not.toHaveBeenCalled()
+    expect(mockReserveUploads).not.toHaveBeenCalled()
   })
 
   it('answers 429 once the hourly upload quota is used up', async () => {
-    mockReserveUploadSlots.mockResolvedValue(false)
+    mockReserveUploads.mockResolvedValue({ exceeded: 'count' })
 
     const response = await presignProjectImage({
       fileName: 'photo.png',
@@ -396,8 +408,13 @@ describe('admin api route validations', () => {
     expect(response.status).toBe(200)
     expect(json.uploadUrls).toHaveLength(2)
     expect(json.uploadUrls[1].contentType).toBe('image/webp')
-    expect(mockReserveUploadSlots).toHaveBeenCalledWith(
-      expect.objectContaining({ count: 2 })
+    expect(mockReserveUploads).toHaveBeenCalledWith(
+      expect.objectContaining({
+        uploads: [
+          expect.objectContaining({ sizeBytes: 10 }),
+          expect.objectContaining({ sizeBytes: 20 }),
+        ],
+      })
     )
   })
 

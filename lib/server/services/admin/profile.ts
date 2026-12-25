@@ -7,6 +7,11 @@ import { invalidateMemberPublicCache } from '@/lib/server/cache'
 import { getMember } from '@/lib/server/fetcher/admin/get-member'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
 import {
+  dropPendingEmailChange,
+  reserveEmailChangeRequest,
+  startEmailChange,
+} from '@/lib/server/services/admin/email-change'
+import {
   authorize,
   resolveEmailChange,
 } from '@/lib/server/services/admin/authorize'
@@ -42,6 +47,7 @@ export async function getMyProfile(
 /**
  * 본인 프로필을 갱신한다. 본인 프로필에서는 역할을 바꿀 수 없다.
  * `renderedEmail`은 웹 폼이 그려질 때의 이메일이다. 이메일을 바꾸려면 저장된 값과 같아야 한다.
+ * LEAD가 아니면 새 이메일은 바로 쓰지 않고 확인 메일을 보낸다(`email-change.ts`). 나머지 필드는 저장한다.
  */
 export async function updateMyProfile(
   actor: Actor,
@@ -99,12 +105,19 @@ export async function updateMyProfile(
     'users'
   )
   if (!stored.ok) return stored
+  if (emailChange.data?.kind === 'confirm') {
+    const reserved = reserveEmailChangeRequest(actor.userId)
+    if (!reserved.ok) return reserved
+  }
 
   return withDbErrors(
     'admin.profile.update',
     async () => {
       const generationNames = await getGenerationNamesForUserId(actor.userId)
 
+      if (emailChange.data?.kind === 'write') {
+        await dropPendingEmailChange(actor.userId)
+      }
       await db
         .update(users)
         .set({
@@ -113,8 +126,10 @@ export async function updateMyProfile(
           firstNameKo,
           lastName,
           lastNameKo,
-          // 바뀐 주소는 소유를 확인하지 않았으므로 확인 상태를 다시 정한다.
-          ...(emailChange.data ?? {}),
+          // 확인이 필요한 주소는 여기서 쓰지 않는다.
+          ...(emailChange.data?.kind === 'write'
+            ? emailChange.data.values
+            : {}),
           githubId,
           instagramId,
           linkedInId,
@@ -129,6 +144,9 @@ export async function updateMyProfile(
           image: profileImage,
         })
         .where(eq(users.id, actor.userId))
+      if (emailChange.data?.kind === 'confirm') {
+        await startEmailChange(actor.userId, emailChange.data.email)
+      }
 
       invalidateMemberPublicCache({
         memberId: actor.userId,

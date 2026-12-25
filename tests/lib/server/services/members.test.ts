@@ -11,7 +11,9 @@ const {
   loadAccessibleGenerations,
   cleanupDeletedResource,
   verifyUploadedImages,
+  startEmailChange,
 } = vi.hoisted(() => ({
+  startEmailChange: vi.fn(async () => undefined),
   verifyUploadedImages: vi.fn(),
   cleanupDeletedResource: vi.fn(async () => undefined),
   sharesGenerationWith: vi.fn(),
@@ -48,6 +50,12 @@ vi.mock('@/lib/server/cache', () => ({
 }))
 vi.mock('@/lib/server/services/admin/images/verify', () => ({
   verifyUploadedImages,
+}))
+// 확인 흐름 자체는 email-change.test.ts가 실제 DB로 확인한다.
+vi.mock('@/lib/server/services/admin/email-change', () => ({
+  dropPendingEmailChange: vi.fn(async () => undefined),
+  reserveEmailChangeRequest: () => ({ ok: true, data: null }),
+  startEmailChange,
 }))
 vi.mock('@/lib/server/services/admin/cache-context', () => ({
   getGenerationNamesForUserId: vi.fn(async () => []),
@@ -341,7 +349,8 @@ describe('members service', () => {
       sharesGenerationWith.mockResolvedValue(true)
     })
 
-    it('marks an email a member typed in for themselves as unverified', async () => {
+    // 바로 쓰면 유일 제약 실패 여부로 그 주소가 가입돼 있는지 드러난다(F52).
+    it('does not write an email a member typed in for themselves before it is confirmed', async () => {
       findUser.mockResolvedValue({
         id: 'me',
         role: 'MEMBER',
@@ -357,12 +366,16 @@ describe('members service', () => {
         { renderedEmail: 'me@example.com' }
       )
 
-      expect(result.ok).toBe(true)
-      // 확인되지 않은 주소가 "확인됨"으로 남으면 그 주소 주인의 소셜 로그인이 이 계정에 묶인다.
-      expect(set.mock.calls[0]![0]).toMatchObject({
-        email: 'future.lead@example.com',
-        emailVerified: false,
+      expect(result).toEqual({
+        ok: true,
+        data: { id: 'me', emailChangePending: true },
       })
+      expect(set.mock.calls[0]![0]).not.toHaveProperty('email')
+      expect(set.mock.calls[0]![0]).not.toHaveProperty('emailVerified')
+      expect(startEmailChange).toHaveBeenCalledWith(
+        'me',
+        'future.lead@example.com'
+      )
     })
 
     it('keeps an address a LEAD set for another member on the web verified', async () => {

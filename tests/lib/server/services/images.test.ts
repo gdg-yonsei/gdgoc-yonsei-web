@@ -11,7 +11,7 @@ const r2 = vi.hoisted(() => ({
 }))
 const remote = vi.hoisted(() => ({ fetchPublicImage: vi.fn() }))
 const records = vi.hoisted(() => ({
-  reserveUpload: vi.fn(),
+  reserveUploads: vi.fn(),
   assignUploadKey: vi.fn(),
   markUploadCompleted: vi.fn(),
   markUploadRejected: vi.fn(),
@@ -21,6 +21,14 @@ const records = vi.hoisted(() => ({
   pruneSettledUploads: vi.fn(),
 }))
 vi.mock('@/lib/server/uploads/upload-records', () => records)
+const references = vi.hoisted(() => ({
+  findReferencedImageKeysOrThrow: vi.fn(),
+}))
+vi.mock('@/lib/server/storage/image-references', () => references)
+// 정리는 응답 뒤에 돈다. 테스트는 맡겨진 작업을 직접 실행한다.
+const afterResponse = vi.hoisted(() => ({ runAfterResponse: vi.fn() }))
+vi.mock('@/lib/server/after-response', () => afterResponse)
+const runCleanup = () => afterResponse.runAfterResponse.mock.calls[0]![1]()
 
 vi.mock('@/lib/server/storage/r2', () => r2)
 vi.mock('@/lib/server/uploads/remote-fetch', async (importOriginal) => ({
@@ -59,7 +67,8 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 beforeEach(() => {
   vi.clearAllMocks()
-  records.reserveUpload.mockResolvedValue('upload-1')
+  records.reserveUploads.mockResolvedValue({ ids: ['upload-1'] })
+  references.findReferencedImageKeysOrThrow.mockResolvedValue(new Set())
   records.assignUploadKey.mockResolvedValue(undefined)
   records.markUploadCompleted.mockResolvedValue(true)
   r2.deleteImage.mockResolvedValue(undefined)
@@ -435,7 +444,7 @@ describe('importImageFromUrl', () => {
       results.filter((result) => !result.ok && result.code === 'RATE_LIMITED')
     ).toHaveLength(8)
     // 거절된 호출은 시간당 한도를 쓰지 않는다.
-    expect(records.reserveUpload).toHaveBeenCalledTimes(2)
+    expect(records.reserveUploads).toHaveBeenCalledTimes(2)
 
     // 끝난 뒤에는 다시 받을 수 있다.
     remote.fetchPublicImage.mockRejectedValue(
@@ -502,27 +511,39 @@ describe('upload limits and cleanup', () => {
     const { objectKey } = created.ok
       ? (created.data as { objectKey: string })
       : { objectKey: '' }
-    expect(records.reserveUpload).toHaveBeenCalledWith(
+    expect(records.reserveUploads).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 'core',
         kind: 'presigned',
-        objectKey,
+        uploads: [{ objectKey, sizeBytes: 100 }],
         limit: UPLOADS_PER_HOUR,
+        byteLimit: 10 * 1024 ** 3,
       })
     )
   })
 
   it('rate-limits presigned uploads when no slot is left', async () => {
-    records.reserveUpload.mockResolvedValue(null)
+    records.reserveUploads.mockResolvedValue({ exceeded: 'count' })
     await expect(createImageUpload(core, request)).resolves.toMatchObject({
       ok: false,
       code: 'RATE_LIMITED',
+      message: expect.stringContaining('100 per hour'),
+    })
+    expect(r2.presignSizedImageUpload).not.toHaveBeenCalled()
+  })
+
+  it('rate-limits uploads once the daily byte quota is used up', async () => {
+    records.reserveUploads.mockResolvedValue({ exceeded: 'bytes' })
+    await expect(createImageUpload(core, request)).resolves.toMatchObject({
+      ok: false,
+      code: 'RATE_LIMITED',
+      message: expect.stringContaining('10GB per 24 hours'),
     })
     expect(r2.presignSizedImageUpload).not.toHaveBeenCalled()
   })
 
   it('reserves before fetching, so failed imports still count', async () => {
-    records.reserveUpload.mockResolvedValue(null)
+    records.reserveUploads.mockResolvedValue({ exceeded: 'count' })
     await expect(
       importImageFromUrl(core, {
         target: 'projects',
@@ -531,7 +552,7 @@ describe('upload limits and cleanup', () => {
     ).resolves.toMatchObject({ ok: false, code: 'RATE_LIMITED' })
     expect(remote.fetchPublicImage).not.toHaveBeenCalled()
 
-    records.reserveUpload.mockResolvedValue('upload-2')
+    records.reserveUploads.mockResolvedValue({ ids: ['upload-2'] })
     remote.fetchPublicImage.mockRejectedValue(
       new UploadError(
         'BLOCKED_URL',
@@ -542,8 +563,11 @@ describe('upload limits and cleanup', () => {
       target: 'projects',
       url: 'https://internal.test/a.png',
     })
-    expect(records.reserveUpload).toHaveBeenLastCalledWith(
-      expect.objectContaining({ kind: 'import', objectKey: null })
+    expect(records.reserveUploads).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: 'import',
+        uploads: [{ objectKey: null, sizeBytes: null }],
+      })
     )
     expect(records.markUploadRejected).toHaveBeenCalledWith({ id: 'upload-2' })
   })
@@ -593,9 +617,44 @@ describe('upload limits and cleanup', () => {
       if (key === 'sessions/old.png') throw new Error('R2 timeout')
     })
     await createImageUpload(core, request)
+    // 응답을 늦추지 않도록 요청 안에서는 정리하지 않는다.
+    expect(records.claimExpiredUploads).not.toHaveBeenCalled()
+    await runCleanup()
     expect(records.finishUploadCleanup).not.toHaveBeenCalledWith('a')
     expect(records.finishUploadCleanup).toHaveBeenCalledWith('b')
     expect(records.finishUploadCleanup).toHaveBeenCalledWith('c')
+  })
+
+  it('keeps the object of an expired upload that a saved row uses', async () => {
+    records.claimExpiredUploads.mockResolvedValue([
+      { id: 'a', objectKey: 'sessions/used.png' },
+      { id: 'b', objectKey: 'sessions/unused.png' },
+    ])
+    references.findReferencedImageKeysOrThrow.mockResolvedValue(
+      new Set(['sessions/used.png'])
+    )
+    await createImageUpload(core, request)
+    await runCleanup()
+    expect(r2.deleteImage).toHaveBeenCalledExactlyOnceWith(
+      'sessions/unused.png'
+    )
+    expect(records.finishUploadCleanup).toHaveBeenCalledWith('a')
+    expect(records.finishUploadCleanup).toHaveBeenCalledWith('b')
+  })
+
+  it('leaves every claimed record open when the reference check fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    records.claimExpiredUploads.mockResolvedValue([
+      { id: 'a', objectKey: 'sessions/old.png' },
+      { id: 'b', objectKey: null },
+    ])
+    references.findReferencedImageKeysOrThrow.mockRejectedValue(
+      new Error('db down')
+    )
+    await createImageUpload(core, request)
+    await runCleanup()
+    expect(r2.deleteImage).not.toHaveBeenCalled()
+    expect(records.finishUploadCleanup).not.toHaveBeenCalled()
   })
 
   it('cancels an unconsumed download when the import cannot proceed', async () => {
@@ -631,6 +690,10 @@ describe('upload limits and cleanup', () => {
       'upload-1',
       expect.stringMatching(/^projects\//)
     )
-    expect(records.markUploadCompleted).toHaveBeenCalled()
+    // 가져오기는 받은 뒤에야 크기를 알므로 완료할 때 적는다.
+    expect(records.markUploadCompleted).toHaveBeenCalledWith(
+      expect.stringMatching(/^projects\//),
+      8
+    )
   })
 })

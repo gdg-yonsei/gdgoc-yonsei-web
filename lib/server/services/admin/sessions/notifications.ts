@@ -16,6 +16,18 @@ function maySeeSessions(user: { id: string; role: Role }): boolean {
   return roleAllows({ userId: user.id, role: user.role }, 'get', 'sessionsPage')
 }
 
+// 세션 이름·장소처럼 작성자가 고른 글이 실리므로, 주인이 확인한 주소에만 보낸다. 프로필에서 바꾼 주소는
+// 확인 메일을 거쳐야 저장되니, 확인 안 된 주소는 제공자가 확인하지 않은 신규 가입에서만 생긴다.
+// 이 조건 전에 만든 계정은 확인 표시가 비어 있을 수 있어(Auth.js 시절 가입) 계속 보낸다.
+const VERIFIED_EMAIL_REQUIRED_SINCE = new Date('2026-12-26T00:00:00Z')
+
+function mayReceiveMail(user: {
+  emailVerified: boolean
+  createdAt: Date
+}): boolean {
+  return user.emailVerified || user.createdAt < VERIFIED_EMAIL_REQUIRED_SINCE
+}
+
 /** 새 세션이 열렸음을 같은 기수의 수신 동의 멤버에게 알린다(이미 참가자로 지정된 사람 제외). */
 export async function sendNewSessionEmails({
   sessionId,
@@ -56,7 +68,13 @@ export async function sendNewSessionEmails({
             columns: { userId: true },
             with: {
               user: {
-                columns: { email: true, sessionNotiEmail: true, role: true },
+                columns: {
+                  email: true,
+                  emailVerified: true,
+                  createdAt: true,
+                  sessionNotiEmail: true,
+                  role: true,
+                },
               },
             },
           },
@@ -73,6 +91,7 @@ export async function sendNewSessionEmails({
         !participantIds.has(userId) &&
         user.email &&
         user.sessionNotiEmail &&
+        mayReceiveMail(user) &&
         maySeeSessions({ id: userId, role: user.role })
       ) {
         recipientEmails.add(user.email)
@@ -126,9 +145,13 @@ export async function sendNewParticipantEmail({
 }) {
   const author = await db.query.users.findFirst({
     where: eq(users.id, authorId),
-    columns: { email: true, role: true },
+    columns: { email: true, emailVerified: true, createdAt: true, role: true },
   })
-  if (!author?.email || !maySeeSessions({ id: authorId, role: author.role })) {
+  if (
+    !author?.email ||
+    !mayReceiveMail(author) ||
+    !maySeeSessions({ id: authorId, role: author.role })
+  ) {
     return
   }
 

@@ -8,7 +8,7 @@ import {
   canChangeMemberEmail,
   canEditMember,
   canNonLeadAddToPart,
-  emailVerifiedAfterChange,
+  mayChangeEmailWithoutConfirmation,
   requiredScopeFor,
   roleCouldEver,
 } from '@/lib/server/services/admin/authorize'
@@ -138,11 +138,17 @@ describe('canChangeMemberEmail', () => {
   })
 })
 
-describe('emailVerifiedAfterChange', () => {
+describe('mayChangeEmailWithoutConfirmation', () => {
   it('trusts only an address a LEAD set on the web', () => {
-    expect(emailVerifiedAfterChange({ role: 'LEAD', via: 'web' })).toBe(true)
-    expect(emailVerifiedAfterChange({ role: 'LEAD', via: 'mcp' })).toBe(false)
-    expect(emailVerifiedAfterChange({ role: 'MEMBER', via: 'web' })).toBe(false)
+    expect(
+      mayChangeEmailWithoutConfirmation({ role: 'LEAD', via: 'web' })
+    ).toBe(true)
+    expect(
+      mayChangeEmailWithoutConfirmation({ role: 'LEAD', via: 'mcp' })
+    ).toBe(false)
+    expect(
+      mayChangeEmailWithoutConfirmation({ role: 'MEMBER', via: 'web' })
+    ).toBe(false)
   })
 })
 

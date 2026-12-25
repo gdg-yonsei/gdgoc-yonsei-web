@@ -3,10 +3,7 @@
 import 'server-only'
 
 import { getSafeImageExtension } from '@/lib/server/storage/object-key'
-import {
-  PRESIGNED_UPLOAD_TTL_SECONDS,
-  presignSizedImageUpload,
-} from '@/lib/server/storage/r2'
+import { presignSizedImageUpload } from '@/lib/server/storage/r2'
 import {
   fail,
   ok,
@@ -17,7 +14,7 @@ import {
   IMAGE_TYPE_EXTENSIONS,
   IMAGE_TYPE_MIME,
 } from '@/lib/server/uploads/image-signature'
-import { reserveUploadSlots } from '@/lib/server/uploads/upload-records'
+import { beginUploads } from '@/lib/server/services/admin/images/lifecycle'
 import {
   MAX_IMAGE_UPLOAD_BYTES,
   TYPE_BY_EXTENSION,
@@ -25,7 +22,11 @@ import {
 
 /** 사용자당 한 시간에 받을 수 있는 웹 업로드 URL 수. 사진이 많은 세션 몇 개를 연달아 올려도 남는다. */
 export const WEB_UPLOADS_PER_HOUR = 300
-const HOUR_MS = 60 * 60 * 1000
+/**
+ * 웹 업로드 기록의 만료. URL은 15분만 쓸 수 있지만 올린 뒤 폼을 오래 열어 둘 수 있어 하루를 준다.
+ * 그때까지 어디에도 저장되지 않은 객체는 정리가 지운다.
+ */
+const WEB_UPLOAD_RECORD_TTL_MS = 24 * 60 * 60 * 1000
 
 export type WebImageUploadRequest = {
   fileName: string
@@ -81,20 +82,17 @@ export async function presignWebImageUploads(
     })
   }
 
-  const now = Date.now()
-  const reserved = await reserveUploadSlots({
-    userId: actor.userId,
-    count: planned.length,
-    expiresAt: new Date(now + PRESIGNED_UPLOAD_TTL_SECONDS * 1000),
-    limit: WEB_UPLOADS_PER_HOUR,
-    windowStart: new Date(now - HOUR_MS),
+  // 객체 키와 선언한 크기를 기록해, 저장하지 않은 객체를 나중에 지우고 용량 한도를 셀 수 있게 한다.
+  const started = await beginUploads(actor, {
+    kind: 'web',
+    uploads: planned.map(({ key, size }) => ({
+      objectKey: key,
+      sizeBytes: size,
+    })),
+    ttlMs: WEB_UPLOAD_RECORD_TTL_MS,
+    hourlyLimit: WEB_UPLOADS_PER_HOUR,
   })
-  if (!reserved) {
-    return fail(
-      'RATE_LIMITED',
-      `Upload limit reached (${WEB_UPLOADS_PER_HOUR} per hour). Try again later.`
-    )
-  }
+  if (!started.ok) return started
 
   return ok(
     await Promise.all(

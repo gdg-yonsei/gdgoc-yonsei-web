@@ -72,7 +72,7 @@
 | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | CORE는 MEMBER·ALUMNUS·UNVERIFIED만 수정할 수 있다(대상 역할 제한)                                                      | `canEditMember` + `authorizeMemberEdit`(members 서비스)    |
 | 다른 사람의 이메일은 LEAD만 바꾼다(이메일로 계정을 연결하므로). MCP로는 누구의 이메일도 바꿀 수 없다                   | `canChangeMemberEmail`                                     |
-| 본인이 바꾼 이메일은 미확인으로 돌린다. LEAD가 웹에서 바꾼 주소만 확인됨이다                                           | `emailVerifiedAfterChange`                                 |
+| 본인이 바꾼 이메일은 새 주소로 보낸 링크를 확인한 뒤에만 반영한다. LEAD가 웹에서 바꾼 주소만 바로 반영한다(확인됨)     | `mayChangeEmailWithoutConfirmation`                        |
 | 이메일은 요청자가 폼에서 실제로 고쳤을 때만 바뀐다. 입력에 이메일이 없으면 건드리지 않는다                             | `resolveEmailChange`                                       |
 | 관리자 화면의 연락처(이메일·전화·학번)는 본인, LEAD, 같은 기수 멤버에게만 보인다. 이메일은 공개 멤버 페이지에도 나온다 | `sharesGenerationWith`                                     |
 | LEAD가 아니면 자신과 기수를 공유하거나 아직 기수가 없는 승인된 멤버만 파트에 넣는다                                    | `canNonLeadAddToPart` + `approveMemberships`(parts 서비스) |
@@ -84,10 +84,39 @@
 기수 소속 판정은 `canAccessGeneration`·`loadAccessibleGenerations`가 맡고 `authorizeAccess`가 부른다. 멤버끼리
 "같은 기수인지"는 `sharesGenerationWith`가 판정해 `authorizeAccess`의 `inGeneration`으로 넘긴다.
 
-Better Auth는 **확인된** 이메일이 같은 소셜 계정을 기존 사용자에 자동으로 연결한다. 프로필에서 적어 넣은 주소는
-소유를 확인한 적이 없으므로, 본인이 바꾸면 `emailVerified`를 `false`로 돌린다. 그러지 않으면 아직 가입하지 않은
-사람의 주소를 적어 두고 그 사람의 첫 로그인을 자기 계정에 묶을 수 있다. 다른 소셜 계정을 연결해야 하면 LEAD가
-주소를 바꿔 준다.
+Better Auth는 **확인된** 이메일이 같은 소셜 계정을 기존 사용자에 자동으로 연결하고, `users.email`은 유일해야 한다.
+프로필에서 적어 넣은 주소는 소유를 확인한 적이 없으므로 바로 쓰지 않는다. 바로 쓰면 아직 가입하지 않은 사람의
+주소를 차지할 수 있고, 저장이 실패하는지로 그 주소가 가입돼 있는지도 알아낼 수 있다.
+
+LEAD가 아닌 사람이 웹에서 자기 이메일을 바꾸면(`updateMyProfile`, `updateMember`의 본인 기록) 나머지 필드만 저장하고
+새 주소로 확인 메일을 보낸다(`lib/server/services/admin/email-change.ts`).
+
+- 요청: 새 주소가 이미 다른 계정의 것이어도 응답, 화면 안내, DB에 남는 행, 요청 중에 실행하는 쿼리가 같다. 중복
+  확인과 메일 발송은 응답 뒤(`runAfterResponse`)에 하고, 이미 쓰는 주소면 메일만 보내지 않는다. 한 사람이 24시간에
+  5번까지 요청할 수 있고(메모리 제한기), 넘으면 주소와 무관하게 `RATE_LIMITED`로 아무것도 저장하지 않는다.
+- 대기 행: `verification` 테이블에 사용자당 한 행(`id`와 `identifier`가 `email-change:<userId>`)이며 새 요청이 예전
+  것을 덮어쓴다. 값은 새 주소와 토큰(32바이트 난수)의 SHA-256 해시이고 1시간 뒤 만료된다. Better Auth가 같은 테이블을
+  쓰지만 식별자가 겹치지 않고, 만료된 행은 Better Auth의 주기적 정리가 함께 지운다. LEAD가 주소를 직접 바꾸거나 계정을
+  지우면 대기 행도 지운다. 로그인을 거쳐 돌아오는 동안에는 소셜 로그인 state에 토큰 원문이 잠깐 저장된다(최대 10분).
+- 확인: 메일의 링크(`/auth/email-change?token=…`)는 화면만 연다. 메일 보안 장비가 링크를 미리 열기 때문에 GET은
+  토큰을 확인하지도 않는다. 로그인하지 않았으면 로그인 화면을 거쳐 같은 화면으로 돌아온다(`email_change` 쿼리는
+  토큰 모양일 때만 받는다). 로그인한 지 하루가 넘었으면 다시 로그인하게 한다(패스키 등록과 같은 기준. 오래된 세션을
+  훔친 사람이 주소를 바꿔 계정을 차지하지 못하게 한다). 요청한 **본인의 웹 세션**에서 버튼을 눌러야 `confirmEmailChange`가 `email`을 바꾸고
+  `emailVerified`를 `true`로 하고 대기 행을 지운 뒤 멤버 공개 캐시를 무효화한다. 토큰만으로는 쓸 수 없으므로 링크가
+  새어 나가도 남이 적용할 수 없다.
+- 실패: 틀린 토큰, 만료, 재사용, 다른 사용자, 그사이 다른 계정이 쓴 주소(유일 제약)는 하나의 같은 문구로 답한다.
+- 알림: 주소가 바뀌면 응답 뒤에 **예전 주소**로 안내 메일을 보낸다(새 주소는 첫 글자만 남기고 가린다). 확인된
+  주소에는 소셜 계정이 자동으로 연결되므로, 세션을 훔친 사람이 주소를 바꿔 계정을 차지하면 주인이 알 수 있어야
+  한다. 확인 표시나 가입일과 무관하게 보내고, 발송이 실패해도 변경은 되돌리지 않고 로그에 남긴다.
+- Better Auth의 `user.changeEmail`·`emailVerification`은 켜지 않는다. 켜면 인증 없는
+  `/send-verification-email`이 열린다.
+
+LEAD가 웹에서 바꾼 주소(본인·남)는 바로 반영하고 확인된 것으로 둔다(계정 복구 절차). 다른 소셜 계정을 급히
+연결해야 하거나 확인 메일을 받을 수 없으면 LEAD가 주소를 바꿔 준다.
+
+세션 알림 메일(`sessions/notifications.ts`)은 `emailVerified`가 `true`인 주소에만 보낸다. 세션 이름처럼 작성자가
+고른 글이 실리기 때문이다. 2026-12-26(UTC) 전에 만든 계정은 예외로 계속 보낸다. Auth.js 시절 가입은 확인 표시가
+비어 있기 때문이다(`drizzle/0030`). 계정 자동 연결이 이 값을 믿으므로 `emailVerified`를 일괄로 `true`로 바꾸지 않는다.
 
 파트 소속(`users_to_parts`)은 `sharesGenerationWith`의 근거라서 연락처 공개와 CORE의 수정 범위를 정한다. 그래서
 소속을 쓰는 경로는 parts 서비스의 `approveMemberships` 하나를 거친다. UNVERIFIED나 없는 계정은 누구도 넣을 수 없고,
@@ -170,6 +199,7 @@ Better Auth의 `jwt()` + `@better-auth/mcp` + `@better-auth/cimd` 플러그인�
 - 액세스 토큰: JWT, `/api/mcp`에만 쓸 수 있게 audience가 묶여 있다. 수명 1시간(`gyms:admin` 포함 시 15분).
 - 리프레시 토큰: 30일.
 - 클라이언트 등록: 동적 등록(DCR) 또는 CIMD(클라이언트 id가 메타데이터 URL). DCR은 before 훅에서 redirect 호스트, back-channel logout, 필드 크기를 검사한다.
+  CIMD 문서를 받는 횟수는 모두가 나눠 쓰므로, 멤버가 승인한 적 없는 클라이언트는 그 일부만 쓴다(`lib/mcp/client-discovery.ts`).
 - 동의 화면: `/auth/mcp-consent`: 역할로 실제 쓸 수 있는 스코프만 체크박스로 보여 준다(`gyms:admin`은 꺼진 채로 시작). 동의는 redirect 대상에 묶인다.
 
 자세한 흐름과 도구 목록은 [`mcp.md`](./mcp.md).

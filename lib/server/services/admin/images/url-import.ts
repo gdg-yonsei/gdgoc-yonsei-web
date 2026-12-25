@@ -79,6 +79,8 @@ async function runImport(
   const started = await beginUpload(actor, {
     kind: 'import',
     objectKey: null,
+    // 크기는 받은 뒤에 안다. 완료할 때 실제 크기를 적는다.
+    sizeBytes: null,
     ttlMs: IMPORT_RECORD_TTL_MS,
   })
   if (!started.ok) return started
@@ -153,7 +155,7 @@ async function runImport(
       )
     }
 
-    if (!(await markUploadCompleted(key))) {
+    if (!(await markUploadCompleted(key, stored.sizeBytes))) {
       return fail(
         'NOT_FOUND',
         'This import took too long and is being cleaned up. Try again.'

@@ -1,95 +1,97 @@
 import 'server-only'
 
-import { and, count, eq, gt, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+} from 'drizzle-orm'
 import { db } from '@/db'
 import { mcpImageUpload } from '@/db/schema/mcp-image-upload'
 
-type UploadKind = 'presigned' | 'import'
+export type UploadKind = 'presigned' | 'import' | 'web'
+
+/** 넘은 한도. `count`는 기록 수(windowStart 뒤), `bytes`는 sizeBytes 합(byteWindowStart 뒤). */
+export type LimitExceeded = 'count' | 'bytes'
 
 // 사용자별 advisory lock 안에서 한도 확인·예약을 함께 해 동시 요청이 같은 잔여 한도를 쓰지 않게 한다.
-export async function reserveUpload(upload: {
+// 웹과 MCP가 같은 잠금과 같은 기록을 쓰므로 한도도 함께 센다. 거절된 기록도 한도에 포함된다.
+// uploads를 모두 예약할 수 없으면 하나도 예약하지 않는다.
+export async function reserveUploads(request: {
   userId: string
   kind: UploadKind
-  objectKey: string | null
+  /** sizeBytes는 선언한 크기. 받기 전에는 알 수 없는 URL 가져오기만 null이다. */
+  uploads: readonly { objectKey: string | null; sizeBytes: number | null }[]
   expiresAt: Date
   limit: number
   windowStart: Date
-}): Promise<string | null> {
+  byteLimit: number
+  byteWindowStart: Date
+}): Promise<{ ids: string[] } | { exceeded: LimitExceeded }> {
+  if (request.uploads.length < 1) return { ids: [] }
+
   return db.transaction(async (tx) => {
     await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`mcp_image_upload:${upload.userId}`}, 0))`
+      sql`select pg_advisory_xact_lock(hashtextextended(${`mcp_image_upload:${request.userId}`}, 0))`
     )
+    // 예전 코드가 만든 기록은 sizeBytes가 null이다. 개수에는 들어가고 용량에는 0으로 들어간다.
     const [used] = await tx
-      .select({ value: count() })
-      .from(mcpImageUpload)
-      .where(
-        and(
-          eq(mcpImageUpload.userId, upload.userId),
-          gt(mcpImageUpload.createdAt, upload.windowStart)
-        )
-      )
-    if ((used?.value ?? 0) >= upload.limit) return null
-
-    const [row] = await tx
-      .insert(mcpImageUpload)
-      .values({
-        userId: upload.userId,
-        kind: upload.kind,
-        objectKey: upload.objectKey,
-        expiresAt: upload.expiresAt,
+      .select({
+        count:
+          sql`count(*) filter (where ${gt(mcpImageUpload.createdAt, request.windowStart)})`.mapWith(
+            Number
+          ),
+        bytes:
+          sql`coalesce(sum(${mcpImageUpload.sizeBytes}) filter (where ${gt(mcpImageUpload.createdAt, request.byteWindowStart)}), 0)`.mapWith(
+            Number
+          ),
       })
-      .returning({ id: mcpImageUpload.id })
-    return row?.id ?? null
-  })
-}
-
-// 웹 업로드는 완료 단계가 없어 객체 키를 기록하지 않는다. 키 없는 기록은 한도 계산에만 쓰이고
-// 만료 정리 때 R2 객체를 지우지 않는다. count개를 모두 예약할 수 없으면 하나도 예약하지 않는다.
-export async function reserveUploadSlots(upload: {
-  userId: string
-  count: number
-  expiresAt: Date
-  limit: number
-  windowStart: Date
-}): Promise<boolean> {
-  if (upload.count < 1) return true
-
-  return db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`mcp_image_upload:${upload.userId}`}, 0))`
-    )
-    const [used] = await tx
-      .select({ value: count() })
       .from(mcpImageUpload)
       .where(
         and(
-          eq(mcpImageUpload.userId, upload.userId),
-          gt(mcpImageUpload.createdAt, upload.windowStart)
+          eq(mcpImageUpload.userId, request.userId),
+          gt(
+            mcpImageUpload.createdAt,
+            request.windowStart < request.byteWindowStart
+              ? request.windowStart
+              : request.byteWindowStart
+          )
         )
       )
-    if ((used?.value ?? 0) + upload.count > upload.limit) return false
-
-    // 창을 벗어난 키 없는 예약은 더는 한도에 쓰이지 않는다. 여기서 지워 기록이 쌓이지 않게 한다.
-    await tx
-      .delete(mcpImageUpload)
-      .where(
-        and(
-          eq(mcpImageUpload.userId, upload.userId),
-          eq(mcpImageUpload.kind, 'presigned'),
-          isNull(mcpImageUpload.objectKey),
-          lt(mcpImageUpload.createdAt, upload.windowStart)
-        )
-      )
-
-    await tx.insert(mcpImageUpload).values(
-      Array.from({ length: upload.count }, () => ({
-        userId: upload.userId,
-        kind: 'presigned' as const,
-        objectKey: null,
-        expiresAt: upload.expiresAt,
-      }))
+    if ((used?.count ?? 0) + request.uploads.length > request.limit) {
+      return { exceeded: 'count' as const }
+    }
+    // 크기를 모르는 업로드도 한도가 남아 있을 때만 시작하도록 1바이트로 센다.
+    const requestedBytes = request.uploads.reduce(
+      (total, upload) => total + (upload.sizeBytes ?? 1),
+      0
     )
-    return true
+    if ((used?.bytes ?? 0) + requestedBytes > request.byteLimit) {
+      return { exceeded: 'bytes' as const }
+    }
+
+    // 웹 업로드에는 완료 단계가 없어 발급할 때 완료로 적는다. 예전 코드는 완료되지 않은 기록의 객체를
+    // 참조 확인 없이 지우므로, 예전 코드로 되돌려도 저장된 웹 이미지가 지워지지 않게 하려는 것이다.
+    const completedAt = request.kind === 'web' ? new Date() : null
+    const rows = await tx
+      .insert(mcpImageUpload)
+      .values(
+        request.uploads.map((upload) => ({
+          userId: request.userId,
+          kind: request.kind,
+          objectKey: upload.objectKey,
+          sizeBytes: upload.sizeBytes,
+          expiresAt: request.expiresAt,
+          completedAt,
+        }))
+      )
+      .returning({ id: mcpImageUpload.id })
+    return { ids: rows.map((row) => row.id) }
   })
 }
 
@@ -102,10 +104,14 @@ export async function assignUploadKey(id: string, objectKey: string) {
 
 // 정리에 임대된 객체는 곧 삭제되므로 완료가 false면 URL을 반환하지 않는다.
 // 정리의 FOR UPDATE 잠금으로 완료와 정리가 동시에 성공하지 않게 한다.
-export async function markUploadCompleted(objectKey: string): Promise<boolean> {
+// sizeBytes는 예약할 때 크기를 몰랐던 URL 가져오기가 실제로 받은 크기를 적을 때 넘긴다.
+export async function markUploadCompleted(
+  objectKey: string,
+  sizeBytes?: number
+): Promise<boolean> {
   const updated = await db
     .update(mcpImageUpload)
-    .set({ completedAt: new Date() })
+    .set({ completedAt: new Date(), sizeBytes })
     .where(
       and(
         eq(mcpImageUpload.objectKey, objectKey),
@@ -132,21 +138,61 @@ export async function markUploadRejected(
     )
 }
 
+/**
+ * 저장하려는 이미지의 기록 만료를 `until`로 미뤄, 저장이 끝나기 전에 정리가 객체를 지우지 못하게 한다.
+ * 이미 정리에 잡힌 키를 돌려준다. 그 객체는 곧 지워질 수 있으므로 저장하면 안 된다.
+ * 기록이 없는 키(기록을 남기기 전에 올린 객체)와 끝난 기록은 건드리지 않는다.
+ * 미루기와 잡혔는지 확인을 한 문장으로 해, 정리의 임대(UPDATE)와 순서가 섞이지 않게 한다.
+ */
+export async function holdUploadsForSave(
+  objectKeys: readonly string[],
+  until: Date
+): Promise<string[]> {
+  if (objectKeys.length === 0) return []
+  const held = await db
+    .update(mcpImageUpload)
+    .set({
+      expiresAt: sql`case when ${mcpImageUpload.claimedAt} is null
+        then greatest(${mcpImageUpload.expiresAt}, ${sql.param(until, mcpImageUpload.expiresAt)})
+        else ${mcpImageUpload.expiresAt} end`,
+    })
+    .where(
+      and(
+        inArray(mcpImageUpload.objectKey, [...objectKeys]),
+        isNull(mcpImageUpload.rejectedAt)
+      )
+    )
+    .returning({
+      objectKey: mcpImageUpload.objectKey,
+      claimedAt: mcpImageUpload.claimedAt,
+    })
+  return held.flatMap(({ objectKey, claimedAt }) =>
+    claimedAt && objectKey ? [objectKey] : []
+  )
+}
+
 // SKIP LOCKED로 최대 limit개를 임대하며 leaseMs가 지난 실패 건은 재시도한다.
-// R2 삭제 뒤에만 finishUploadCleanup으로 완료해야 한다.
+// 객체를 지웠거나 남기기로 확인한 뒤에만 finishUploadCleanup으로 완료해야 한다.
+// 대상은 만료된 기록 가운데 (1) 완료되지 않은 것 (2) 웹 업로드(발급 때 완료로 적는다)
+// (3) 완료된 지 오래돼(createdAt이 settledBefore 앞) 기록을 지울 때가 된 MCP 업로드다.
 export async function claimExpiredUploads(
   now: Date,
   limit: number,
-  leaseMs: number
+  leaseMs: number,
+  settledBefore: Date
 ): Promise<{ id: string; objectKey: string | null }[]> {
   const claimable = db
     .select({ id: mcpImageUpload.id })
     .from(mcpImageUpload)
     .where(
       and(
-        isNull(mcpImageUpload.completedAt),
         isNull(mcpImageUpload.rejectedAt),
         lt(mcpImageUpload.expiresAt, now),
+        or(
+          isNull(mcpImageUpload.completedAt),
+          eq(mcpImageUpload.kind, 'web'),
+          lt(mcpImageUpload.createdAt, settledBefore)
+        ),
         or(
           isNull(mcpImageUpload.claimedAt),
           lt(mcpImageUpload.claimedAt, new Date(now.getTime() - leaseMs))
@@ -164,7 +210,8 @@ export async function claimExpiredUploads(
     .returning({ id: mcpImageUpload.id, objectKey: mcpImageUpload.objectKey })
 }
 
-// R2 삭제 또는 키 없는 정리 건만 완료한다. 한도 계산에 1시간 더 필요하므로 기록은 나중에 지운다.
+// 정리가 끝난 기록을 닫는다(객체를 지웠거나, 쓰이고 있어 남겼거나, 키가 없거나).
+// 닫힌 기록도 24시간 용량 한도에 들어가므로 여기서 지우지 않고 pruneSettledUploads가 나중에 지운다.
 export async function finishUploadCleanup(id: string) {
   await db
     .update(mcpImageUpload)
@@ -172,27 +219,26 @@ export async function finishUploadCleanup(id: string) {
     .where(eq(mcpImageUpload.id, id))
 }
 
+// 닫힌 기록만 지운다. 완료된 기록은 정리가 객체를 확인하고 닫은 뒤에 지워진다.
 export async function pruneSettledUploads(before: Date) {
   await db
     .delete(mcpImageUpload)
     .where(
       and(
         lt(mcpImageUpload.createdAt, before),
-        or(
-          isNotNull(mcpImageUpload.completedAt),
-          isNotNull(mcpImageUpload.rejectedAt)
-        )
+        isNotNull(mcpImageUpload.rejectedAt)
       )
     )
 }
 
 // 거절 객체를 지우지 못하면 거절로 닫지 않고 즉시 만료시켜 정리에서 재시도한다. 한도에는 계속 포함된다.
+// 완료 표시를 남기면 정리가 2일 뒤에야 가져가므로(claimExpiredUploads) 함께 지운다.
 export async function expireUploadNow(
   target: { id: string } | { objectKey: string }
 ) {
   await db
     .update(mcpImageUpload)
-    .set({ expiresAt: new Date() })
+    .set({ expiresAt: new Date(), completedAt: null })
     .where(
       'id' in target
         ? eq(mcpImageUpload.id, target.id)
