@@ -19,5 +19,8 @@ overrides:
   fflate: 0.7.5
   fast-uri: ^3.1.9
   postcss-selector-parser@6: 6.1.6
+  # domutils는 패치판(>=4.1.0)이 다음 메이저에만 있다(html-to-text > htmlparser2 경유, 깊은 문서에서 과부하).
+  # 메일 본문을 텍스트로 바꿀 때 쓰이며, htmlparser2가 4.x를 요구하는 판으로 올라오면 지운다.
+  domutils: ^4.1.2
 # 갓 올라온 악성 버전이 들어오지 않게 배포된 지 하루가 지난 버전만 설치한다(값을 적어야 강제된다).
 minimumReleaseAge: 1440
