@@ -9,6 +9,8 @@ export default defineConfig({
   plugins: [
     localImages(),
     cloudflare({
+      // 원격 D1·R2에는 어떤 설정으로도 연결하지 않는다.
+      remoteBindings: false,
       persistState: { path: E2E_STATE_DIR },
       // 디버거 포트는 샤드끼리 부딪친다.
       inspectorPort: false,

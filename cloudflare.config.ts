@@ -7,6 +7,7 @@ import {
   exports,
   triggers,
 } from 'cf/config'
+import { D1_DATABASE } from './db/d1-database.ts'
 
 const WORKER = 'gdgoc-yonsei-web'
 const route = (pattern: string) =>
@@ -51,15 +52,14 @@ export default defineConfig({
       ASSETS: bindings.assets(),
       // 공유 카드의 사진 축소와 JPEG 인코딩(lib/seo/social-image.tsx).
       IMAGES: bindings.images(),
-      DB: bindings.d1({
-        name: 'gdgoc-yonsei-db',
-        id: '00000000-0000-0000-0000-000000000000',
-      }),
+      DB: bindings.d1(D1_DATABASE),
       // 모든 isolate가 함께 세는 호출 제한(lib/server/rate-limit).
       RATE_LIMITER: bindings.durableObject({
         worker: WORKER,
         exportName: 'RateLimiter',
       }),
+      // Better Auth는 실행 중에 이 값을 찾는다. 없으면 개발 모드로 돌아 호출 제한이 꺼지고 오류 화면이 달라진다.
+      NODE_ENV: text('NODE_ENV', 'production'),
       BETTER_AUTH_URL: text('BETTER_AUTH_URL', 'https://gdgoc.yonsei.ac.kr'),
       NEXT_PUBLIC_SITE_URL: text(
         'NEXT_PUBLIC_SITE_URL',
