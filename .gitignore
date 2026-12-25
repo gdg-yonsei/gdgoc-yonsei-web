@@ -38,3 +38,10 @@ next-env.d.ts
 
 # WebStorm
 .idea
+
+# vinext / Cloudflare Workers
+/.cloudflare/
+/.vinext/
+/.wrangler/
+/dist/
+.dev.vars*

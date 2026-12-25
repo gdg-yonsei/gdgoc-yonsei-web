@@ -69,6 +69,8 @@ const nextConfig: NextConfig = {
   cacheLife: cacheLifeConfig,
   ...(hasSharedRedisCache ? { cacheMaxMemorySize: 0 } : {}),
   poweredByHeader: false,
+  // 메타데이터를 늘 <head>에 넣어 보낸다. 나눠 보내면 목록에 없는 수집기(카카오톡, 네이버)가 제목과 미리보기를 읽지 못한다.
+  htmlLimitedBots: /.*/,
   // Satori의 Emscripten 로더는 자기 디렉터리의 hb.wasm을 읽어야 한다. 번들 경로가 깨져 500이 나므로 외부 require한다.
   serverExternalPackages: ['satori'],
   experimental: {

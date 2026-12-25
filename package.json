@@ -2,6 +2,7 @@
   "name": "gdgoc-yonsei-web",
   "version": "1.1.1",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev",
     "build": "pnpm auth:prepare && next build",
@@ -16,7 +17,7 @@
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:prod": "E2E_SEEDED_BEFORE_BUILD=1 NEXT_EXPOSE_TESTING_API=1 playwright test --config=playwright.production.config.ts",
-    "test:types": "next typegen && tsc --noEmit",
+    "test:types": "vinext typegen && tsc --noEmit",
     "test:e2e:install": "playwright install chromium",
     "perf:measure": "node scripts/measure-next-performance.mjs",
     "perf:instant": "node scripts/verify-instant-navigation.mjs",
@@ -44,6 +45,7 @@
     "@modelcontextprotocol/server": "2.5.0",
     "@number-flow/react": "^0.6.2",
     "@tailwindcss/postcss": "^4.3.5",
+    "@vinext/cloudflare": "1.5.1",
     "@visx/curve": "^4.0.0",
     "@visx/event": "^4.0.0",
     "@visx/gradient": "^4.0.0",
@@ -71,6 +73,7 @@
     "react-email": "6.11.21",
     "react-markdown": "^10.1.0",
     "react-qr-code": "^2.2.0",
+    "react-server-dom-webpack": "19.3.1",
     "redis": "^6.4.0",
     "rehype-sanitize": "^6.0.0",
     "resend": "^6.51.0",
@@ -79,9 +82,11 @@
     "sharp": "0.35.6",
     "tailwind-merge": "^3.7.3",
     "undici": "^8.14.1",
+    "vinext": "1.4.9",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.0",
     "@electric-sql/pglite": "^0.6.4",
     "@next/playwright": "^16.5.3",
     "@playwright/test": "^1.66.1",
@@ -98,13 +103,17 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@typescript-eslint/parser": "8.77.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "@vitejs/plugin-rsc": "0.5.41",
     "@vitest/coverage-v8": "^5.1.2",
     "baseline-browser-mapping": "^2.11.46",
+    "cf": "1.2.0",
     "dotenv": "^18.0.10",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.17.0",
     "eslint-config-next": "^16.5.3",
     "jsdom": "^31.3.0",
+    "oxc-transform-react": "^0.156.0",
     "postcss": "8.5.35",
     "prettier": "^3.10.3",
     "prettier-plugin-tailwindcss": "^0.8.1",
@@ -112,7 +121,9 @@
     "tsx": "^4.23.16",
     "typescript": "6.0.3",
     "typescript-eslint": "8.77.0",
-    "vitest": "^5.1.2"
+    "vite": "~8.4.5",
+    "vitest": "^5.1.2",
+    "wrangler": "4.151.2"
   },
   "engines": {
     "node": ">=22.13.0 <=26"
