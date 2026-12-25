@@ -279,7 +279,9 @@ http:
       serverName: gdgoc.yonsei.ac.kr # 커스텀 호스트네임이 Active여야 인증서가 맞는다
 ```
 
-되돌릴 때는 이 설정만 지운다. Traefik이 바로 다시 읽는다.
+비밀값을 옮겨 적었으면 `rm ~/cutover-proxy-secret`으로 파일을 지운다.
+
+넘기기를 멈추려면 이 설정을 지운다. Traefik이 바로 다시 읽는다. 옛 Postgres는 아직 읽기 전용이므로 옛 서버로 돌아가려면 [되돌리기](#되돌리기)를 끝까지 따른다.
 
 확인: `--resolve` 없이
 
