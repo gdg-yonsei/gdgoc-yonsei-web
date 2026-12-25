@@ -218,15 +218,28 @@ describe('the cap on unapproved dynamic registrations', () => {
   })
 
   // 서버를 켠 직후 등록이 몰리면 모두 같은 개수를 세고 상한을 넘겨 통과할 수 있었다.
-  it('counts once for registrations that arrive together', async () => {
-    await fill(3, daysAgo(1))
+  it('does not let registrations that arrive together pass the cap', async () => {
+    await fill(MAX_UNAPPROVED_DCR_CLIENTS - 5, new Date(NOW.getTime() - 60_000))
     const makeRoom = createRegistrationGate()
-    queryLog.length = 0
 
-    await expect(
-      Promise.all(Array.from({ length: 20 }, () => makeRoom(NOW)))
-    ).resolves.toEqual(Array.from({ length: 20 }, () => true))
-    expect(queryLog).toHaveLength(1)
+    const answers = await Promise.all(
+      Array.from({ length: 20 }, () => makeRoom(NOW))
+    )
+    expect(answers.filter(Boolean)).toHaveLength(5)
+  })
+
+  it('makes room for each registration that arrives together while old ones remain', async () => {
+    await fill(MAX_UNAPPROVED_DCR_CLIENTS - 5, daysAgo(1))
+    const makeRoom = createRegistrationGate()
+
+    const answers = await Promise.all(
+      Array.from({ length: 20 }, () => makeRoom(NOW))
+    )
+    expect(answers.filter(Boolean)).toHaveLength(20)
+    // 다섯은 빈자리에, 열다섯은 지운 자리에 들어간다.
+    expect(await remaining('fill-')).toHaveLength(
+      MAX_UNAPPROVED_DCR_CLIENTS - 20
+    )
   })
 
   it('deletes the oldest unapproved registration to make room when the cap is reached', async () => {

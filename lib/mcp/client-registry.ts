@@ -21,7 +21,7 @@ import {
   oauthConsent,
   oauthRefreshToken,
 } from '@/db/schema/oauth'
-import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
+import { createRateLimiter } from '@/lib/server/rate-limit'
 
 /** 승인 없이 이만큼 지난 등록은 지운다. 연결을 끊은 클라이언트는 끊은 때부터 센다. */
 const UNUSED_CLIENT_TTL_MS = 30 * 24 * 60 * 60 * 1000
@@ -132,49 +132,54 @@ async function evictOldest(count: number, now: Date): Promise<number> {
 
 /**
  * 등록 하나가 들어갈 자리가 있는지 답한다. 승인되지 않은 DCR 등록이 상한에 닿으면 한 시간 넘은 것 가운데
- * 가장 오래된 것을 지워 자리를 만들고, 만들 수 없으면 false다. 운영은 단일 인스턴스라 개수를 메모리에 기억해,
- * 상한에 못 미치는 동안은 1분에 한 번만 센다. 함께 들어온 등록이 모두 같은 개수를 보고 통과하지 않게 하나씩 본다.
+ * 가장 오래된 것을 지워 자리를 만들고, 만들 수 없으면 false다. 개수를 isolate마다 기억해, 상한에 못 미치는 동안은
+ * 1분에 한 번만 센다. 다른 isolate가 그 1분에 받은 등록만큼 상한을 넘을 수 있지만, 등록 수는 주소마다 묶여 있고
+ * 다음에 셀 때 넘친 만큼 지운다.
  */
 export function createRegistrationGate() {
   let counted: { count: number; at: number } | null = null
   let refusedUntil = 0
-  let previous: Promise<unknown> = Promise.resolve()
 
-  async function check(now: Date): Promise<boolean> {
-    const at = now.getTime()
-    if (at < refusedUntil) return false
-    if (
-      counted &&
-      at - counted.at < RECOUNT_INTERVAL_MS &&
-      counted.count < MAX_UNAPPROVED_DCR_CLIENTS
-    ) {
-      counted.count += 1
-      return true
-    }
+  const isRecent = (at: number) =>
+    counted !== null && at - counted.at < RECOUNT_INTERVAL_MS
 
-    let count = await db.$count(oauthClient, unapprovedDcr(now))
-    if (count >= MAX_UNAPPROVED_DCR_CLIENTS) {
-      count -= await evictOldest(count - MAX_UNAPPROVED_DCR_CLIENTS + 1, now)
-    }
-    if (count >= MAX_UNAPPROVED_DCR_CLIENTS) {
-      counted = null
-      refusedUntil = at + REFUSAL_MS
-      return false
-    }
-    counted = { count: count + 1, at }
+  function takeRoom(at: number): boolean {
+    if (!counted || !isRecent(at)) return false
+    if (counted.count >= MAX_UNAPPROVED_DCR_CLIENTS) return false
+    counted.count += 1
     return true
   }
 
-  return function makeRoom(now = new Date()): Promise<boolean> {
-    const result = previous.then(() => check(now))
-    previous = result.catch(() => undefined)
-    return result
+  return async function makeRoom(now = new Date()): Promise<boolean> {
+    const at = now.getTime()
+    if (at < refusedUntil) return false
+    if (takeRoom(at)) return true
+
+    const found = await db.$count(oauthClient, unapprovedDcr(now))
+    // 함께 들어온 등록은 모두 같은 개수를 센다. 먼저 통과한 등록이 더해 둔 개수가 있으면 그것에 이어서 센다.
+    // 줄을 세우지 않는다. 앞선 요청이 취소되면 Workers에서는 뒤의 등록이 영영 기다릴 수 있다.
+    counted = {
+      count: Math.max(found, counted && isRecent(at) ? counted.count : 0),
+      at,
+    }
+    if (takeRoom(at)) return true
+
+    const excess = counted.count - MAX_UNAPPROVED_DCR_CLIENTS + 1
+    // 지우는 동안 다른 등록이 `counted`를 새로 셌을 수 있다. 다 지운 뒤의 값에서 뺀다.
+    const removed = await evictOldest(excess, now)
+    counted.count -= removed
+    if (takeRoom(at)) return true
+    refusedUntil = at + REFUSAL_MS
+    return false
   }
 }
 
 export const makeRoomForRegistration = createRegistrationGate()
 
-export const registrationsByAddress = createMemoryRateLimiter({
-  limit: REGISTRATIONS_PER_ADDRESS,
-  windowMs: 60 * 60 * 1000,
-})
+export const registrationsByAddress = createRateLimiter(
+  'client-registrations',
+  {
+    limit: REGISTRATIONS_PER_ADDRESS,
+    windowMs: 60 * 60 * 1000,
+  }
+)

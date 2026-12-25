@@ -14,9 +14,14 @@ export type QueryExecutor = { all: <T>(query: SQL) => Promise<T[]> }
 
 /** 보고서 하나가 쓸 수 있는 전체 시간. 넘으면 다음 문장을 보내지 않는다. */
 const READ_BUDGET_MS = 20_000
-// D1은 쿼리를 하나씩 실행한다. 분석 읽기가 다른 요청을 밀어내지 않게 인스턴스마다 한 번에 3개까지만 돌린다.
+// D1은 쿼리를 하나씩 실행한다. 분석 읽기가 다른 요청을 밀어내지 않게 isolate마다 한 번에 3개까지만 돌린다.
 // 20개까지 기다리고 그 이상은 바로 거절한다.
-const readSlots = createConcurrencyLimiter({ limit: 3, maxWaiting: 20 })
+const readSlots = createConcurrencyLimiter({
+  limit: 3,
+  maxWaiting: 20,
+  // 전체 예산(20초)에 이미 보낸 문장의 D1 상한(30초)을 더한 것보다 길다.
+  maxHoldMs: 60_000,
+})
 
 /** 분석 읽기가 밀려 이번 요청을 받지 않았다. 서비스가 "잠시 뒤 다시"로 바꾼다. */
 export class AnalyticsBusyError extends Error {}

@@ -13,7 +13,8 @@ const minutesLater = (minutes: number) =>
 describe('createStorageGauge', () => {
   let bytes = 0
   const measure = vi.fn(async () => bytes)
-  const gauge = () => createStorageGauge({ limit: 1_000, measure })
+  const droppedAt = vi.fn<() => Promise<number | null>>(async () => null)
+  const gauge = () => createStorageGauge({ limit: 1_000, measure, droppedAt })
 
   beforeEach(() => {
     bytes = 0
@@ -22,11 +23,11 @@ describe('createStorageGauge', () => {
   })
 
   it('measures the real database by default', async () => {
-    await expect(createStorageGauge({ limit: 1 }).isFull(START)).resolves.toBe(
-      true
-    )
     await expect(
-      createStorageGauge({ limit: 1024 ** 3 }).isFull(START)
+      createStorageGauge({ limit: 1, droppedAt }).isFull(START)
+    ).resolves.toBe(true)
+    await expect(
+      createStorageGauge({ limit: 1024 ** 3, droppedAt }).isFull(START)
     ).resolves.toBe(false)
   })
 
@@ -50,7 +51,7 @@ describe('createStorageGauge', () => {
     bytes = 799
     await expect(storage.notice(START)).resolves.toBeNull()
 
-    storage.noteDropped(minutesLater(1))
+    droppedAt.mockResolvedValue(minutesLater(1).getTime())
     await expect(storage.notice(minutesLater(2))).resolves.toBe('dropped')
     await expect(storage.notice(minutesLater(24 * 60 + 2))).resolves.toBeNull()
 

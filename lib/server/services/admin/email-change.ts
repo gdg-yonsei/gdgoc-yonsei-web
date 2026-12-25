@@ -11,7 +11,7 @@ import { guard, isGuardFailure, runBatch } from '@/db/batch'
 import { users } from '@/db/schema/users'
 import { verification } from '@/db/schema/verification-tokens'
 import { runAfterResponse } from '@/lib/server/after-response'
-import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
+import { createRateLimiter } from '@/lib/server/rate-limit'
 import { invalidateMemberPublicCache } from '@/lib/server/cache'
 import { sendEmails } from '@/lib/server/email'
 import { logger } from '@/lib/server/logger'
@@ -29,7 +29,7 @@ const EMAIL_CHANGE_TTL_MS = 60 * 60 * 1000
 const RECENT_SIGN_IN_MS = 24 * 60 * 60 * 1000
 
 // 확인 메일은 요청자가 고른 주소로 나간다. 남의 편지함을 채우지 못하게 한 사람이 하루 5번까지만 요청한다.
-const requests = createMemoryRateLimiter({
+const requests = createRateLimiter('email-change', {
   limit: 5,
   windowMs: 24 * 60 * 60 * 1000,
 })
@@ -59,8 +59,10 @@ function readPending(value: string): { email: string; tokenHash: string } {
 }
 
 /** 한도를 한 번 쓴다. 다른 필드를 저장하기 전에 불러, 거절된 요청이 아무것도 남기지 않게 한다. */
-export function reserveEmailChangeRequest(userId: string): ServiceResult<null> {
-  return requests.consume(userId, 1)
+export async function reserveEmailChangeRequest(
+  userId: string
+): Promise<ServiceResult<null>> {
+  return (await requests.consume(userId, 1))
     ? ok(null)
     : fail('RATE_LIMITED', EMAIL_CHANGE_RATE_LIMITED)
 }
