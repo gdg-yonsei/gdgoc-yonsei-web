@@ -19,7 +19,7 @@ function attributes(props: SiteImageProps) {
 }
 
 describe('SiteImage', () => {
-  // 앱이 실제로 쓰는 모양들. 주소만 Cloudflare 변환으로 바뀌고 srcset·sizes·로딩은 next/image와 같아야 한다.
+  // 앱이 실제로 쓰는 모양들. srcset·sizes·로딩이 next/image와 같아야 한다.
   it.each<[string, SiteImageProps]>([
     ['a fixed size', { src: UPLOAD, alt: '', width: 600, height: 400 }],
     [
@@ -62,7 +62,7 @@ describe('SiteImage', () => {
       attributes({ src: UPLOAD, alt: '', fill: true, preload: true }).loading
     ).toBeUndefined()
     const link = document.head.querySelector('link[rel="preload"][as="image"]')
-    expect(link?.getAttribute('imagesrcset')).toContain('/cdn-cgi/image/')
+    expect(link?.getAttribute('imagesrcset')).toContain('/_next/image?')
   })
 
   it.each([

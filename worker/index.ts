@@ -15,10 +15,15 @@ const vinext = handler as {
 }
 
 type WorkerEnv = {
+  ASSETS?: { fetch(request: Request): Promise<Response> }
   ALIAS_REDIRECT?: string
   /** 전환하는 동안에만 넣는다. 선언하지 않아 없어도 배포된다. */
   CUTOVER_PROXY_SECRET?: string
 }
+
+const BUILD_FILES = '/_next/static/'
+/** 이미지를 줄이는 주소. 뒤의 것은 vinext가 따로 여는 같은 기능이다. */
+const RESIZED_IMAGE = /^\/_(?:next|vinext)\/image\/?$/
 
 /** 인증서 발급을 확인하는 경로. 어느 호스트에서도 옮기거나 고치지 않는다. */
 const isWellKnown = (url: URL) => url.pathname.startsWith('/.well-known/')
@@ -56,9 +61,32 @@ function withoutIndexing(request: Request, response: Response) {
   return copy
 }
 
+/**
+ * 이름에 해시가 든 빌드 파일. public/_headers의 규칙은 없는 파일의 404에도 붙어, 배포가 퍼지는 동안 잠깐 없던 파일을
+ * 브라우저가 1년 동안 없는 것으로 기억하게 된다. 상태에 따라 붙이는 규칙이 없으므로 여기서 고친다.
+ */
+async function buildFile(
+  request: Request,
+  assets: NonNullable<WorkerEnv['ASSETS']>
+) {
+  const response = await assets.fetch(request)
+  if (response.status !== 404) return response
+  const missing = new Response(response.body, response)
+  missing.headers.set('Cache-Control', 'no-store')
+  return missing
+}
+
 const worker = {
   ...vinext,
   async fetch(received: Request, env: WorkerEnv, ctx: unknown) {
+    const { pathname } = new URL(received.url)
+    if (env.ASSETS && pathname.startsWith(BUILD_FILES)) {
+      return buildFile(received, env.ASSETS)
+    }
+    if (RESIZED_IMAGE.test(pathname)) {
+      const { resizedImage } = await import('@/lib/server/images/resized-image')
+      return resizedImage(received)
+    }
     const request = withForwardedClient(received, env.CUTOVER_PROXY_SECRET)
     return (
       aliasRedirect(request, env) ??

@@ -53,26 +53,14 @@ function toStream(bytes: Uint8Array<ArrayBuffer>): ReadableStream<Uint8Array> {
   return new Blob([bytes]).stream()
 }
 
-function cloudflareSocialImageUrl(source: URL): URL | null {
-  if (
-    source.protocol !== 'https:' ||
-    source.username ||
-    source.password ||
-    (source.port && source.port !== '443') ||
-    !RESIZABLE_IMAGE_HOSTS.has(source.hostname)
-  ) {
-    return null
-  }
-
-  if (source.pathname.startsWith('/cdn-cgi/image/')) {
-    return source
-  }
-
-  const transformed = new URL(source)
-  transformed.pathname =
-    '/cdn-cgi/image/width=1200,height=630,fit=cover,quality=82,format=jpeg' +
-    source.pathname
-  return transformed
+function isResizable(source: URL): boolean {
+  return (
+    source.protocol === 'https:' &&
+    !source.username &&
+    !source.password &&
+    (!source.port || source.port === '443') &&
+    RESIZABLE_IMAGE_HOSTS.has(source.hostname)
+  )
 }
 
 /**
@@ -136,33 +124,31 @@ async function readLocalImage(source: string): Promise<string | null> {
 
 async function fetchRemoteImage(source: string): Promise<string | null> {
   const sourceUrl = new URL(source)
-  const transformedUrl = cloudflareSocialImageUrl(sourceUrl)
-  if (!transformedUrl) {
+  if (!isResizable(sourceUrl)) {
     return null
   }
 
   // 결과는 바깥의 'use cache: remote'가 캐시한다. force-cache를 쓰면 응답 전체를 따로 버퍼링해 저장하므로
   // 아래 크기 상한이 메모리를 지켜 주지 못한다.
-  const fetchImage = async (imageUrl: URL) =>
+  const fetchImage = async (cf?: { image: Record<string, unknown> }) =>
     readImageResponse(
-      await fetch(imageUrl, {
+      await fetch(sourceUrl, {
         cache: 'no-store',
         redirect: 'manual',
         signal: AbortSignal.timeout(8_000),
+        ...(cf && { cf }),
       })
     )
 
-  const transformedImage = await fetchImage(transformedUrl)
+  const transformedImage = await fetchImage({
+    image: { ...SOCIAL_IMAGE_SIZE, fit: 'cover', quality: 82, format: 'jpeg' },
+  })
   if (transformedImage) {
     return toDataUrl(transformedImage)
   }
 
-  // URL 변환을 쓸 수 없으면 허용 목록 원본만 받아 바인딩으로 축소해 Satori SVG 크기를 제한한다.
-  if (transformedUrl.href === sourceUrl.href) {
-    return null
-  }
-
-  const originalImage = await fetchImage(sourceUrl)
+  // 변환에 실패하면 원본을 받아 바인딩으로 축소해 Satori SVG 크기를 제한한다.
+  const originalImage = await fetchImage()
   if (!originalImage) {
     return null
   }

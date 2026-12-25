@@ -8,6 +8,9 @@ vi.mock('vinext/server/fetch-handler', () => ({
   default: { fetch: vinextFetch },
   CacheMetadata: 'durable object',
 }))
+vi.mock('@/lib/server/images/resized-image', () => ({
+  resizedImage: async () => new Response('resized'),
+}))
 vi.mock('@/lib/server/maintenance', () => ({ runDailyMaintenance }))
 
 import * as worker from '@/worker'
@@ -93,6 +96,52 @@ describe('worker entry', () => {
     expect(request.headers.has('x-cutover-proxy-secret')).toBe(false)
   })
 })
+
+describe('build files', () => {
+  const get = async (stored: Response) => {
+    vinextFetch.mockReset()
+    const assets = { fetch: vi.fn(async () => stored) }
+    const request = new Request(
+      'https://gdgoc.yonsei.ac.kr/_next/static/chunk-abc.js'
+    )
+    const response = await worker.default.fetch(
+      request,
+      { ASSETS: assets },
+      'ctx'
+    )
+    expect(assets.fetch).toHaveBeenCalledWith(request)
+    expect(vinextFetch).not.toHaveBeenCalled()
+    return response
+  }
+  const headers = { 'Cache-Control': 'public, max-age=31536000, immutable' }
+
+  it('passes a stored file on as it is', async () => {
+    const stored = new Response('code', { headers })
+    expect(await get(stored)).toBe(stored)
+  })
+
+  // 배포가 퍼지는 동안 없던 파일을 브라우저가 1년 동안 없는 것으로 기억하지 않게 한다.
+  it('does not let a browser remember that a file was missing', async () => {
+    const response = await get(new Response(null, { status: 404, headers }))
+    expect(response.status).toBe(404)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+  })
+})
+
+// vinext의 이미지 기능은 아무 품질이나 받아 변환을 훨씬 많이 시킬 수 있다.
+it.each(['/_next/image', '/_next/image/', '/_vinext/image', '/_vinext/image/'])(
+  'resizes images for %s itself',
+  async (path) => {
+    vinextFetch.mockReset()
+    const response = await worker.default.fetch(
+      new Request(`https://gdgoc.yonsei.ac.kr${path}?url=%2Fa.png&w=640&q=1`),
+      {},
+      'ctx'
+    )
+    expect(await response.text()).toBe('resized')
+    expect(vinextFetch).not.toHaveBeenCalled()
+  }
+)
 
 describe('the CNAME target of the school domain', () => {
   const visit = (url: string, setting: string, method = 'GET') => {

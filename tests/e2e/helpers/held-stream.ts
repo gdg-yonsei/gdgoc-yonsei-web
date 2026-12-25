@@ -24,8 +24,13 @@ export async function holdLateContent(): Promise<{
         port: E2E_PORT,
         path: incoming.url,
         method: incoming.method,
-        // 압축하면 뼈대가 끝나는 자리를 찾을 수 없다.
-        headers: { ...incoming.headers, 'accept-encoding': 'identity' },
+        headers: {
+          ...incoming.headers,
+          // 이미지를 줄일 때 Worker가 이 주소에서 원본을 가져온다. 프록시의 주소를 주면 프록시가 닫힐 때 끊긴다.
+          host: `localhost:${E2E_PORT.toString()}`,
+          // 압축하면 뼈대가 끝나는 자리를 찾을 수 없다.
+          'accept-encoding': 'identity',
+        },
       },
       (response) => {
         outgoing.writeHead(response.statusCode!, response.headers)

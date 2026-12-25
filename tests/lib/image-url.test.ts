@@ -44,23 +44,14 @@ describe('transformedImageUrl', () => {
     'https://attacker.example/projects/a.webp',
   ]
 
-  it.each(allowed)('lets Cloudflare transform %s', (url) => {
-    expect(transformedImageUrl(url, 640)).toMatch(
-      /^\/cdn-cgi\/image\/width=640,[^/]+\/https:/
+  it.each(allowed)('asks our server to resize %s', (url) => {
+    expect(transformedImageUrl(url, 640)).toBe(
+      `/_next/image?url=${encodeURIComponent(url)}&w=640&q=75`
     )
   })
 
-  it.each(rejected)('keeps Cloudflare away from %s', (url) => {
+  it.each(rejected)('does not resize %s', (url) => {
     expect(transformedImageUrl(url, 640)).toBeNull()
-  })
-
-  it('sends only our own images back to the original when a transform fails', () => {
-    expect(transformedImageUrl('/project-default.png', 640)).toBe(
-      '/cdn-cgi/image/width=640,quality=75,format=auto,fit=scale-down,metadata=none,onerror=redirect/project-default.png'
-    )
-    expect(
-      transformedImageUrl('https://lh3.googleusercontent.com/a/x=s96-c', 640)
-    ).not.toContain('onerror')
   })
 })
 

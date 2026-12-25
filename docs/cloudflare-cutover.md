@@ -365,5 +365,5 @@ npx wrangler d1 time-travel restore gdgoc-yonsei-db --timestamp 2026-01-01T00:00
 
 - 원격 D1에 넣고 덤프하는 시간, Time Travel로 비우기
 - 옛 서버의 Traefik이 진짜 주소로 Worker에 넘기는 것과 방문자 주소
-- 커스텀 호스트네임에서의 이미지 변환(`/cdn-cgi/image`), 로그인, 업로드, MCP
+- 이미지 크기 조절(`/_next/image`), 로그인, 업로드, MCP
 - 실제 운영 데이터로 한 복사

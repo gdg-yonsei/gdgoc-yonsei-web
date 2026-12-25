@@ -1,7 +1,7 @@
 name: CI
 
 # Runs on every PR, and as the gate in front of every production deploy
-# (cd.yml calls this workflow before it triggers Dokploy).
+# (cd.yml calls this workflow before it deploys the Worker).
 on:
   pull_request:
   merge_group:
@@ -31,7 +31,6 @@ env:
   R2_SECRET_KEY: test-secret-key
   R2_BUCKET_NAME: test-bucket
   RESEND_API_KEY: test-resend-key
-  NEXT_TELEMETRY_DISABLED: '1'
 
 jobs:
   static:
@@ -47,8 +46,8 @@ jobs:
       - name: pnpm overrides match package.json
         run: node scripts/ci/check-overrides.mjs
 
-      # `next typegen` first: pages use the generated PageProps/LayoutProps
-      # globals, which do not exist in a fresh checkout.
+      # Generates the PageProps/LayoutProps globals first, which do not exist in
+      # a fresh checkout. Lint needs them too, so it runs after this.
       - name: Typecheck
         run: pnpm test:types
 
@@ -180,7 +179,7 @@ jobs:
         run: pnpm db:seed
 
   e2e:
-    name: E2E (production build)
+    name: E2E (built Worker)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -206,17 +205,8 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium
 
-      # turbopackFileSystemCacheForBuild keeps incremental build state here.
-      - name: Cache Next.js build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .next/cache
-          key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
-          restore-keys: |
-            nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
-
-      - name: Playwright (production build)
-        run: pnpm test:e2e:prod
+      - name: Playwright (built Worker)
+        run: pnpm test:e2e
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -225,44 +215,6 @@ jobs:
           path: |
             playwright-report/
             test-results/
-          retention-days: 14
-          if-no-files-found: ignore
-
-      # Reuse the e2e build; noisy shared runners make LCP/TBT report-only in the summary and uploaded report.
-      - name: Performance budget (report only)
-        id: perf
-        continue-on-error: true
-        env:
-          PERF_BASE_URL: http://127.0.0.1:3100
-          PERF_OUTPUT: perf-report.json
-        run: |
-          pnpm exec next start --port 3100 > next-start.log 2>&1 &
-          for _ in $(seq 1 60); do
-            curl -fsS -o /dev/null http://127.0.0.1:3100/ko && break
-            sleep 2
-          done
-          pnpm perf:measure
-          node scripts/check-performance-budget.mjs perf-report.json
-
-      - name: Performance summary
-        if: always() && steps.perf.outcome != 'skipped'
-        env:
-          PERF_OUTCOME: ${{ steps.perf.outcome }}
-        run: |
-          if [ "$PERF_OUTCOME" = "success" ]; then
-            echo "### Performance budget: ✅ within budget" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "### Performance budget: ⚠️ over budget or not measured (see the perf-report artifact)" >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning title=Performance budget::Performance budget exceeded or not measured; see the perf-report artifact."
-          fi
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.perf.outcome != 'skipped'
-        with:
-          name: perf-report
-          path: |
-            perf-report.json
-            next-start.log
           retention-days: 14
           if-no-files-found: ignore
 
