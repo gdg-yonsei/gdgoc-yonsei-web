@@ -26,7 +26,7 @@ import * as analyticsSchema from '@/db/schema/analytics'
 import * as mcpActionRequestSchema from '@/db/schema/mcp-action-request'
 import * as maintenanceTasksSchema from '@/db/schema/maintenance-tasks'
 
-const schema = {
+export const schema = {
   ...accountsSchema,
   ...authSessionsSchema,
   ...authenticatorsSchema,
