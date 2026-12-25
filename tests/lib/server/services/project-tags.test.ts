@@ -53,6 +53,16 @@ async function tagsOf(projectId: string) {
 }
 
 describe('projectTagStatements', () => {
+  // Postgres의 uuid는 대소문자를 가리지 않았다. MCP 클라이언트가 대문자로 보낸 ID도 같은 프로젝트다.
+  it('links tags to the project when its ID comes in upper case', async () => {
+    const id = 'abcdefab-0000-4000-8000-000000000003'
+    await db
+      .insert(projects)
+      .values({ id, name: 'Case', authorId: 'me', generationId: 1 })
+    await save(id.toUpperCase(), ['Go'])
+    expect(await tagsOf(id)).toEqual(['Go'])
+  })
+
   it('removes tags that no project uses once a save drops them', async () => {
     // 저장할 때마다 새 태그 12개를 넣는 방법으로 전역 태그 표를 끝없이 키울 수 없어야 한다.
     for (let round = 0; round < 5; round++) {

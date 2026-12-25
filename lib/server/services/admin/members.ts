@@ -293,7 +293,7 @@ export async function updateMember(
   const pendingEmail =
     emailChange.data?.kind === 'confirm' ? emailChange.data.email : null
   if (pendingEmail) {
-    const reserved = reserveEmailChangeRequest(memberId)
+    const reserved = await reserveEmailChangeRequest(memberId)
     if (!reserved.ok) return reserved
   }
 

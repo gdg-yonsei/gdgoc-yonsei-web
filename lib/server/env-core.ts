@@ -20,7 +20,6 @@ function requiredUrlEnv(envName: string) {
 
 // 기능별 스키마가 필수 여부를 정하므로 기본 스키마에서는 모든 값을 선택으로 둔다.
 const baseServerEnvSchema = z.object({
-  AUTH_DRIZZLE_URL: z.string().min(1).optional(),
   BETTER_AUTH_SECRET: z.string().min(1).optional(),
   BETTER_AUTH_URL: z.string().url().optional(),
   GITHUB_CLIENT_ID: z.string().min(1).optional(),
@@ -48,10 +47,6 @@ const siteEnvSchema = z.object({
 
 const imageEnvSchema = z.object({
   NEXT_PUBLIC_IMAGE_URL: requiredUrlEnv('NEXT_PUBLIC_IMAGE_URL'),
-})
-
-const databaseEnvSchema = z.object({
-  AUTH_DRIZZLE_URL: requiredStringEnv('AUTH_DRIZZLE_URL'),
 })
 
 const authEnvSchema = z.object({
@@ -103,10 +98,6 @@ export function getSiteEnv() {
 
 export function getImageEnv() {
   return imageEnvSchema.parse(getBaseServerEnv())
-}
-
-export function getDatabaseEnv() {
-  return databaseEnvSchema.parse(getBaseServerEnv())
 }
 
 export function getAuthEnv() {

@@ -1,6 +1,12 @@
 /** Worker `gdgoc-yonsei-web`의 바인딩·라우트·로그 설정. 비밀값은 이름만 선언하고 값은 `wrangler secret put`으로 넣는다. */
 import { createWorkersResponseStoreSelfContainedConfig } from '@vinext/cloudflare/cache/config'
-import { bindings, defineConfig, defineWorker, triggers } from 'cf/config'
+import {
+  bindings,
+  defineConfig,
+  defineWorker,
+  exports,
+  triggers,
+} from 'cf/config'
 
 const WORKER = 'gdgoc-yonsei-web'
 const route = (pattern: string) =>
@@ -36,7 +42,10 @@ export default defineConfig({
       // 매일 03:17(서울). 정리 작업(lib/server/maintenance.ts)이 방문이 적은 시각에 돈다.
       triggers.scheduled({ schedule: '17 18 * * *' }),
     ],
-    exports: responseStore.exports,
+    exports: {
+      ...responseStore.exports,
+      RateLimiter: exports.durableObject({ storage: 'sqlite' }),
+    },
     env: {
       ...responseStore.env,
       ASSETS: bindings.assets(),
@@ -45,6 +54,11 @@ export default defineConfig({
       DB: bindings.d1({
         name: 'gdgoc-yonsei-db',
         id: '00000000-0000-0000-0000-000000000000',
+      }),
+      // 모든 isolate가 함께 세는 호출 제한(lib/server/rate-limit).
+      RATE_LIMITER: bindings.durableObject({
+        worker: WORKER,
+        exportName: 'RateLimiter',
       }),
       BETTER_AUTH_URL: text('BETTER_AUTH_URL', 'https://gdgoc.yonsei.ac.kr'),
       NEXT_PUBLIC_SITE_URL: text(

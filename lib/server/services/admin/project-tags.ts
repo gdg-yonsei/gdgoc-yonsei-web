@@ -45,7 +45,7 @@ export async function projectTagStatements(
     ),
     db.delete(projectsToTags).where(eq(projectsToTags.projectId, projectId)),
     db.insert(projectsToTags).select(
-      sql`select ${projectId}, (
+      sql`select ${sql.param(projectId, projectsToTags.projectId)}, (
           select ${tags.id} from ${tags} where lower(${tags.name}) = lower(wanted.value)
           order by ${tags.name} = wanted.value desc, ${tags.id} limit 1
         ) from ${wanted} where true`

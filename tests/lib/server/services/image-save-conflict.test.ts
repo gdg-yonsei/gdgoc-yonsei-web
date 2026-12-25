@@ -239,6 +239,26 @@ describe('a competing write that lands right before the save', () => {
       userToSession: [{ userId: lead.userId }],
     })
   })
+  // Postgres의 uuid는 대소문자를 가리지 않았다. 대문자로 온 ID도 같은 행을 저장한다.
+  it('saves when the ID comes in upper case', async () => {
+    const { db, partId, projectId, sessionId } = await addRows()
+
+    await expect(
+      updateProject(lead, projectId.toUpperCase(), projectInput())
+    ).resolves.toMatchObject({ ok: true })
+    await expect(
+      updateSession(lead, sessionId.toUpperCase(), sessionInput(partId))
+    ).resolves.toMatchObject({ ok: true })
+
+    expect(await db.query.projects.findFirst()).toMatchObject({
+      id: projectId,
+      name: 'late save',
+    })
+    expect(await db.query.sessions.findFirst()).toMatchObject({
+      id: sessionId,
+      name: 'late save',
+    })
+  })
 })
 
 describe('saving images while someone else saves the same row', () => {

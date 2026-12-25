@@ -9,6 +9,7 @@ import {
   handleCollectRequest,
   type CollectDependencies,
 } from '@/lib/server/analytics/collect/handle-collect'
+import type { CollectLimits } from '@/lib/server/analytics/collect/rate-limit'
 import { createConcurrencyLimiter } from '@/lib/server/analytics/concurrency'
 import { MAX_BODY_BYTES } from '@/lib/analytics/constants'
 
@@ -48,19 +49,23 @@ function request(
   })
 }
 
+const limits = (allowed: { address?: boolean; site?: boolean } = {}) => ({
+  address: vi.fn<CollectLimits['address']>(async () => allowed.address ?? true),
+  site: vi.fn<CollectLimits['site']>(async () => allowed.site ?? true),
+})
+
 function dependencies(
   overrides: Partial<CollectDependencies> = {}
 ): CollectDependencies {
   return {
     store: vi.fn(async () => {}),
-    rateLimiter: { consume: vi.fn(() => true) },
-    globalRateLimiters: [{ consume: vi.fn(() => true) }],
-    byteLimiters: {
-      address: { consume: vi.fn(() => true) },
-      site: { consume: vi.fn(() => true) },
-    },
-    storage: { isFull: vi.fn(async () => false), noteDropped: vi.fn() },
-    slots: createConcurrencyLimiter({ limit: 2, maxWaiting: 2 }),
+    limits: limits(),
+    storage: { isFull: vi.fn(async () => false) },
+    slots: createConcurrencyLimiter({
+      limit: 2,
+      maxWaiting: 2,
+      maxHoldMs: 60_000,
+    }),
     isInternal: vi.fn(async () => false),
     now: () => new Date('2026-10-14T05:00:00.000Z'),
     ...overrides,
@@ -78,7 +83,11 @@ describe('handleCollectRequest', () => {
 
     expect(response.status).toBe(204)
     expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(deps.rateLimiter.consume).toHaveBeenCalledWith('203.0.113.7', 1)
+    expect(deps.limits.address).toHaveBeenCalledWith(
+      '203.0.113.7',
+      1,
+      expect.any(Number)
+    )
     expect(deps.store).toHaveBeenCalledWith(
       batch.events,
       expect.objectContaining({
@@ -117,7 +126,7 @@ describe('handleCollectRequest', () => {
   })
 
   it('drops the batch when the rate limit is exceeded', async () => {
-    const deps = dependencies({ rateLimiter: { consume: vi.fn(() => false) } })
+    const deps = dependencies({ limits: limits({ address: false }) })
     await handleCollectRequest(request(), deps)
     expect(deps.store).not.toHaveBeenCalled()
   })
@@ -200,7 +209,11 @@ describe('handleCollectRequest', () => {
       }),
       deps
     )
-    expect(deps.rateLimiter.consume).toHaveBeenCalledWith('203.0.113.7', 1)
+    expect(deps.limits.address).toHaveBeenCalledWith(
+      '203.0.113.7',
+      1,
+      expect.any(Number)
+    )
   })
 
   it('limits IPv6 clients by their /64 prefix', async () => {
@@ -211,17 +224,17 @@ describe('handleCollectRequest', () => {
       }),
       deps
     )
-    expect(deps.rateLimiter.consume).toHaveBeenCalledWith(
+    expect(deps.limits.address).toHaveBeenCalledWith(
       '2001:db8:1:2::/64',
-      1
+      1,
+      expect.any(Number)
     )
   })
 
   it('drops the batch when the site-wide limit is exceeded', async () => {
-    const overall = { consume: vi.fn(() => false) }
-    const deps = dependencies({ globalRateLimiters: [overall] })
+    const deps = dependencies({ limits: limits({ site: false }) })
     await handleCollectRequest(request(), deps)
-    expect(overall.consume).toHaveBeenCalledWith('all', 1)
+    expect(deps.limits.site).toHaveBeenCalledWith(1, expect.any(Number))
     expect(deps.store).not.toHaveBeenCalled()
   })
 
@@ -230,7 +243,7 @@ describe('handleCollectRequest', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const at = (time: string) =>
       dependencies({
-        globalRateLimiters: [{ consume: vi.fn(() => false) }],
+        limits: limits({ site: false }),
         now: () => new Date(time),
       })
     await handleCollectRequest(request(), at('2030-01-01T00:00:00Z'))
@@ -242,33 +255,19 @@ describe('handleCollectRequest', () => {
   })
 
   // 이벤트 수는 적어도 긴 값으로 채우면 하루에 1GB가 넘게 쌓였다.
-  it('charges a site-wide byte budget and tells the admin page when it is used up', async () => {
-    const site = { consume: vi.fn(() => false) }
-    const deps = dependencies({
-      byteLimiters: { address: { consume: () => true }, site },
-    })
+  it('charges the bytes it stores to the address and to the site', async () => {
+    const deps = dependencies()
     await handleCollectRequest(request(), deps)
-    expect(site.consume).toHaveBeenCalledWith(
-      'all',
-      JSON.stringify(batch.events).length * 2 + 400
-    )
-    expect(deps.store).not.toHaveBeenCalled()
-    expect(deps.storage.noteDropped).toHaveBeenCalledTimes(1)
+    const bytes = JSON.stringify(batch.events).length * 2 + 400
+    expect(deps.limits.address).toHaveBeenCalledWith('203.0.113.7', 1, bytes)
+    expect(deps.limits.site).toHaveBeenCalledWith(1, bytes)
   })
 
   // 한 주소가 사이트 전체의 하루치를 다 쓰면 모든 방문 기록이 멈춘다.
   it('stops one address before it can use up the budget of the whole site', async () => {
-    const byteLimiters = {
-      address: { consume: vi.fn(() => false) },
-      site: { consume: vi.fn(() => true) },
-    }
-    const deps = dependencies({ byteLimiters })
+    const deps = dependencies({ limits: limits({ address: false }) })
     await handleCollectRequest(request(), deps)
-    expect(byteLimiters.address.consume).toHaveBeenCalledWith(
-      '203.0.113.7',
-      expect.any(Number)
-    )
-    expect(byteLimiters.site.consume).not.toHaveBeenCalled()
+    expect(deps.limits.site).not.toHaveBeenCalled()
     expect(deps.store).not.toHaveBeenCalled()
   })
 
@@ -276,7 +275,7 @@ describe('handleCollectRequest', () => {
     const costOf = async (body: object) => {
       const deps = dependencies()
       await handleCollectRequest(request(JSON.stringify(body)), deps)
-      return vi.mocked(deps.byteLimiters.site.consume).mock.calls[0]![1]
+      return vi.mocked(deps.limits.site).mock.calls[0]![1]
     }
     const [event] = batch.events
     const plain = await costOf(batch)
@@ -290,23 +289,11 @@ describe('handleCollectRequest', () => {
 
   it('stops storing but keeps cleaning up when the tables are full', async () => {
     const deps = dependencies({
-      storage: { isFull: vi.fn(async () => true), noteDropped: vi.fn() },
+      storage: { isFull: vi.fn(async () => true) },
     })
     const response = await handleCollectRequest(request(), deps)
     expect(response.status).toBe(204)
     expect(deps.store).not.toHaveBeenCalled()
-  })
-
-  it('does not charge the site-wide limit for a batch its address may not send', async () => {
-    const overall = { consume: vi.fn(() => true) }
-    await handleCollectRequest(
-      request(),
-      dependencies({
-        rateLimiter: { consume: vi.fn(() => false) },
-        globalRateLimiters: [overall],
-      })
-    )
-    expect(overall.consume).not.toHaveBeenCalled()
   })
 
   it('stores at most a fixed number of batches at once and drops the overflow', async () => {
@@ -326,7 +313,9 @@ describe('handleCollectRequest', () => {
     )
     await vi.waitFor(() => expect(store).toHaveBeenCalledTimes(2))
     // 2개가 저장 중이고 2개가 기다린다. 나머지 2개는 바로 버려진다.
-    while (finish.length > 0 || running > 0) {
+    let answered = false
+    void Promise.all(responses).then(() => (answered = true))
+    while (!answered) {
       finish.shift()?.()
       await new Promise((resolve) => setTimeout(resolve, 0))
     }

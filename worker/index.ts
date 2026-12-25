@@ -5,6 +5,7 @@
 import handler from 'vinext/server/fetch-handler'
 
 export * from 'vinext/server/fetch-handler'
+export { RateLimiter } from '@/lib/server/rate-limit/durable-object'
 
 export default {
   ...handler,

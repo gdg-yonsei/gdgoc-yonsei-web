@@ -35,6 +35,7 @@ import {
 } from '@/db/schema/oauth'
 import { getClientAddress, ipAddressOptions } from '@/lib/server/client-address'
 import { getAuthEnv } from '@/lib/server/env-core'
+import { authRateLimitStorage } from '@/lib/server/rate-limit/auth-storage'
 import {
   hasApprovedClient,
   leavesSite,
@@ -110,6 +111,7 @@ export const auth = betterAuth({
   baseURL: authOrigin,
   secret: authEnv.BETTER_AUTH_SECRET,
   advanced: { ipAddress: ipAddressOptions },
+  rateLimit: { customStorage: authRateLimitStorage },
   // 앱이 쓰지 않는 쓰기 엔드포인트는 닫는다. 프로필·연결 해제는 자체 서비스가 검증한 뒤 처리하고,
   // OAuth 클라이언트는 /oauth2/register(DCR)와 CIMD로만 만든다. HTTP 요청에만 적용된다.
   disabledPaths: [
@@ -158,7 +160,7 @@ export const auth = betterAuth({
       }
       const address =
         (ctx.headers && getClientAddress(ctx.headers)) ?? 'unknown'
-      if (!registrationsByAddress.consume(address, 1)) {
+      if (!(await registrationsByAddress.consume(address, 1))) {
         throw new APIError('TOO_MANY_REQUESTS', {
           error: 'temporarily_unavailable',
           error_description:

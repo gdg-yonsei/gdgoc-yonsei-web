@@ -1,0 +1,254 @@
+// @vitest-environment node
+/** 보관한 마이그레이션으로 만든 Postgres(PGlite)의 행을 로컬 D1으로 옮기고, 앱의 스키마로 읽어 확인한다. */
+import { is } from 'drizzle-orm'
+import {
+  SQLiteTable,
+  SQLiteTimestamp,
+  getTableConfig,
+} from 'drizzle-orm/sqlite-core'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { schema } from '@/db/client'
+import {
+  type Query,
+  readTables,
+  sequenceStatements,
+  tableStatements,
+  verify,
+} from '@/scripts/migrate/transfer'
+import { emptyTables, getTestDb, rows } from '@/tests/helpers/d1-test-db'
+import { openArchivedPostgres } from '@/tests/helpers/postgres-archive-db'
+
+const SESSION = 'abcdefab-0000-4000-8000-000000000001'
+const PROJECT = 'abcdefab-0000-4000-8000-000000000002'
+const VISIT = 'abcdefab-0000-4000-8000-000000000003'
+const VIEW = 'abcdefab-0000-4000-8000-000000000004'
+// 문장 제한 100 KB보다 큰 본문. 따옴표, 줄바꿈, 세미콜론, 4바이트 글자가 조각의 경계에 걸린다.
+const LONG = `it's "한글";\n-- 👩‍💻 \\ `.repeat(5_000)
+
+let postgres: Awaited<ReturnType<typeof openArchivedPostgres>>
+
+beforeAll(async () => {
+  postgres = await openArchivedPostgres()
+  await postgres.exec(`
+    insert into "user" (id, name, email, role, "createdAt", "updatedAt", "isForeigner", "studentId") values
+      ('MixedCase-u1', 'O''Brien; 지민', 'a@example.com', 'LEAD', '2026-01-02 03:04:05.678912', '2026-01-02 03:04:05.678912', true, 2025123456),
+      ('u2', 'Two', 'b@example.com', 'MEMBER', '2026-01-02 03:04:05.678999', '2026-01-02 03:04:05.678912', false, null);
+    insert into generations (name, "startDate") values ('gone', '2025-01-01'), ('25-26', '2025-09-01'), ('gone', '2025-01-01');
+    delete from generations where name = 'gone';
+    insert into parts (name, "generationId") values ('Web', 2);
+    insert into users_to_parts (user_id, part_id, "userType") values ('MixedCase-u1', 1, 'Core');
+    insert into sessions (id, name, "nameKo", "authorId", "partId", type, category, images, "publicOpen", "startAt") values
+      ('${SESSION.toUpperCase()}', 'S', '세션', 'MixedCase-u1', 1, 'General Session', 'demo_day', '["https://cdn.example/a.png"]', true, null);
+    insert into "userToSession" (user_id, "sessionId") values ('u2', '${SESSION}');
+    insert into tags (name) values ('Go'), ('gone');
+    delete from tags where name = 'gone';
+    insert into oauth_client (id, "clientId", scopes, "redirectUris", metadata, "createdAt") values
+      ('c', 'client', null, array['https://a.example/cb', 'say "hi", {ok}'], '{"n": 1.50, "s": "it''s"}', '2026-01-01');
+    insert into analytics_sessions (id, "visitorId", "startedAt", "lastSeenAt", "isNewVisitor", "isInternal", "landingPath", channel, "deviceType", browser, os, country) values
+      ('${VISIT}', '${VISIT}', '2026-10-05 01:00:00', '2026-10-05 01:00:00', true, false, '/ko', 'Direct', 'mobile', 'Safari', 'iOS', 'KR');
+    insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale) values
+      ('${VIEW}', '${VISIT}', '${VISIT}', '2026-10-05 01:00:00', 1, '/ko', 'ko');
+    insert into analytics_events ("sessionId", "pageViewId", "occurredAt", name, path, metric, value) values
+      ('${VISIT}', '${VIEW}', '2026-10-05 01:00:00', 'web_vital', '/ko', 'CLS', 0.30000000000000004);
+  `)
+  await postgres.query(
+    `insert into projects (id, name, "authorId", "generationId", content, "contentKo") values ($1, 'P', 'u2', 2, $2, $2)`,
+    [PROJECT, LONG]
+  )
+  // 기본 키가 없는 표다. 같은 행이 두 번 있으면 두 번 옮긴다.
+  await postgres.exec(
+    `insert into projects_to_tags (project_id, tag_id) values ('${PROJECT}', 1), ('${PROJECT}', 1)`
+  )
+}, 60_000)
+
+const withSource = <T>(run: (source: Query) => Promise<T>) =>
+  postgres.transaction((transaction) =>
+    run(async (query) => (await transaction.query(query)).rows as never)
+  )
+
+/** 만든 SQL을 외래 키 검사가 켜진 D1에서 순서대로 실행한다. */
+async function move() {
+  const statements: string[] = []
+  await withSource(async (source) => {
+    const tables = await readTables(source)
+    for (const table of tables) {
+      for await (const statement of tableStatements(source, table)) {
+        statements.push(statement)
+      }
+    }
+    statements.push(...(await sequenceStatements(source, tables)))
+  })
+  const { d1 } = await getTestDb()
+  await d1.batch(statements.map((statement) => d1.prepare(statement)))
+  return statements
+}
+
+const check = () => withSource((source) => verify(source, (sql) => rows(sql)))
+
+beforeEach(emptyTables)
+
+describe('moving Postgres rows to D1', () => {
+  it('keeps every value the app reads', async () => {
+    const statements = await move()
+    const { db } = await getTestDb()
+
+    expect(
+      await db.query.users.findFirst({
+        where: (u, { eq }) => eq(u.role, 'LEAD'),
+      })
+    ).toMatchObject({
+      id: 'MixedCase-u1',
+      name: "O'Brien; 지민",
+      isForeigner: true,
+      studentId: 2025123456,
+      createdAt: new Date('2026-01-02T03:04:05.678Z'),
+    })
+    expect(await db.query.sessions.findFirst()).toMatchObject({
+      id: SESSION,
+      type: 'General Session',
+      category: 'demo_day',
+      images: ['https://cdn.example/a.png'],
+      publicOpen: true,
+      startAt: null,
+    })
+    expect(await db.query.projects.findFirst()).toMatchObject({
+      id: PROJECT,
+      content: LONG,
+      contentKo: LONG,
+    })
+    expect(await db.query.oauthClient.findFirst()).toMatchObject({
+      scopes: null,
+      redirectUris: ['https://a.example/cb', 'say "hi", {ok}'],
+      metadata: { n: 1.5, s: "it's" },
+    })
+    expect(await db.query.analyticsEvents.findFirst()).toMatchObject({
+      sessionId: VISIT,
+      value: 0.1 + 0.2,
+    })
+    expect(await db.query.projectsToTags.findMany()).toHaveLength(2)
+    expect(
+      Math.max(...statements.map((statement) => Buffer.byteLength(statement)))
+    ).toBeLessThan(100_000)
+  })
+
+  it('goes on numbering after the last ID that Postgres gave out', async () => {
+    await move()
+    const { db } = await getTestDb()
+    const generation = { name: 'next', startDate: '2026-09-01' }
+    // 3번은 지워진 행이 썼다.
+    expect(
+      await db.insert(schema.generations).values(generation).returning()
+    ).toMatchObject([{ id: 4 }])
+    expect(
+      await db.insert(schema.tags).values({ name: 'next' }).returning()
+    ).toMatchObject([{ id: 3 }])
+    expect(
+      await rows(
+        'select seq from sqlite_sequence where name = ?',
+        'analytics_events'
+      )
+    ).toEqual([{ seq: 1 }])
+  })
+
+  it('refuses a Postgres table or column that D1 does not have', async () => {
+    await postgres.exec('alter table tags add column extra text')
+    await expect(withSource(readTables)).rejects.toThrow('D1 has no tags.extra')
+    await postgres.exec(
+      'alter table tags drop column extra; create table extra (id text)'
+    )
+    await expect(withSource(readTables)).rejects.toThrow(
+      'D1 has no table extra'
+    )
+    await postgres.exec('drop table extra')
+  })
+})
+
+describe('verifying the move', () => {
+  it('passes for a complete move and counts the times that became equal', async () => {
+    await move()
+    const { tables, problems, ties } = await check()
+    expect(problems).toEqual([])
+    expect(tables).toHaveLength(32)
+    expect(tables).toContainEqual({
+      name: 'user',
+      source: 2,
+      target: 2,
+      same: true,
+    })
+    // 마이크로초만 다르던 두 사람의 가입 시각이 밀리초로는 같다.
+    expect(ties).toEqual([{ column: 'user.createdAt', count: 1 }])
+  })
+
+  it.each([
+    [
+      'a changed value',
+      `update "user" set name = 'x' where id = 'u2'`,
+      'user: rows differ',
+    ],
+    [
+      'a missing row',
+      'delete from analytics_events',
+      'analytics_events: rows differ',
+    ],
+    [
+      'a number stored as text',
+      `update "user" set "studentId" = 'x'`,
+      'user: rows differ',
+    ],
+    [
+      'a repeated row',
+      `insert into projects_to_tags select * from projects_to_tags limit 1`,
+      'projects_to_tags: rows differ',
+    ],
+    [
+      'an upper-case uuid',
+      `insert into analytics_sessions select upper(id), "visitorId", "startedAt", "lastSeenAt", "isNewVisitor", "isInternal", "landingPath", "referrerHost", "referrerPath", "utmSource", "utmMedium", "utmCampaign", "utmTerm", "utmContent", channel, "deviceType", browser, os, "screenWidth", "screenHeight", language, timezone, country from analytics_sessions`,
+      'analytics_sessions.id: 1 not lower',
+    ],
+    [
+      'a counter that would reuse an ID',
+      `update sqlite_sequence set seq = 2 where name = 'generations'`,
+      'generations: the next id would repeat an old one',
+    ],
+    [
+      'a missing counter',
+      `delete from sqlite_sequence where name = 'analytics_events'`,
+      'analytics_events: the next id would repeat an old one',
+    ],
+  ])('reports %s', async (_, damage, problem) => {
+    await move()
+    await rows(damage)
+    expect((await check()).problems).toContain(problem)
+  })
+
+  it('reports a reference that points at a missing row', async () => {
+    await move()
+    // D1은 외래 키를 지키므로 확인하는 쪽의 답만 바꾼다.
+    const { problems } = await withSource((source) =>
+      verify(source, (sql) =>
+        sql === 'pragma foreign_key_check'
+          ? Promise.resolve([{ table: 'parts' }])
+          : rows(sql)
+      )
+    )
+    expect(problems).toEqual(['1 rows point at a missing row'])
+  })
+})
+
+// 유일 제약에 시각이 들어가면 마이크로초를 버릴 때 서로 다른 행이 부딪칠 수 있다.
+it('has no unique key on a time', () => {
+  const timed = Object.values(schema)
+    .filter((value) => is(value, SQLiteTable))
+    .flatMap((table) => {
+      const { columns, indexes, primaryKeys } = getTableConfig(table)
+      return [
+        ...columns.filter((column) => column.primary || column.isUnique),
+        ...primaryKeys.flatMap((key) => key.columns),
+        ...indexes
+          .filter((index) => index.config.unique)
+          .flatMap((index) => index.config.columns),
+      ]
+    })
+    .filter((column) => is(column, SQLiteTimestamp))
+  expect(timed).toEqual([])
+})

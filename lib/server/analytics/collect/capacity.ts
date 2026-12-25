@@ -1,6 +1,6 @@
 /**
  * 분석 기록이 DB 디스크를 채우지 못하게 하는 용량 상한과, 상한에 닿은 사실을 관리자 화면에 알리는 상태.
- * 수집은 로그인 없이 받으므로 양을 정하는 쪽은 보내는 사람이다. 운영이 단일 인스턴스라 상태는 메모리로 충분하다.
+ * 수집은 로그인 없이 받으므로 양을 정하는 쪽은 보내는 사람이다. 크기는 isolate마다 따로 재도 같은 DB라 답이 같다.
  */
 import 'server-only'
 
@@ -31,8 +31,6 @@ export type StorageNotice = 'full' | 'almost-full' | 'dropped'
 
 export type StorageGauge = {
   isFull(now: Date): Promise<boolean>
-  /** 한도 때문에 이벤트를 버렸다고 적는다. */
-  noteDropped(now: Date): void
   /** 관리자에게 알릴 것. 없으면 `null`이다. */
   notice(now: Date): Promise<StorageNotice | null>
 }
@@ -46,20 +44,24 @@ async function measureDatabase(): Promise<number> {
 export function createStorageGauge(options: {
   limit: number
   measure?: () => Promise<number>
+  /** 한도 때문에 이벤트를 마지막으로 버린 때. */
+  droppedAt: () => Promise<number | null>
 }): StorageGauge {
-  const { limit, measure = measureDatabase } = options
+  const { limit, measure = measureDatabase, droppedAt } = options
   let measuredAt = Number.NEGATIVE_INFINITY
-  let bytes = Promise.resolve(0)
-  let droppedAt = Number.NEGATIVE_INFINITY
+  let bytes = 0
 
-  // 크기는 10분에 한 번만 잰다. 재지 못하면 수집을 막지 않고 다음 차례에 다시 잰다.
-  function read(now: Date): Promise<number> {
+  // 크기는 10분에 한 번만 잰다. 재지 못하면 수집을 막지 않고 다음 차례에 다시 잰다. 재는 동안 온 요청은 앞서 잰 값을
+  // 쓴다. 다른 요청이 시작한 Promise를 기다리면, 그 요청이 끊겼을 때 Workers에서는 영영 끝나지 않는다.
+  async function read(now: Date): Promise<number> {
     if (now.getTime() - measuredAt >= MEASURE_INTERVAL_MS) {
       measuredAt = now.getTime()
-      bytes = measure().catch((error: unknown) => {
+      try {
+        bytes = await measure()
+      } catch (error) {
         logger.error('analytics.capacity', error)
-        return 0
-      })
+        bytes = 0
+      }
     }
     return bytes
   }
@@ -68,21 +70,14 @@ export function createStorageGauge(options: {
     async isFull(now) {
       return (await read(now)) >= limit
     },
-    noteDropped(now) {
-      droppedAt = now.getTime()
-    },
     async notice(now) {
       const used = await read(now)
       if (used >= limit) return 'full'
       if (used >= limit * ALMOST_FULL) return 'almost-full'
-      return now.getTime() - droppedAt < DAY_MS ? 'dropped' : null
+      const dropped = await droppedAt()
+      return dropped !== null && now.getTime() - dropped < DAY_MS
+        ? 'dropped'
+        : null
     },
   }
-}
-
-let storageGauge: StorageGauge | null = null
-
-export function getStorageGauge(): StorageGauge {
-  storageGauge ??= createStorageGauge({ limit: MAX_STORED_BYTES })
-  return storageGauge
 }

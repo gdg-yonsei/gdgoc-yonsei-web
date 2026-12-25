@@ -109,7 +109,7 @@ export async function updateMyProfile(
   // 새 사진은 새 키로 복사됐다. 제출한 URL이 아니라 복사본의 URL을 저장한다.
   const profileImage = storedImage(stored.data, parsed.data.profileImage)
   if (emailChange.data?.kind === 'confirm') {
-    const reserved = reserveEmailChangeRequest(actor.userId)
+    const reserved = await reserveEmailChangeRequest(actor.userId)
     if (!reserved.ok) return reserved
   }
 

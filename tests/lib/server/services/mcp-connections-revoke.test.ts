@@ -137,6 +137,31 @@ describe('revokeMcpConnection with stored authorization codes', () => {
         .where(eq(verification.identifier, 'unrelated'))
     ).resolves.toHaveLength(1)
   })
+
+  it('answers NOT_FOUND when another tab revokes the connection just before', async () => {
+    const { db } = await getTestDb()
+    const { revokeMcpConnection } =
+      await import('@/lib/server/services/admin/mcp-connections')
+    const me = await signInTestUser('MEMBER')
+    const clientId = await register()
+    await issueCode(me.cookie, clientId, 'raced')
+    const revoke = () =>
+      revokeMcpConnection(
+        { userId: me.userId, role: 'MEMBER', scopes: 'session', via: 'web' },
+        clientId
+      )
+    interleave(/delete from "oauth_consent"/, () =>
+      db.delete(oauthConsent).where(eq(oauthConsent.clientId, clientId))
+    )
+
+    await expect(revoke()).resolves.toMatchObject({
+      ok: false,
+      code: 'NOT_FOUND',
+    })
+    expect(takePendingInterleave()).toBe(false)
+    // 되돌려진 batch는 인가 코드와 등록도 건드리지 않는다.
+    expect(await codeStates()).toContain('raced')
+  })
 })
 
 describe('listMcpConnections', () => {
@@ -166,30 +191,5 @@ describe('listMcpConnections', () => {
         },
       ],
     })
-  })
-
-  it('answers NOT_FOUND when another tab revokes the connection just before', async () => {
-    const { db } = await getTestDb()
-    const { revokeMcpConnection } =
-      await import('@/lib/server/services/admin/mcp-connections')
-    const me = await signInTestUser('MEMBER')
-    const clientId = await register()
-    await issueCode(me.cookie, clientId, 'raced')
-    const revoke = () =>
-      revokeMcpConnection(
-        { userId: me.userId, role: 'MEMBER', scopes: 'session', via: 'web' },
-        clientId
-      )
-    interleave(/delete from "oauth_consent"/, () =>
-      db.delete(oauthConsent).where(eq(oauthConsent.clientId, clientId))
-    )
-
-    await expect(revoke()).resolves.toMatchObject({
-      ok: false,
-      code: 'NOT_FOUND',
-    })
-    expect(takePendingInterleave()).toBe(false)
-    // 되돌려진 batch는 인가 코드와 등록도 건드리지 않는다.
-    expect(await codeStates()).toContain('raced')
   })
 })

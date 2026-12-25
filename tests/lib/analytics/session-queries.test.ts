@@ -141,6 +141,22 @@ describe('aggregateSessions', () => {
     })
   })
 
+  // Postgres의 시간 차원은 글자였다. 방문 수가 같으면 '10'이 '9'보다 앞에 온다.
+  it('orders tied Seoul hours as text', async () => {
+    await insertSession({
+      id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e06',
+      visitorId: V2,
+      startedAt: '2026-10-06 00:00:00',
+    })
+    const rows = await run({}, ['hour'])
+    expect(rows.map((row) => row.dimensions.hour)).toEqual([
+      '10',
+      '19',
+      '21',
+      '9',
+    ])
+  })
+
   it('applies session and page filters', async () => {
     expect((await run({ device: 'mobile' }))[0]!.metrics.sessions).toBe(2)
     expect((await run({ visitor: 'returning' }))[0]!.metrics.sessions).toBe(1)

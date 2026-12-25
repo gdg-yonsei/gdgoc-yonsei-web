@@ -8,18 +8,15 @@ import type { NextRequest } from 'next/server'
 import { MAX_BODY_BYTES } from '@/lib/analytics/constants'
 import { hasApprovedSession } from '@/lib/server/admin-route-exists'
 import {
-  getStorageGauge,
   storageCost,
   type StorageGauge,
 } from '@/lib/server/analytics/collect/capacity'
 import {
-  GLOBAL_RATE_LIMIT_KEY,
-  getCollectByteLimiters,
-  getCollectGlobalRateLimiters,
-  getCollectRateLimiter,
+  collectLimits,
   getCollectSlots,
   rateLimitKey,
-  type RateLimiter,
+  storageGauge,
+  type CollectLimits,
 } from '@/lib/server/analytics/collect/rate-limit'
 import { analyticsBatchSchema } from '@/lib/server/analytics/collect/schema'
 import { storeAnalyticsBatch } from '@/lib/server/analytics/collect/store'
@@ -35,10 +32,8 @@ import { logger } from '@/lib/server/logger'
 /** 테스트에서 저장·제한·로그인 확인을 바꿔 끼울 수 있게 모았다. */
 export type CollectDependencies = {
   store: typeof storeAnalyticsBatch
-  rateLimiter: RateLimiter
-  globalRateLimiters: RateLimiter[]
-  byteLimiters: { address: RateLimiter; site: RateLimiter }
-  storage: Pick<StorageGauge, 'isFull' | 'noteDropped'>
+  limits: CollectLimits
+  storage: Pick<StorageGauge, 'isFull'>
   slots: ConcurrencyLimiter
   isInternal: (request: NextRequest) => Promise<boolean>
   now: () => Date
@@ -47,10 +42,8 @@ export type CollectDependencies = {
 function defaultDependencies(): CollectDependencies {
   return {
     store: storeAnalyticsBatch,
-    rateLimiter: getCollectRateLimiter(),
-    globalRateLimiters: getCollectGlobalRateLimiters(),
-    byteLimiters: getCollectByteLimiters(),
-    storage: getStorageGauge(),
+    limits: collectLimits,
+    storage: storageGauge,
     slots: getCollectSlots(),
     isInternal: hasApprovedSession,
     now: () => new Date(),
@@ -80,7 +73,7 @@ function isSameOrigin(request: NextRequest, siteOrigin: string) {
 
 let nextLimitWarningAt = 0
 
-// 전체 한도가 차면 실제 방문 기록도 버려진다. 응답은 204라 겉으로 드러나지 않으므로 분당 한 번 로그를 남긴다.
+// 전체 한도가 차면 실제 방문 기록도 버려진다. 응답은 204라 겉으로 드러나지 않으므로 isolate마다 분당 한 번 로그를 남긴다.
 function warnDropped(message: string, now: Date) {
   if (now.getTime() < nextLimitWarningAt) return
   nextLimitWarningAt = now.getTime() + 60_000
@@ -137,21 +130,12 @@ export async function handleCollectRequest(
   const { events } = parsed.data
   const cost = storageCost(events)
   const address = rateLimitKey(getClientAddress(request.headers) ?? 'unknown')
-  if (
-    !dependencies.rateLimiter.consume(address, events.length) ||
-    !dependencies.byteLimiters.address.consume(address, cost)
-  ) {
+  if (!(await dependencies.limits.address(address, events.length, cost))) {
     return noContent()
   }
 
   const now = dependencies.now()
-  if (
-    !dependencies.globalRateLimiters.every((limiter) =>
-      limiter.consume(GLOBAL_RATE_LIMIT_KEY, events.length)
-    ) ||
-    !dependencies.byteLimiters.site.consume(GLOBAL_RATE_LIMIT_KEY, cost)
-  ) {
-    dependencies.storage.noteDropped(now)
+  if (!(await dependencies.limits.site(events.length, cost))) {
     warnDropped('Site-wide event limit reached', now)
     return noContent()
   }
@@ -161,7 +145,7 @@ export async function handleCollectRequest(
     return noContent()
   }
 
-  // 저장이 밀리면 기다리는 줄까지만 받고 나머지는 버린다. 수집이 DB 연결을 다 차지하지 않게 한다.
+  // 저장이 밀리면 기다리는 줄까지만 받고 나머지는 버린다. D1은 쿼리를 하나씩 실행하므로 수집이 다른 조회를 밀어내지 않게 한다.
   const release = await dependencies.slots.acquire()
   if (!release) return noContent()
 

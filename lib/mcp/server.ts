@@ -10,7 +10,7 @@ import {
 import { withAudit } from '@/lib/mcp/audit'
 import { isToolVisible, type ToolDefinition } from '@/lib/mcp/registry'
 import { toCallToolResult, untrustedNotice } from '@/lib/mcp/result'
-import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
+import { createRateLimiter } from '@/lib/server/rate-limit'
 import { logger } from '@/lib/server/logger'
 import { fail, type Actor } from '@/lib/server/services/admin/types'
 
@@ -36,7 +36,7 @@ const MAX_TOOL_INPUT_ELEMENTS = 2_000
 /** 사용자 한 명이 1분에 부를 수 있는 도구 수. 배치 요청은 호출마다 센다. */
 export const TOOL_CALLS_PER_MINUTE = 120
 
-const toolCallLimiter = createMemoryRateLimiter({
+const toolCallLimiter = createRateLimiter('mcp-tool-calls', {
   limit: TOOL_CALLS_PER_MINUTE,
   windowMs: 60_000,
 })
@@ -75,7 +75,7 @@ export function buildMcpServer(actor: Actor, tools: ToolDefinition[]) {
         },
       },
       async (input: unknown) => {
-        if (!toolCallLimiter.consume(actor.userId, 1)) {
+        if (!(await toolCallLimiter.consume(actor.userId, 1))) {
           return toCallToolResult(
             fail(
               'RATE_LIMITED',

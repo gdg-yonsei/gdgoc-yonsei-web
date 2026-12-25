@@ -16,7 +16,7 @@ import {
   imagesUnchanged,
   storedImage,
 } from '@/lib/server/services/admin/images/shared'
-import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
+import { createRateLimiter } from '@/lib/server/rate-limit'
 import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
 import { invalidateProjectPublicCache } from '@/lib/server/cache'
 import { getProject } from '@/lib/server/fetcher/admin/get-project'
@@ -53,17 +53,16 @@ const NOT_FOUND = 'Project not found'
 /**
  * 사용자당 한 시간에 시도할 수 있는 프로젝트 생성·수정 수. 손으로 고치는 속도보다 훨씬 넉넉하다.
  * 공개 페이지는 프로젝트 전체를 읽으므로, 한 계정이 스크립트로 행과 태그를 끝없이 늘리지 못하게 한다.
- * 운영이 단일 인스턴스라 메모리로 충분하다.
  */
 export const PROJECT_WRITES_PER_HOUR = 60
-const projectWrites = createMemoryRateLimiter({
+const projectWrites = createRateLimiter('project-writes', {
   limit: PROJECT_WRITES_PER_HOUR,
   windowMs: 60 * 60 * 1000,
 })
 
 // LEAD는 여러 프로젝트를 한꺼번에 정리할 수 있어야 하므로 제한하지 않는다.
-function projectWriteLimit(actor: Actor): ServiceResult<void> {
-  return actor.role === 'LEAD' || projectWrites.consume(actor.userId, 1)
+async function projectWriteLimit(actor: Actor): Promise<ServiceResult<void>> {
+  return actor.role === 'LEAD' || (await projectWrites.consume(actor.userId, 1))
     ? ok(undefined)
     : fail(
         'RATE_LIMITED',
@@ -185,7 +184,7 @@ export async function createProject(
     })
   }
 
-  const limit = projectWriteLimit(actor)
+  const limit = await projectWriteLimit(actor)
   if (!limit.ok) return limit
 
   const stored = await verifyUploadedImages(
@@ -303,7 +302,7 @@ export async function updateProject(
     })
   }
 
-  const limit = projectWriteLimit(actor)
+  const limit = await projectWriteLimit(actor)
   if (!limit.ok) return limit
 
   const stored = await verifyUploadedImages(
