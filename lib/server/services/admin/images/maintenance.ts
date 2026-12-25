@@ -212,12 +212,15 @@ async function stripped(bytes: Uint8Array): Promise<Uint8Array> {
   )
 }
 
-/** 형식, 가로·세로, 방향, 페이지(프레임) 수. 읽지 못하면 예외다. */
+/**
+ * 형식, 가로·세로, 방향, 페이지(프레임) 수. 읽지 못하면 예외다.
+ * 방향 1은 "돌리지 않음"이라 방향이 없는 것과 같다. 메타데이터를 빼면 1은 함께 빠진다.
+ */
 async function shape(bytes: Uint8Array): Promise<string> {
   const { format, width, height, orientation, pages } = await sharp(bytes, {
     animated: true,
   }).metadata()
-  return JSON.stringify([format, width, height, orientation, pages])
+  return JSON.stringify([format, width, height, orientation || 1, pages])
 }
 
 /** 원본을 되돌릴 수 없으므로, 뺀 결과가 원본과 같은 이미지로 읽힐 때만 쓴다. */

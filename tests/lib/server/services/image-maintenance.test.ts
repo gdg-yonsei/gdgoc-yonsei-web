@@ -101,11 +101,8 @@ async function taskOf(name: string) {
 }
 
 /** 메타데이터가 든 JPEG. 내용이 서로 달라야 할 때 크기를 바꾼다. */
-const dirty = (size = 8) =>
-  withLocation(picture(size, 4))
-    .withMetadata({ orientation: 6 })
-    .jpeg()
-    .toBuffer()
+const dirty = (size = 8, orientation = 6) =>
+  withLocation(picture(size, 4)).withMetadata({ orientation }).jpeg().toBuffer()
 
 const old = { lastModified: ago(30 * DAY) }
 
@@ -222,6 +219,24 @@ describe(STRIP_METADATA_TASK, () => {
       unchanged: 1,
       notImage: 2,
       passes: 1,
+    })
+  })
+
+  // 돌리지 않고 찍은 사진은 방향이 1이고, 1은 메타데이터와 함께 빠진다. 달라졌다고 보고 건너뛰면 위치가 남는다.
+  it('cleans a photo whose orientation is the default', async () => {
+    const upright = await dirty(8, 1)
+    expect((await sharp(upright).metadata()).orientation).toBe(1)
+    putObject('projects/upright.jpg', upright, old)
+
+    await runStoredImageMaintenance(new Date())
+
+    expect(fakeR2.replaceImage).toHaveBeenCalledTimes(1)
+    const cleaned = await sharp(
+      bucket.get('projects/upright.jpg')!.bytes
+    ).metadata()
+    expect(cleaned.exif?.toString('latin1') ?? '').not.toContain('SecretPhone')
+    expect((await taskOf(STRIP_METADATA_TASK))!.result).toMatchObject({
+      rewritten: 1,
     })
   })
 
