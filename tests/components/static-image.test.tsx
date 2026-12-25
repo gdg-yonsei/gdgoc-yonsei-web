@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import StaticImage from '@/app/components/site/static-image'
 
-// StaticImage rebuilds next/image's getImageProps from Next internals; this
-// fails if a Next upgrade makes the two drift apart.
 describe('StaticImage', () => {
   it('renders exactly what getImageProps would', async () => {
     const { getImageProps } =

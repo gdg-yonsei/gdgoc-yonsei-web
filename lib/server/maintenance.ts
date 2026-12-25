@@ -1,5 +1,5 @@
 /**
- * 하루 한 번 도는 정리. 스케줄러가 없어 수집 API가 응답 뒤에 부른다(서버가 새로 뜬 뒤 첫 방문에도 한 번 돈다).
+ * 하루 한 번 도는 정리. Worker의 Cron Trigger가 부른다(worker/index.ts, cloudflare.config.ts).
  * 하나가 실패해도 나머지는 돈다.
  */
 import 'server-only'

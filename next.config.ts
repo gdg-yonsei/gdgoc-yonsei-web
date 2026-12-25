@@ -1,10 +1,9 @@
-// Redis 공유 캐시는 REDIS_URL이 있을 때만 쓴다. 보안 헤더는 모든 경로, noindex는 관리자·인증·API에 붙인다.
+// vinext가 읽는 Next 설정. 보안 헤더는 모든 경로, noindex는 관리자·인증·API에 붙인다. 캐시 저장소와 React Compiler는
+// vite.config.ts에 있다.
 import type { NextConfig } from 'next'
 import { REMOTE_IMAGE_PATTERNS } from './lib/image-url'
 import { cacheLifeConfig } from './lib/server/cache/policy'
 
-const hasSharedRedisCache = Boolean(process.env.REDIS_URL)
-const exposeTestingApi = process.env.NEXT_EXPOSE_TESTING_API === '1'
 // 화면이 이미지를 읽는 곳: 사이트 자신(정적 파일, /_next/image), data:(업로드 미리보기, next/image 자리표시자),
 // 그리고 최적화 허용 목록의 호스트(본문 이미지는 R2 주소 그대로, next/image는 .svg 주소를 그대로 내보낸다).
 // 그 밖의 호스트로는 요청이 나가지 않으므로, 저장된 이미지 주소로 보는 사람의 IP를 기록하지 못한다.
@@ -55,39 +54,17 @@ const noIndexHeaders = [
 const nextConfig: NextConfig = {
   allowedDevOrigins: ['127.0.0.1'],
   cacheComponents: true,
-  partialPrefetching: true,
-  reactCompiler: true,
-  cacheHandler: hasSharedRedisCache
-    ? require.resolve('./lib/server/cache/handlers/incremental-redis-cache-handler.cjs')
-    : undefined,
-  cacheHandlers: {
-    default:
-      require.resolve('next/dist/server/lib/cache-handlers/default.external'),
-    remote:
-      require.resolve('./lib/server/cache/handlers/remote-cache-handler.cjs'),
-  },
   cacheLife: cacheLifeConfig,
-  ...(hasSharedRedisCache ? { cacheMaxMemorySize: 0 } : {}),
   poweredByHeader: false,
-  // Satori의 Emscripten 로더는 자기 디렉터리의 hb.wasm을 읽어야 한다. 번들 경로가 깨져 500이 나므로 외부 require한다.
-  serverExternalPackages: ['satori'],
+  // 메타데이터를 늘 <head>에 넣어 보낸다. 나눠 보내면 목록에 없는 수집기(카카오톡, 네이버)가 제목과 미리보기를 읽지 못한다.
+  htmlLimitedBots: /.*/,
   experimental: {
     authInterrupts: true,
-    // Cache Components로 방문에서 배운 라우트 조각을 재사용해 재방문 화면을 즉시 그린다.
-    cachedNavigations: true,
     dynamicOnHover: true,
-    exposeTestingApiInProductionBuild: exposeTestingApi,
     // 공개·관리자 루트가 둘이라 없는 URL의 404는 global-not-found가 레이아웃 없이 그린다.
     globalNotFound: true,
-    // 이미지 최적화가 디코딩할 원본의 최대 픽셀 수(기본값 약 2억 6800만). 승인된 사용자가 올린 거대한
-    // 이미지 한 장으로 디코딩 메모리를 고갈시키지 못하게 한다. 6400만은 6100만 화소 카메라 원본까지 받는다.
-    imgOptMaxInputPixels: 64_000_000,
     // 작은 Tailwind CSS를 HTML에 넣어 첫 방문의 렌더 차단 스타일시트 요청을 없앤다.
     inlineCss: true,
-    // proxy가 도는 요청은 Next가 본문을 이 크기까지 메모리에 담은 뒤 페이지·액션에 넘긴다(기본 10MB).
-    // proxy를 지나며 본문이 있는 정상 요청은 서버 액션뿐이고 그 상한은 1MB다. 그보다 조금 크게 두어
-    // 상한을 넘는 액션이 잘린 본문이 아니라 Next의 413을 받게 한다. API 핸들러는 proxy matcher에서 빠져 있다.
-    proxyClientMaxBodySize: '2mb',
     optimizePackageImports: [
       '@heroicons/react',
       'animejs',
@@ -100,14 +77,6 @@ const nextConfig: NextConfig = {
       dynamic: 30,
       static: 600,
     },
-    // 컴포넌트 단위 청크로 내비게이션 때 공용 코드를 재사용하면서도, 첫 로드는 적은 요청으로 합친다.
-    turbopackChunking: {
-      generateComponentChunks: true,
-    },
-    turbopackFileSystemCacheForBuild: true,
-    turbopackRustReactCompiler: true,
-    // 연결 단절 시 요청을 대기시키고 연결이 돌아오면 다시 시도한다.
-    useOffline: true,
   },
   images: {
     formats: ['image/avif', 'image/webp'],

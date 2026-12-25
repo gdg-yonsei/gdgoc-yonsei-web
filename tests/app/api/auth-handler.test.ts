@@ -200,7 +200,7 @@ describe('registrations from one address', () => {
       const init = post({ redirect_uris: ['https://client.example/cb'] })
       return call('/oauth2/register', {
         ...init,
-        headers: { ...init.headers, 'x-forwarded-for': address },
+        headers: { ...init.headers, 'cf-connecting-ip': address },
       })
     }
     registrationsByAddress.consume('203.0.113.9', REGISTRATIONS_PER_ADDRESS - 1)

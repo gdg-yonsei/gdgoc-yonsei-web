@@ -33,7 +33,10 @@ vi.mock('next/server', async (importOriginal) => ({
   },
 }))
 
-vi.mock('next/image', () => ({
+vi.mock('next/image', async (importOriginal) => ({
+  // 서버용 StaticImage가 쓴다. 속성만 만드는 함수라 진짜를 그대로 둔다.
+  getImageProps: (await importOriginal<typeof import('next/image')>())
+    .getImageProps,
   default: ({
     src,
     alt,

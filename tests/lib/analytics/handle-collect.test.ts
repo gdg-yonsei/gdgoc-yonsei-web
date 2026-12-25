@@ -1,18 +1,9 @@
 import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { claimMaintenanceSlot, runDailyMaintenance } = vi.hoisted(() => ({
-  claimMaintenanceSlot: vi.fn(() => true),
-  runDailyMaintenance: vi.fn(async () => {}),
-}))
-
 vi.mock('@/lib/server/admin-route-exists', () => ({
   hasApprovedSession: vi.fn(async () => false),
 }))
-vi.mock('@/lib/server/analytics/collect/retention', () => ({
-  claimMaintenanceSlot,
-}))
-vi.mock('@/lib/server/maintenance', () => ({ runDailyMaintenance }))
 
 import {
   handleCollectRequest,
@@ -51,7 +42,7 @@ function request(
     headers: {
       origin: 'https://gdgoc.yonsei.ac.kr',
       'user-agent': CHROME,
-      'x-forwarded-for': '203.0.113.7, 10.0.0.1',
+      'cf-connecting-ip': '203.0.113.7',
       ...headers,
     },
   })
@@ -95,7 +86,6 @@ describe('handleCollectRequest', () => {
         userAgent: { deviceType: 'desktop', browser: 'Chrome', os: 'Windows' },
       })
     )
-    expect(runDailyMaintenance).toHaveBeenCalledTimes(1)
   })
 
   it.each([
@@ -201,12 +191,12 @@ describe('handleCollectRequest', () => {
     expect(pulled * chunk.byteLength).toBeLessThan(MAX_BODY_BYTES * 2)
   })
 
-  // 방문자가 보낸 X-Forwarded-For는 프록시가 붙인 주소 앞에 남는다. 앞의 값을 키로 쓰면 한도를 피할 수 있다.
-  it('limits by the address the proxy saw, not one the visitor sent', async () => {
+  // X-Forwarded-For는 방문자가 마음대로 써 보낸다. 키로 쓰면 한도를 피할 수 있다.
+  it('limits by the address Cloudflare saw, not one the visitor sent', async () => {
     const deps = dependencies()
     await handleCollectRequest(
       request(undefined, {
-        'x-forwarded-for': '198.51.100.1, 203.0.113.7, 10.0.0.1',
+        'x-forwarded-for': '198.51.100.1',
       }),
       deps
     )
@@ -217,7 +207,7 @@ describe('handleCollectRequest', () => {
     const deps = dependencies()
     await handleCollectRequest(
       request(undefined, {
-        'x-forwarded-for': '2001:db8:1:2:aaaa:bbbb:cccc:dddd, 10.0.0.1',
+        'cf-connecting-ip': '2001:db8:1:2:aaaa:bbbb:cccc:dddd',
       }),
       deps
     )
@@ -305,7 +295,6 @@ describe('handleCollectRequest', () => {
     const response = await handleCollectRequest(request(), deps)
     expect(response.status).toBe(204)
     expect(deps.store).not.toHaveBeenCalled()
-    expect(claimMaintenanceSlot).toHaveBeenCalled()
   })
 
   it('does not charge the site-wide limit for a batch its address may not send', async () => {

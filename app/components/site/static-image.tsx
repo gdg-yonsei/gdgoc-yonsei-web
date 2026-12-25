@@ -1,21 +1,7 @@
-/** next/image 런타임의 중복 전송을 피하려고 getImageProps의 내부 모듈을 직접 쓴다.
- * static-image 테스트로 출력 일치를 확인하며, Next 업그레이드 때 내부 import 경로를 점검한다. */
-import {
-  getImgProps,
-  type ImageProps,
-} from 'next/dist/shared/lib/get-img-props'
-import { prepareImageConfig } from 'next/dist/shared/lib/image-config'
-import defaultLoader from 'next/dist/shared/lib/image-loader'
-
-// next/image와 마찬가지로 빌드 시 `images` 설정 값으로 치환된다.
-// Next 16.4부터 getImgProps는 기본값과 allSizes를 채운 설정을 받는다.
-const imageConfig = prepareImageConfig(process.env.__NEXT_IMAGE_OPTS as never)
+/** 상호작용이 없는 서버 컴포넌트용 이미지. next/image의 클라이언트 코드를 보내지 않으려고 `getImageProps`로 속성만 만든다. */
+import { getImageProps, type ImageProps } from 'next/image'
 
 export default function StaticImage(props: ImageProps) {
-  const { props: imgProps } = getImgProps(props, {
-    defaultLoader,
-    imgConf: imageConfig,
-  })
-  // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- alt는 getImgProps가 넣는다
-  return <img {...imgProps} />
+  // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- alt는 getImageProps가 넣는다
+  return <img {...getImageProps(props).props} />
 }
