@@ -288,7 +288,7 @@ export async function deleteRemovedImages({
   )
 }
 
-// 10MB 파트 2개 병렬(약 20MB)로 스트리밍한다. maxBytes 초과 시 abort하고 미완성 멀티파트도 정리한다.
+// 5MB 파트(R2의 최소 크기)를 하나씩 스트리밍한다. maxBytes 초과 시 abort하고 미완성 멀티파트도 정리한다.
 // 동시 전송 수(uploads/transfer-slots.ts)와 곱한 값이 서버가 쥐는 버퍼의 상한이다.
 // EXIF 같은 메타데이터는 빼고 저장한다(lib/image-metadata.ts). 한도는 받은 바이트로 세므로 버려지는
 // 메타데이터도 포함된다. 매직 바이트 검사에 쓸 HEAD_BYTES와 저장한 크기를 반환한다.
@@ -337,8 +337,8 @@ export async function streamImageToR2(
       Body: cleaned,
       ContentType: contentType,
     },
-    partSize: 10 * 1024 * 1024,
-    queueSize: 2,
+    partSize: 5 * 1024 * 1024,
+    queueSize: 1,
     leavePartsOnError: false,
   })
   await upload.done()

@@ -151,8 +151,9 @@ SSRF 방어가 핵심이다(`lib/server/uploads/remote-fetch.ts`).
   IP 주소로 된 URL과 사설·루프백·Cloudflare 내부 주소로 풀리는 호스트에는 연결하지 않는다. 로컬 workerd에는 이 보호가 없다.
 - 이름은 Worker의 `node:dns`로 조회한다(2초, 2회). 1.1.1.1에 DNS over HTTPS로 묻는다.
 - 홉마다 DNS 조회부터 응답 헤더까지 30초, 전체 전송 10분 제한.
-- 동시에 받는 수는 isolate마다 사용자당 2개, 모두 4개다(`lib/server/uploads/transfer-slots.ts`). 지키려는 것이 isolate의 메모리(128MB)라 함께 세지 않는다. 자리가 없으면 기다리지 않고
-  `RATE_LIMITED`로 답하며 시간당 한도는 쓰지 않는다. 전송 하나는 10MB 파트 2개(약 20MB)까지만 메모리에 둔다.
+- 동시에 받는 수는 isolate마다 2개다(`lib/server/uploads/transfer-slots.ts`). 지키려는 것이 isolate의 메모리(128MB)라 함께 세지 않는다. 자리가 없으면 기다리지 않고
+  `RATE_LIMITED`로 답하며 시간당 한도는 쓰지 않는다. 전송 하나는 5MB 파트를
+  하나씩 보낸다. workerd에서 재면 전송 둘이 함께 돌 때 약 48MB를 쓴다.
 - `accept-encoding: identity`로 요청하고, 응답에 `Content-Encoding`이 있으면 본문을 읽지 않고 거부한다(압축 폭탄 방지).
   거부하는 응답은 모두 본문을 닫는다.
 - 응답을 받기 전의 실패(이름 없음, 차단 주소, 연결 실패, 오류 상태, 리다이렉트 문제)는 호출자에게 같은 코드와 문구로 답한다.
