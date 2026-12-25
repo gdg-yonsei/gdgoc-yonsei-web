@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { z } from 'zod'
+import { confirmDeletePart } from '@/lib/mcp/confirmations'
 import { defineTool, idOf } from '@/lib/mcp/registry'
 import {
   generationArg,
@@ -148,6 +149,7 @@ export const partTools = [
     scope: 'gyms:admin',
     gate: [{ action: 'delete', resource: 'parts' }],
     input: z.object({ partId }),
+    confirmation: { action: 'deletePart', check: confirmDeletePart },
     run: (actor, input) => deletePart(actor, input.partId),
     targetId: idOf,
   }),

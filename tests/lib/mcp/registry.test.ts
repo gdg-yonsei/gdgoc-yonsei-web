@@ -68,4 +68,31 @@ describe('MCP tool visibility', () => {
     expect(names).not.toContain('create_project')
     expect(names).not.toContain('create_session')
   })
+
+  // 관리 스코프의 파괴적 도구를 새로 넣으면서 `confirmation`을 빠뜨리면 MCP 호출이 바로 실행된다.
+  it('every destructive admin tool needs confirmation on the website', () => {
+    const destructive = ALL_TOOLS.filter(
+      (tool) =>
+        tool.scope === 'gyms:admin' &&
+        tool.annotations?.destructiveHint !== false
+    )
+    expect(destructive.map((tool) => tool.name).sort()).toEqual([
+      'approve_member',
+      'delete_generation',
+      'delete_member',
+      'delete_part',
+      'delete_project',
+      'delete_session',
+      'update_member_role',
+    ])
+    for (const tool of destructive) {
+      expect(tool.confirmation?.check, tool.name).toBeTypeOf('function')
+    }
+    // 읽기·쓰기 도구는 지금처럼 바로 실행된다.
+    for (const tool of ALL_TOOLS.filter(
+      (tool) => tool.scope !== 'gyms:admin'
+    )) {
+      expect(tool.confirmation, tool.name).toBeUndefined()
+    }
+  })
 })

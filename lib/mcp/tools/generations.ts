@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { z } from 'zod'
+import { confirmDeleteGeneration } from '@/lib/mcp/confirmations'
 import { defineTool, idOf } from '@/lib/mcp/registry'
 import { patchWith } from '@/lib/mcp/tools/common'
 import {
@@ -89,6 +90,10 @@ export const generationTools = [
     scope: 'gyms:admin',
     gate: [{ action: 'delete', resource: 'generations' }],
     input: z.object({ generationId }),
+    confirmation: {
+      action: 'deleteGeneration',
+      check: confirmDeleteGeneration,
+    },
     run: (actor, input) => deleteGeneration(actor, input.generationId),
     targetId: idOf,
   }),

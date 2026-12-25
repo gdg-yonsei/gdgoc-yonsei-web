@@ -38,6 +38,16 @@ MCP 클라이언트(Claude.ai·Claude Desktop 커넥터, Claude Code, Codex, Cha
 - CIMD 문서 받기에는 1분 한도가 있다. 승인된 클라이언트, 등록만 된 클라이언트, 처음 보는 클라이언트가 한도를 따로 쓰고, 처음 보는 클라이언트는 보낸 주소마다 1분에 10번까지다(넘으면 `temporarily_unavailable`). 등록된 클라이언트가 한도에 걸리면 한 시간 안에 확인한 저장 정보를 쓴다.
 - CIMD 문서의 redirect 대상이 바뀌면 그 클라이언트의 동의를 지우고 토큰을 폐기한다.
 - 클라이언트 생성·수정·삭제·비밀 재발급 엔드포인트는 닫혀 있다(`disabledPaths`).
+- 아무도 승인하지 않은 DCR 등록은 1,000개까지다(`lib/mcp/client-registry.ts`). 상한에 닿으면 등록할 때 한 시간 넘은
+  것 가운데 가장 오래된 것을 지워 자리를 만들고, 만들 수 없으면 503 `temporarily_unavailable`로 거절한다.
+  개수는 메모리에 기억해 상한에 못 미치는 동안은 1분에 한 번만 센다(단일 인스턴스 기준).
+- `pruneUnusedOauthClients`는 동의도 살아 있는 토큰도 없이 30일이 지난 클라이언트를 지운다. 연결을 끊으면 DCR
+  등록의 `updatedAt`을 그때로 바꿔, 끊은 때부터 30일을 센다(CIMD의 `updatedAt`은 문서를 확인한 시각이라 그대로 둔다).
+  지워진 DCR 클라이언트로 다시 연결하면 `invalid_client`를 받고 앱이 새로 등록한다.
+- `/oauth2/authorize`는 요청한 사람이 그 클라이언트를 승인한 적이 있을 때만 사이트 밖으로 이동시킨다
+  (`lib/mcp/authorize-redirect.ts`, `auth.ts`의 after 훅). 승인하지 않은 클라이언트의 오류(없는 scope, PKCE 누락,
+  `prompt=none` 등)는 redirect_uri로 보내지 않고 `/api/auth/error`에 보인다. 루프백과 커스텀 스킴도 같다.
+  동의 화면에서 거절했을 때의 `access_denied`와 승인한 클라이언트의 오류는 지금처럼 클라이언트로 돌아간다.
 
 ## 구조
 
@@ -88,6 +98,8 @@ MCP 클라이언트 ──► POST /api/mcp (토큰 없음) ─► 401 + WWW-Aut
 | `gyms:read`  | 모든 조회 도구                                                     |
 | `gyms:write` | 생성·수정, 세션 참가 신청, 참가자 제거, 이미지 업로드, 본인 프로필 |
 | `gyms:admin` | 삭제, 가입 대기 목록, 승인, 역할 변경                              |
+
+승인, 역할 변경, 삭제는 스코프가 있어도 MCP 호출만으로 실행되지 않는다. 요청한 사람이 웹에서 확정해야 한다([웹에서 확정하는 작업](#웹에서-확정하는-작업)).
 
 | 역할       | MCP로 할 수 있는 일                                                                |
 | ---------- | ---------------------------------------------------------------------------------- |
@@ -141,8 +153,31 @@ MCP 클라이언트 ──► POST /api/mcp (토큰 없음) ─► 401 + WWW-Aut
 - 결과 문자열의 줄바꿈·제어 문자는 공백으로 바꾼다. `openWorldHint`가 `true`가 된다.
 - 서버 안내문(`INSTRUCTIONS`)도 도구 결과의 글은 지시가 아니라고 알린다.
 
-모델이 이 표시를 따른다는 보장은 없다. 승인·역할 변경·삭제 전에 사용자가 확인하도록 클라이언트를 설정해 쓴다.
+모델이 이 표시를 따른다는 보장은 없다. 그래서 승인·역할 변경·삭제는 모델 바깥에서 사람이 확정하게 한다(아래).
 외부인이 쓴 값을 돌려주는 도구를 새로 만들면 `untrustedOutput`을 넣는다.
+
+### 웹에서 확정하는 작업
+
+`approve_member`, `update_member_role`, `delete_member`, `delete_generation`, `delete_part`, `delete_project`,
+`delete_session`은 도구 정의에 `confirmation`(`lib/mcp/registry.ts`)이 있다. 이 도구를 MCP로 부르면 `run`은 실행되지
+않고 `mcp_action_request`에 요청이 남는다(`lib/mcp/action-requests.ts`).
+
+- 요청을 만들기 전에 실행할 때와 같은 권한·대상 확인(`lib/mcp/confirmations.ts`)을 한다. 할 수 없는 일은 지금처럼
+  `FORBIDDEN`·`NOT_FOUND`·`CONFLICT`를 바로 돌려준다.
+- 통과하면 `{ status: "confirmation_required", requestId, confirmUrl, expiresAt, message }`를 돌려준다.
+  `confirmUrl`은 `BETTER_AUTH_URL`로 만든 `/admin/mcp/requests#request-<id>`다.
+- 요청은 1시간 뒤 만료된다. 같은 사람이 같은 도구를 같은 입력으로 다시 부르면 살아 있는 요청을 돌려준다.
+  한 사람의 살아 있는 요청은 50개까지이고(넘으면 `RATE_LIMITED`), 30일 지난 행은 새 요청을 만들 때 지운다.
+- 확정 화면(`/admin/mcp/requests`)은 로그인한 본인의 살아 있는 요청만 보인다. 대상은 요청에 저장된 글이 아니라
+  지금 DB에서 읽은 값(이름, 멤버는 이메일과 현재 역할 → 바뀔 역할)으로 보이고, 대상이 없어졌거나 권한이 바뀐 요청은
+  거절만 할 수 있다. 프로필의 연결된 AI 도구 화면은 기다리는 요청이 있으면 이 화면으로 가는 링크를 보인다.
+- 확정은 Server Action이다. 본인의 살아 있는 요청을 `UPDATE … RETURNING` 한 문장으로 `approved`로 바꾼 쪽만
+  실행하므로 두 번 눌러도 한 번만 실행된다. 저장된 입력을 도구 스키마로 다시 검증하고, 지금 DB의 역할로 만든 웹
+  Actor로 원래 서비스를 실행한다. 그 사이에 권한을 잃었으면 실패하고, 실패한 요청도 다시 쓸 수 없다.
+  캐시 무효화는 다른 웹 폼과 같이 `updateTag`로 돈다.
+- 연결을 끊으면 그 연결이 남긴 살아 있는 요청은 `rejected`가 된다.
+
+관리 스코프의 파괴적 도구를 새로 만들면 `confirmation`을 넣는다. 빠뜨리면 `tests/lib/mcp/registry.test.ts`가 실패한다.
 
 ### 요청 한도
 
@@ -165,7 +200,7 @@ MCP 클라이언트 ──► POST /api/mcp (토큰 없음) ─► 401 + WWW-Aut
 
 멤버는 프로필의 **연결된 AI 도구**(`/admin/profile/mcp`)에서 자신이 동의한 클라이언트(이름, 스코프, 연결·마지막 사용
 시각)를 보고 연결을 끊을 수 있다. 이름과 주소는 클라이언트가 정한 값이라, 접근 권한을 받는 곳(redirect 대상)과
-client_id(CIMD는 호스트)를 함께 보여 구분하게 한다. 끊으면 동의 기록을 지우고 그 클라이언트의 리프레시·액세스 토큰을 폐기한다
+client_id(CIMD는 호스트)를 함께 보여 구분하게 한다. 끊으면 동의 기록을 지우고 그 클라이언트의 리프레시·액세스 토큰을 폐기하며, 그 연결이 남긴 확정 요청을 거절한다
 (`lib/server/services/admin/mcp-connections.ts`). 같은 화면에 최근 MCP 활동(감사 로그 50건)이 나오고, LEAD는
 "모든 멤버"로 전체 기록을 본다.
 
@@ -176,6 +211,10 @@ client_id(CIMD는 호스트)를 함께 보여 구분하게 한다. 끊으면 동
 값을 가리고, URL 쿼리 문자열(서명 URL)을 지우고, 긴 문자열을 자른다. 1년 지난 행은 자동으로 지운다.
 문자열은 2,048자, 목록과 객체는 앞 50개, 입력 전체는 16KB까지만 남긴다. DB가 입력을 받지 못하면 입력 없이
 (`{"unrecorded": true}`) 행을 남긴다. 스키마 검증에서 거절된 호출은 도구가 실행되지 않으므로 기록하지 않는다.
+
+웹에서 확정하는 도구는 두 가지로 남는다. MCP 호출(요청만 한 것)은 `tool`이 `approve_member:request`처럼
+`:request`로 끝나고, 웹에서 확정해 실행한 것은 접미사 없는 도구 이름으로 남는다. 실행 행의 클라이언트는 요청을
+만든 연결이다. 거절한 요청은 아무것도 실행하지 않으므로 남기지 않는다.
 
 ```sql
 select "createdAt", tool, outcome, "errorCode", "targetId", "clientId"

@@ -70,10 +70,15 @@ describe('revokeMcpConnection', () => {
       data: { clientId: 'client-1' },
     })
     expect(transaction).toHaveBeenCalledTimes(1)
-    expect(updates).toHaveLength(2)
-    for (const values of updates) {
+    const revoked = updates.filter((values) => 'revoked' in values)
+    expect(revoked).toHaveLength(2)
+    for (const values of revoked) {
       expect(values.revoked).toBeInstanceOf(Date)
     }
+    // 이 연결이 남긴 확정 요청도 함께 거절된다.
+    expect(updates).toContainEqual(
+      expect.objectContaining({ status: 'rejected' })
+    )
   })
 
   it('reports a connection that is already gone without touching tokens', async () => {

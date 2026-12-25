@@ -282,6 +282,37 @@ export const ko = {
   mcpAuditOk: '성공',
   mcpAuditError: '실패',
   mcpAuditEmpty: 'MCP 활동 기록이 없습니다.',
+  mcpRequests: 'AI 도구가 요청한 작업',
+  mcpRequestsDescription:
+    'AI 도구로 요청한 승인, 역할 변경, 삭제는 여기서 확정해야 실행됩니다. 요청마다 대상을 확인한 뒤 확정하세요. 요청은 1시간이 지나면 만료됩니다.',
+  mcpRequestsEmpty: '확정을 기다리는 요청이 없습니다.',
+  mcpRequestsEmptyHint:
+    'AI 도구가 가입 승인, 역할 변경, 삭제를 요청하면 여기에 나타납니다.',
+  mcpRequestsWaiting:
+    'AI 도구가 요청한 작업이 확정을 기다리고 있습니다: {count}건',
+  mcpRequestsReview: '요청 확인하기',
+  mcpRequestApproveMember: '가입 승인',
+  mcpRequestChangeMemberRole: '멤버 역할 변경',
+  mcpRequestDeleteMember: '멤버 삭제',
+  mcpRequestDeleteGeneration: '기수 삭제',
+  mcpRequestDeletePart: '파트 삭제',
+  mcpRequestDeleteProject: '프로젝트 삭제',
+  mcpRequestDeleteSession: '세션 삭제',
+  mcpRequestIrreversible: '삭제하면 되돌릴 수 없습니다.',
+  mcpRequestDeleteGenerationNote:
+    '이 기수의 파트와 프로젝트도 함께 삭제됩니다.',
+  mcpRequestRoleNow: '현재 역할',
+  mcpRequestRoleAfter: '바뀔 역할',
+  mcpRequestFrom: '요청한 연결',
+  mcpRequestedAt: '요청 시각',
+  mcpRequestConfirm: '확정',
+  mcpRequestReject: '거절',
+  mcpRequestTargetGone: '대상이 이미 없습니다. 이 요청은 확정할 수 없습니다.',
+  mcpRequestNotAllowed: '지금은 이 요청을 실행할 수 없습니다.',
+  mcpRequestGone: '요청이 없거나, 만료됐거나, 이미 처리됐습니다.',
+  mcpRequestForbidden:
+    '아무것도 바뀌지 않았습니다. 이 작업을 할 권한이 지금은 없습니다.',
+  mcpRequestFailed: '요청을 실행하지 못했습니다.',
   mcpGuideTitle: 'GYMS MCP',
   mcpGuideDescription:
     'Claude, ChatGPT, Codex 같은 AI 도구에 GYMS를 연결하면, 페이지를 오가지 않고 대화로 일정을 확인하고 정보를 고칠 수 있습니다.',
