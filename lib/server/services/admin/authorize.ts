@@ -161,16 +161,21 @@ export function canChangeMemberEmail(
 }
 
 /**
- * 프로필에서 이메일을 바꾼 뒤의 `emailVerified` 값.
- * Better Auth는 확인된 이메일이 같은 소셜 계정을 기존 사용자에 자동으로 연결한다. 본인이 적어 넣은
- * 주소는 소유를 확인한 적이 없으므로 미확인으로 돌려, 남의 주소를 적어 두고 그 주인의 로그인을
- * 자기 계정에 묶는 일을 막는다. LEAD가 웹에서 바꾼 주소만 확인된 것으로 둔다(계정 복구 절차).
+ * 새 주소를 확인 메일 없이 바로 써도 되는 사람인지. LEAD가 웹에서 바꿀 때만 그렇다(계정 복구 절차).
+ * Better Auth는 확인된 이메일이 같은 소셜 계정을 기존 사용자에 자동으로 연결하고, `users.email`은
+ * 유일해야 한다. 본인이 적어 넣은 주소를 바로 쓰면 남의 주소를 차지하거나, 저장 실패 여부로 그 주소가
+ * 가입돼 있는지 알아낼 수 있다. 그래서 그 밖의 변경은 새 주소로 보낸 링크를 확인한 뒤에만 반영한다.
  */
-export function emailVerifiedAfterChange(
+export function mayChangeEmailWithoutConfirmation(
   actor: Pick<Actor, 'role' | 'via'>
 ): boolean {
   return actor.via === 'web' && actor.role === 'LEAD'
 }
+
+/** 판정된 이메일 변경. `confirm`이면 `users.email`을 쓰지 않고 확인 메일을 보낸다(`email-change.ts`). */
+export type EmailChange =
+  | { kind: 'write'; values: { email: string; emailVerified: true } }
+  | { kind: 'confirm'; email: string }
 
 export const EMAIL_NOT_VIA_MCP =
   'The login email cannot be changed through MCP. Change it on the admin website.'
@@ -178,7 +183,7 @@ export const EMAIL_CHANGED_SINCE_RENDER =
   'The email of this account changed after the form was opened. Reload the page and try again.'
 
 /**
- * 이메일 변경 요청을 판정한다. 바꾸지 않으면 `null`, 바꿔도 되면 DB에 쓸 값을 돌려준다.
+ * 이메일 변경 요청을 판정한다. 바꾸지 않으면 `null`, 바꿔도 되면 바로 쓸 값이나 확인받을 주소를 돌려준다.
  * - `submitted`가 없으면(패치에 이메일이 없으면) 이메일과 확인 상태를 건드리지 않는다.
  * - `rendered`는 폼이 그려질 때의 주소다. 저장된 주소와 다르면 그 사이에 주소가 바뀐 것이므로
  *   제출된 값은 요청자가 고른 주소가 아닐 수 있다. 이때는 CONFLICT로 거부한다. 그래서 주소는
@@ -196,7 +201,7 @@ export function resolveEmailChange(
     submitted: string | undefined
     rendered: string | null | undefined
   }
-): ServiceResult<{ email: string; emailVerified: boolean } | null> {
+): ServiceResult<EmailChange | null> {
   // 검증 스키마가 이메일을 소문자로 맞추므로 대소문자만 다른 값은 변경으로 보지 않는다.
   const current = stored.toLowerCase()
   if (submitted === undefined || submitted === current) return ok(null)
@@ -208,10 +213,11 @@ export function resolveEmailChange(
   if (!canChangeMemberEmail(actor, targetId)) {
     return fail('FORBIDDEN', "Only a LEAD can change another member's email.")
   }
-  return ok({
-    email: submitted,
-    emailVerified: emailVerifiedAfterChange(actor),
-  })
+  return ok(
+    mayChangeEmailWithoutConfirmation(actor)
+      ? { kind: 'write', values: { email: submitted, emailVerified: true } }
+      : { kind: 'confirm', email: submitted }
+  )
 }
 
 /**

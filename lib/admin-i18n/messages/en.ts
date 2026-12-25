@@ -146,6 +146,8 @@ export const en = {
     'Please leave the fields blank for any information you do not wish to disclose.',
   profilePrivacyNoticeStrong:
     'Your major, student ID, and phone number are private and will not be disclosed to the public.',
+  emailChangeSent:
+    'We sent a confirmation email to this address. Your sign-in email changes once you open the link in it and confirm. If it does not arrive within a few minutes, the address may be used by another account, so ask a LEAD.',
   qrCodeGenerator: 'QR Code Generator',
   qrValueLabel: 'Text or URL to encode',
   qrEmpty: 'Type text or a URL above to see its QR code here.',

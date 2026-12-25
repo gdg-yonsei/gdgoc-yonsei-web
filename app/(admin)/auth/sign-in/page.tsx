@@ -8,6 +8,7 @@ import { getAuthSession } from '@/auth'
 import { getAdminLocale } from '@/lib/admin-i18n/server'
 import { localizeAdminHref } from '@/lib/admin-i18n'
 import { oauthQueryString, postLoginPath } from '@/lib/mcp/consent'
+import { emailChangeReturnPath } from '@/lib/server/services/admin/email-change'
 
 export const metadata: Metadata = {
   title: 'Sign In',
@@ -18,8 +19,10 @@ export default async function SignInPage({
   searchParams,
 }: PageProps<'/auth/sign-in'>) {
   // MCP 클라이언트의 OAuth 요청으로 왔다면 로그인 뒤 그 요청을 이어 간다.
-  const query = oauthQueryString(await searchParams)
-  const callbackURL = postLoginPath(query)
+  // 이메일 변경 확인 링크로 왔다면 로그인 뒤 확인 화면으로 돌아간다.
+  const params = await searchParams
+  const query = oauthQueryString(params)
+  const callbackURL = emailChangeReturnPath(params) ?? postLoginPath(query)
 
   const session = await getAuthSession()
 

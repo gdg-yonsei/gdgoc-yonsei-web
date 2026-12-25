@@ -6,6 +6,7 @@ const {
   findUser,
   cleanupDeletedResource,
   verifyUploadedImages,
+  startEmailChange,
 } = vi.hoisted(() => {
   const updateWhere = vi.fn(async () => undefined)
   const updateSet = vi.fn((values: Record<string, unknown>) => {
@@ -18,6 +19,7 @@ const {
     findUser: vi.fn(),
     cleanupDeletedResource: vi.fn(async () => undefined),
     verifyUploadedImages: vi.fn(),
+    startEmailChange: vi.fn(async () => undefined),
   }
 })
 
@@ -32,6 +34,11 @@ vi.mock('@/lib/server/services/admin/deleted-resource-cleanup', () => ({
 }))
 vi.mock('@/lib/server/services/admin/images/verify', () => ({
   verifyUploadedImages,
+}))
+// 확인 흐름 자체는 email-change.test.ts가 실제 DB로 확인한다.
+vi.mock('@/lib/server/services/admin/email-change', () => ({
+  reserveEmailChangeRequest: () => ({ ok: true, data: null }),
+  startEmailChange,
 }))
 vi.mock('@/lib/server/services/admin/cache-context', () => ({
   getGenerationNamesForUserId: vi.fn(async () => []),
@@ -89,17 +96,34 @@ describe('profile service', () => {
     expect(updateSet.mock.calls[0]![0]).not.toHaveProperty('emailVerified')
   })
 
-  it('marks a self-entered new email as unverified so it cannot attract account linking', async () => {
+  // 바로 쓰면 유일 제약 실패 여부로 그 주소가 가입돼 있는지 드러난다(F70).
+  it('does not write a self-entered new email, and asks its owner to confirm it instead', async () => {
     const result = await updateMyProfile(
       onWeb(alumnus),
       { ...profileInput, email: 'Someone.Else@Example.com' },
       { renderedEmail: 'me@example.com' }
     )
     expect(result.ok).toBe(true)
+    expect(updateSet.mock.calls[0]![0]).not.toHaveProperty('email')
+    expect(updateSet.mock.calls[0]![0]).not.toHaveProperty('emailVerified')
+    expect(startEmailChange).toHaveBeenCalledWith(
+      'me',
+      'someone.else@example.com'
+    )
+  })
+
+  it('writes an address a LEAD set for themselves on the web at once, as verified', async () => {
+    const result = await updateMyProfile(
+      onWeb({ ...alumnus, role: 'LEAD' }),
+      { ...profileInput, email: 'new@example.com' },
+      { renderedEmail: 'me@example.com' }
+    )
+    expect(result.ok).toBe(true)
     expect(updateSet.mock.calls[0]![0]).toMatchObject({
-      email: 'someone.else@example.com',
-      emailVerified: false,
+      email: 'new@example.com',
+      emailVerified: true,
     })
+    expect(startEmailChange).not.toHaveBeenCalled()
   })
 
   // LEAD의 gyms:write 토큰이 자기 주소를 "확인됨"으로 바꾸면 그 주소의 소셜 로그인이 LEAD 계정에 묶인다.

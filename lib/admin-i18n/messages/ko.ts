@@ -142,6 +142,8 @@ export const ko = {
   notification: '안내',
   profilePrivacyNotice: '공개를 원하지 않는 정보는 비워 두어도 됩니다.',
   profilePrivacyNoticeStrong: '전공, 학번, 전화번호는 비공개로 유지됩니다.',
+  emailChangeSent:
+    '이 주소로 확인 메일을 보냈습니다. 메일의 링크를 열어 확인하면 로그인 이메일이 바뀝니다. 몇 분 안에 오지 않으면 다른 계정이 쓰는 주소일 수 있으니 LEAD에게 문의하세요.',
   qrCodeGenerator: 'QR 코드 생성기',
   qrValueLabel: 'QR 코드로 만들 텍스트 또는 URL',
   qrEmpty: '위에 텍스트나 URL을 입력하면 여기에 QR 코드가 나타납니다.',
