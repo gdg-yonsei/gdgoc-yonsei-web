@@ -14,7 +14,7 @@ const { signInSocial, requestHeaders, options } = vi.hoisted(() => {
 })
 
 vi.mock('@/auth', () => ({
-  auth: { api: { signInSocial }, options },
+  getAuth: async () => ({ api: { signInSocial }, options }),
 }))
 vi.mock('next/headers', () => ({
   headers: () => Promise.resolve(requestHeaders.value),

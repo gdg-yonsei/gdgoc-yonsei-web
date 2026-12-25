@@ -50,7 +50,7 @@ function post(body: unknown, cookie?: string): RequestInit {
 
 // 적지 않으면 Better Auth가 실행 중의 process.env.NODE_ENV로 정한다. Worker에는 그 값이 없어 운영에서 제한이 꺼진다.
 it('decides itself whether sign-in is rate limited', async () => {
-  const { auth } = await import('@/auth')
+  const auth = await (await import('@/auth')).getAuth()
   expect(auth.options.rateLimit.enabled).toBe(false)
   expect(auth.options.rateLimit.customStorage).toBeDefined()
 })

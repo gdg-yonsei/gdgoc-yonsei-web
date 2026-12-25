@@ -5,7 +5,7 @@ import { getTestDb } from '@/tests/helpers/d1-test-db'
 /** 사용자와 로그인 세션을 만들고, Better Auth가 받는 서명된 세션 쿠키를 돌려준다. */
 export async function signInTestUser(role: usersSchema.Role) {
   const { db } = await getTestDb()
-  const { auth } = await import('@/auth')
+  const { getAuth } = await import('@/auth')
   const { makeSignature } = await import('better-auth/crypto')
   const [user] = await db
     .insert(usersSchema.users)
@@ -16,7 +16,7 @@ export async function signInTestUser(role: usersSchema.Role) {
     })
     .returning({ id: usersSchema.users.id })
   if (!user) throw new Error('Could not create the test user')
-  const context = await auth.$context
+  const context = await (await getAuth()).$context
   const session = await context.internalAdapter.createSession(user.id)
   const signature = await makeSignature(session.token, context.secret)
   return {

@@ -2,7 +2,7 @@
 
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { auth, getAuthSession } from '@/auth'
+import { getAuth, getAuthSession } from '@/auth'
 import {
   confirmEmailChange,
   emailChangeSignInPath,
@@ -29,6 +29,7 @@ export async function confirmEmailChangeAction(
 
 /** 로그인한 지 오래된 사람을 로그아웃시키고, 다시 로그인하면 확인 화면으로 돌아오게 한다. */
 export async function signInAgainAction(token: string): Promise<void> {
+  const auth = await getAuth()
   await auth.api.signOut({ headers: await headers() })
   redirect(emailChangeSignInPath(token))
 }

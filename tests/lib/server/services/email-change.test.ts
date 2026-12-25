@@ -20,7 +20,7 @@ const { afterTasks, sendEmails, getAuthSession, invalidateMemberPublicCache } =
   }))
 
 vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
-vi.mock('@/auth', () => ({ auth: { api: {} }, getAuthSession }))
+vi.mock('@/auth', () => ({ getAuthSession }))
 // 응답 뒤 작업은 모아 두었다가 테스트가 직접 실행한다. 요청 중에 한 일과 구분하기 위해서다.
 vi.mock('@/lib/server/after-response', () => ({
   runAfterResponse: (_scope: string, task: () => Promise<void>) => {

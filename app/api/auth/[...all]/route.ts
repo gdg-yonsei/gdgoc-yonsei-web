@@ -1,8 +1,10 @@
-import { auth } from '@/auth'
+import { getAuth } from '@/auth'
 import { toNextJsHandler } from 'better-auth/next-js'
 import { MAX_JSON_BODY_BYTES, readBodyWithin } from '@/lib/server/request-body'
 
-const handler = toNextJsHandler(auth)
+const handler = toNextJsHandler(async (request: Request) =>
+  (await getAuth()).handler(request)
+)
 
 function tooLarge() {
   return Response.json(

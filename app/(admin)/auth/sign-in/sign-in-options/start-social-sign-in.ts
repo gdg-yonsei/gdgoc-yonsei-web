@@ -3,7 +3,7 @@ import 'server-only'
 import { getIP } from 'better-auth/api'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { auth } from '@/auth'
+import { getAuth } from '@/auth'
 import { createRateLimiter } from '@/lib/server/rate-limit'
 import type { SocialProvider } from '@/app/(admin)/auth/sign-in/sign-in-options/social-providers'
 
@@ -26,7 +26,7 @@ export async function startSocialSignIn(
   provider: SocialProvider,
   callbackURL: string
 ): Promise<never> {
-  const requestHeaders = await headers()
+  const [auth, requestHeaders] = await Promise.all([getAuth(), headers()])
   const address = getIP(requestHeaders, auth.options)
   const allowed = await (address
     ? perAddress.consume(address, 1)
