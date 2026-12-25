@@ -3,6 +3,7 @@ import { cloudflare } from '@cloudflare/vite-plugin'
 import { responseStoreAdapter } from '@vinext/cloudflare/cache/response-store-adapter'
 import vinext from 'vinext'
 import { defineConfig, type Plugin } from 'vite'
+import { applyTargetEnv } from './lib/deployment-targets'
 import { localImages } from './scripts/vite/local-images'
 
 /**
@@ -29,22 +30,25 @@ function ogWithoutExternalAssets(): Plugin {
   }
 }
 
-export default defineConfig({
-  plugins: [
-    localImages(),
-    ogWithoutExternalAssets(),
-    vinext({
-      // 페이지 응답과 `use cache` 데이터를 Workers Response Store에 둔다(cloudflare.config.ts).
-      // 메타데이터 Durable Object는 방문자가 있는 아시아·태평양에 처음 만든다.
-      cache: responseStoreAdapter({
-        mode: 'self-contained',
-        locationHint: 'apac',
+export default defineConfig(({ mode }) => {
+  applyTargetEnv(mode)
+  return {
+    plugins: [
+      localImages(),
+      ogWithoutExternalAssets(),
+      vinext({
+        // 페이지 응답과 `use cache` 데이터를 Workers Response Store에 둔다(cloudflare.config.ts).
+        // 메타데이터 Durable Object는 방문자가 있는 아시아·태평양에 처음 만든다.
+        cache: responseStoreAdapter({
+          mode: 'self-contained',
+          locationHint: 'apac',
+        }),
+        // next.config.ts의 reactCompiler는 vinext가 읽지 않는다.
+        react: { compiler: true },
       }),
-      // next.config.ts의 reactCompiler는 vinext가 읽지 않는다.
-      react: { compiler: true },
-    }),
-    cloudflare({
-      viteEnvironment: { name: 'rsc', childEnvironments: ['ssr'] },
-    }),
-  ],
+      cloudflare({
+        viteEnvironment: { name: 'rsc', childEnvironments: ['ssr'] },
+      }),
+    ],
+  }
 })

@@ -1,7 +1,11 @@
 import { createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { send, error } = vi.hoisted(() => ({ send: vi.fn(), error: vi.fn() }))
+const { send, error, site } = vi.hoisted(() => ({
+  send: vi.fn(),
+  error: vi.fn(),
+  site: { url: 'https://gdgoc.yonsei.ac.kr' },
+}))
 
 vi.mock('resend', () => ({
   Resend: class {
@@ -10,8 +14,9 @@ vi.mock('resend', () => ({
 }))
 vi.mock('@/lib/server/env', () => ({
   getResendEnv: () => ({ RESEND_API_KEY: 'test' }),
+  getSiteEnv: () => ({ NEXT_PUBLIC_SITE_URL: site.url }),
 }))
-vi.mock('@/lib/server/logger', () => ({ logger: { error } }))
+vi.mock('@/lib/server/logger', () => ({ logger: { error, info: vi.fn() } }))
 
 import { sendEmails } from '@/lib/server/email'
 
@@ -46,5 +51,15 @@ describe('sendEmails', () => {
       { statusCode: 429 }
     )
     expect(JSON.stringify(error.mock.calls)).not.toContain('example.com')
+  })
+
+  it('sends nothing from the preview deployment, even with a working key', async () => {
+    site.url = 'https://gdgoc-preview.moveto.kr'
+    try {
+      await sendEmails([message])
+    } finally {
+      site.url = 'https://gdgoc.yonsei.ac.kr'
+    }
+    expect(send).not.toHaveBeenCalled()
   })
 })

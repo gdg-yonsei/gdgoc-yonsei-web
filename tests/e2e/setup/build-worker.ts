@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { E2E_WORKER_ENV } from './worker-env'
 
-const { status } = spawnSync('pnpm', ['build'], {
+const { status } = spawnSync('pnpm', ['build', '--mode', 'e2e'], {
   stdio: 'inherit',
   env: { ...process.env, ...E2E_WORKER_ENV },
 })

@@ -31,8 +31,47 @@ describe('worker entry', () => {
     await run
   })
 
-  it('keeps the vinext handler and the Response Store exports', () => {
-    expect(worker.default.fetch).toBe(vinextFetch)
+  it('passes requests to vinext and keeps the Response Store exports', async () => {
+    const response = new Response('page')
+    vinextFetch.mockResolvedValueOnce(response)
+    const request = new Request('https://gdgoc.yonsei.ac.kr/ko')
+    expect(await worker.default.fetch(request, 'env', 'ctx')).toBe(response)
+    expect(vinextFetch).toHaveBeenCalledWith(request, 'env', 'ctx')
     expect(worker).toHaveProperty('CacheMetadata')
+  })
+
+  it.each(['gdgoc-preview.moveto.kr', 'gdgoc.moveto.kr'])(
+    'keeps every response from %s out of search results',
+    async (host) => {
+      for (const status of [200, 304, 404, 500]) {
+        // fetch가 돌려준 응답처럼 헤더를 고칠 수 없는 응답이다.
+        const original = Response.redirect(`https://${host}/ko`, 302)
+        vinextFetch.mockResolvedValueOnce(
+          status === 200
+            ? original
+            : new Response(status === 304 ? null : 'body', { status })
+        )
+        const response = await worker.default.fetch(
+          new Request(`https://${host}/ko`),
+          'env',
+          'ctx'
+        )
+        expect(response.status).toBe(status === 200 ? 302 : status)
+        expect(response.headers.get('X-Robots-Tag')).toContain('noindex')
+      }
+    }
+  )
+
+  it('leaves certificate checks and stricter robots headers as they are', async () => {
+    for (const [path, headers] of [
+      ['/.well-known/acme-challenge/token', {}],
+      ['/.well-known/pki-validation/file.txt', {}],
+      ['/admin', { 'X-Robots-Tag': 'noindex, noarchive' }],
+    ] as const) {
+      const response = new Response('body', { headers })
+      vinextFetch.mockResolvedValueOnce(response)
+      const request = new Request(`https://gdgoc.moveto.kr${path}`)
+      expect(await worker.default.fetch(request, 'env', 'ctx')).toBe(response)
+    }
   })
 })
