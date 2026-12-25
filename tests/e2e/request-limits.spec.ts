@@ -26,8 +26,12 @@ async function signInForm(padding: number) {
   }
 }
 
-/** 길이를 알리지 않고(chunked) 보낸다. content-length만 보는 검사는 이 요청을 막지 못한다. */
-function postChunked(contentType: string, body: string): Promise<number> {
+/** 헤더와 `chunks`를 보내고 응답 코드를 받는다. 길이를 적지 않으면 chunked로 간다. */
+function post(
+  headers: Record<string, string | number>,
+  chunks: string[],
+  end = true
+): Promise<number> {
   return new Promise((resolve, reject) => {
     const request = httpRequest(
       {
@@ -35,19 +39,27 @@ function postChunked(contentType: string, body: string): Promise<number> {
         port: E2E_PORT,
         path: '/auth/sign-in',
         method: 'POST',
-        headers: { 'content-type': contentType, origin: E2E_BASE_URL },
+        headers: { origin: E2E_BASE_URL, ...headers },
       },
       (response) => {
         response.resume()
         resolve(response.statusCode!)
+        if (!end) request.destroy()
       }
     )
     request.on('error', reject)
-    for (let i = 0; i < body.length; i += 65_536) {
-      request.write(body.slice(i, i + 65_536))
-    }
-    request.end()
+    for (const chunk of chunks) request.write(chunk)
+    if (end) request.end()
   })
+}
+
+/** content-length만 보는 검사는 이 요청을 막지 못한다. */
+function postChunked(contentType: string, body: string): Promise<number> {
+  const chunks: string[] = []
+  for (let i = 0; i < body.length; i += 65_536) {
+    chunks.push(body.slice(i, i + 65_536))
+  }
+  return post({ 'content-type': contentType }, chunks)
 }
 
 // 서버 액션 본문은 1MB까지다. Next에서는 proxyClientMaxBodySize와 함께 메모리 사용을 묶던 상한이다.
@@ -60,12 +72,13 @@ test.describe('server action body limit', () => {
   test('refuses more than 1MB, with and without a declared length', async () => {
     // 상한(1,048,576바이트)을 조금 넘는 만큼만 보낸다. 많이 남기면 로컬 미리보기의 프록시가 500을 낸다(아래와 같다).
     const { contentType, body } = await signInForm(1_050_000)
-    const declared = await fetch(`${E2E_BASE_URL}/auth/sign-in`, {
-      method: 'POST',
-      headers: { 'content-type': contentType, origin: E2E_BASE_URL },
-      body,
-    })
-    expect(declared.status).toBe(413)
+    // 알린 길이만 보고 거절하므로 본문은 첫 글자만 보낸다. 남은 본문이 있으면 프록시가 보내다 끊겨 500을 낸다.
+    const declared = await post(
+      { 'content-type': contentType, 'content-length': body.length },
+      [body.slice(0, 1)],
+      false
+    )
+    expect(declared).toBe(413)
     expect(await postChunked(contentType, body)).toBe(413)
   })
 })

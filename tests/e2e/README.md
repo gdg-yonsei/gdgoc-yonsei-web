@@ -26,11 +26,12 @@ PORT=3102 pnpm exec playwright test --shard=2/2
 
 ## What the tests can touch
 
-Nothing outside this computer:
+No test needs anything outside this computer:
 
 - Every setting is a fake value in `setup/worker-env.ts`. They win over the shell and `.env`.
 - State lives in `.cloudflare/e2e/<port>` and is emptied at each start. The development database is not touched.
-- The browser resolves no host but `localhost`.
+- The browser resolves no host but `localhost`. The Worker itself is not blocked, so never seed an image or link on a real service that the Worker
+  would fetch.
 - Mail goes to a fake Resend on `<port> + 400` (`setup/fake-resend.ts`). `mails.spec.ts` reads what arrived.
 - Images are uploaded to a local R2 bucket through its S3 address (`R2_LOCAL_ENDPOINT`). Never set that variable in a deployment.
 
