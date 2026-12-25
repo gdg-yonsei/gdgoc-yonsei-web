@@ -415,8 +415,8 @@ describe('storeAnalyticsBatch', () => {
     await storeAnalyticsBatch([pageView()], context())
     await testDb.current!.client.exec(
       `insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale)
-       select gen_random_uuid(), '${SESSION_ID}', '${VISITOR_ID}', now(), 2, '/ko', 'ko'
-       from generate_series(1, ${MAX_PAGE_VIEWS_PER_SESSION - 1})`
+       select gen_random_uuid(), '${SESSION_ID}', '${VISITOR_ID}', now(), n, '/ko', 'ko'
+       from generate_series(2, ${MAX_PAGE_VIEWS_PER_SESSION}) as n`
     )
 
     await storeAnalyticsBatch(
@@ -428,5 +428,58 @@ describe('storeAnalyticsBatch', () => {
         `select id from analytics_page_views where id = '${SECOND_PAGE_VIEW_ID}'`
       )
     ).toHaveLength(0)
+  })
+
+  // 탭 두 개는 같은 세션을 쓰면서 순번을 따로 센다. 방문을 버리지 않고 번호만 뒤로 옮긴다.
+  it('gives a view whose number is taken the next free one in the session', async () => {
+    await storeAnalyticsBatch(
+      [
+        pageView({ pageViewId: VIEW_A }),
+        pageView({ pageViewId: VIEW_B, sequence: 2 }),
+      ],
+      context()
+    )
+    await storeAnalyticsBatch(
+      [
+        pageView({ pageViewId: PAGE_VIEW_ID, sequence: 2 }),
+        pageView({ pageViewId: SECOND_PAGE_VIEW_ID, sequence: 2 }),
+        {
+          type: 'engagement',
+          ageMs: 0,
+          pageViewId: SECOND_PAGE_VIEW_ID,
+          sessionId: SESSION_ID,
+          engagementMs: 1_000,
+          maxScrollPercent: 10,
+        },
+      ],
+      context()
+    )
+
+    expect(
+      await rows(
+        'select id, sequence, "engagementMs" from analytics_page_views order by sequence'
+      )
+    ).toEqual([
+      { id: VIEW_A, sequence: 1, engagementMs: 0 },
+      { id: VIEW_B, sequence: 2, engagementMs: 0 },
+      { id: PAGE_VIEW_ID, sequence: 3, engagementMs: 0 },
+      { id: SECOND_PAGE_VIEW_ID, sequence: 4, engagementMs: 1_000 },
+    ])
+  })
+
+  it('keeps the number of a view that arrives twice', async () => {
+    await storeAnalyticsBatch([pageView()], context())
+    await storeAnalyticsBatch(
+      [pageView(), pageView({ pageViewId: VIEW_A, sequence: 2 })],
+      context()
+    )
+    expect(
+      await rows(
+        'select id, sequence from analytics_page_views order by sequence'
+      )
+    ).toEqual([
+      { id: PAGE_VIEW_ID, sequence: 1 },
+      { id: VIEW_A, sequence: 2 },
+    ])
   })
 })
