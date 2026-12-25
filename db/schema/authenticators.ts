@@ -1,16 +1,10 @@
 // Better Auth 패스키 모델의 테이블 이름은 Auth.js 호환성을 위해 유지한다.
-import {
-  boolean,
-  index,
-  integer,
-  pgTable,
-  text,
-  timestamp,
-} from 'drizzle-orm/pg-core'
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { NOW, timestamp } from '@/db/columns'
 import { users } from '@/db/schema/users'
 
 /** 사용자가 등록한 패스키. 한 사용자가 여러 기기의 패스키를 가질 수 있다. */
-export const passkeys = pgTable(
+export const passkeys = sqliteTable(
   'authenticator',
   {
     id: text('id')
@@ -24,9 +18,9 @@ export const passkeys = pgTable(
     credentialID: text('credentialID').notNull().unique(),
     counter: integer('counter').notNull(),
     deviceType: text('credentialDeviceType').notNull(),
-    backedUp: boolean('credentialBackedUp').notNull(),
+    backedUp: integer('credentialBackedUp', { mode: 'boolean' }).notNull(),
     transports: text('transports'),
-    createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow(),
+    createdAt: timestamp('createdAt').default(NOW),
     aaguid: text('aaguid'),
 
     // Better Auth는 더 이상 쓰지 않는다. Auth.js에서 옮긴 자격 증명을 되돌릴 때

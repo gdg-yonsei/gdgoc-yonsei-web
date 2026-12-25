@@ -1,7 +1,8 @@
-import { index, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { index, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { NOW, timestamp } from '@/db/columns'
 
 /** 일회성 인증 값. 만료되면 Better Auth가 정리한다. */
-export const verification = pgTable(
+export const verification = sqliteTable(
   'verificationToken',
   {
     id: text('id')
@@ -9,9 +10,9 @@ export const verification = pgTable(
       .$defaultFn(() => crypto.randomUUID()),
     identifier: text('identifier').notNull(),
     value: text('token').notNull(),
-    expiresAt: timestamp('expires', { mode: 'date' }).notNull(),
-    createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow().notNull(),
-    updatedAt: timestamp('updatedAt', { mode: 'date' }).defaultNow().notNull(),
+    expiresAt: timestamp('expires').notNull(),
+    createdAt: timestamp('createdAt').default(NOW).notNull(),
+    updatedAt: timestamp('updatedAt').default(NOW).notNull(),
   },
   (verificationToken) => [
     index('verificationToken_identifier_idx').on(verificationToken.identifier),

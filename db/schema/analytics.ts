@@ -1,29 +1,24 @@
 /** 공개 사이트 방문 분석. 행은 /api/pulse만 쓰고, 세션을 지우면 조회·이벤트가 함께 지워진다(보관 기간 정리). */
 import {
-  bigint,
-  boolean,
-  char,
-  doublePrecision,
   index,
   integer,
-  pgTable,
-  smallint,
+  real,
+  sqliteTable,
   text,
-  timestamp,
   uniqueIndex,
-  uuid,
-} from 'drizzle-orm/pg-core'
+} from 'drizzle-orm/sqlite-core'
+import { timestamp, uuid } from '@/db/columns'
 
 // id는 브라우저가 만든 sessionId다. 세션 속성은 세션 첫 조회의 값으로 고정한다.
-export const analyticsSessions = pgTable(
+export const analyticsSessions = sqliteTable(
   'analytics_sessions',
   {
     id: uuid('id').primaryKey(),
     visitorId: uuid('visitorId').notNull(),
     startedAt: timestamp('startedAt').notNull(),
     lastSeenAt: timestamp('lastSeenAt').notNull(),
-    isNewVisitor: boolean('isNewVisitor').notNull(),
-    isInternal: boolean('isInternal').notNull(),
+    isNewVisitor: integer('isNewVisitor', { mode: 'boolean' }).notNull(),
+    isInternal: integer('isInternal', { mode: 'boolean' }).notNull(),
     landingPath: text('landingPath').notNull(),
     referrerHost: text('referrerHost'),
     referrerPath: text('referrerPath'),
@@ -36,11 +31,11 @@ export const analyticsSessions = pgTable(
     deviceType: text('deviceType').notNull(),
     browser: text('browser').notNull(),
     os: text('os').notNull(),
-    screenWidth: smallint('screenWidth'),
-    screenHeight: smallint('screenHeight'),
+    screenWidth: integer('screenWidth'),
+    screenHeight: integer('screenHeight'),
     language: text('language'),
     timezone: text('timezone'),
-    country: char('country', { length: 2 }).notNull(),
+    country: text('country').notNull(),
   },
   (table) => [
     index('analytics_sessions_startedAt_idx').on(table.startedAt),
@@ -52,7 +47,7 @@ export const analyticsSessions = pgTable(
 )
 
 // visitorId는 사용자 수 집계 때 세션과 조인하지 않으려고 중복 저장한다.
-export const analyticsPageViews = pgTable(
+export const analyticsPageViews = sqliteTable(
   'analytics_page_views',
   {
     id: uuid('id').primaryKey(),
@@ -61,13 +56,15 @@ export const analyticsPageViews = pgTable(
       .references(() => analyticsSessions.id, { onDelete: 'cascade' }),
     visitorId: uuid('visitorId').notNull(),
     occurredAt: timestamp('occurredAt').notNull(),
-    sequence: smallint('sequence').notNull(),
+    sequence: integer('sequence').notNull(),
     path: text('path').notNull(),
     locale: text('locale').notNull(),
     title: text('title'),
-    isNotFound: boolean('isNotFound').notNull().default(false),
+    isNotFound: integer('isNotFound', { mode: 'boolean' })
+      .notNull()
+      .default(false),
     engagementMs: integer('engagementMs').notNull().default(0),
-    maxScrollPercent: smallint('maxScrollPercent').notNull().default(0),
+    maxScrollPercent: integer('maxScrollPercent').notNull().default(0),
   },
   (table) => [
     index('analytics_page_views_occurredAt_idx').on(table.occurredAt),
@@ -84,12 +81,10 @@ export const analyticsPageViews = pgTable(
 )
 
 // name: outbound·download·contact·cta(클릭)와 web_vital. 클릭은 label·targetUrl, Web Vitals는 metric·rating·value를 쓴다.
-export const analyticsEvents = pgTable(
+export const analyticsEvents = sqliteTable(
   'analytics_events',
   {
-    id: bigint('id', { mode: 'number' })
-      .primaryKey()
-      .generatedAlwaysAsIdentity(),
+    id: integer('id').primaryKey({ autoIncrement: true }),
     sessionId: uuid('sessionId')
       .notNull()
       .references(() => analyticsSessions.id, { onDelete: 'cascade' }),
@@ -103,7 +98,7 @@ export const analyticsEvents = pgTable(
     targetUrl: text('targetUrl'),
     metric: text('metric'),
     rating: text('rating'),
-    value: doublePrecision('value'),
+    value: real('value'),
   },
   (table) => [
     index('analytics_events_name_occurredAt_idx').on(

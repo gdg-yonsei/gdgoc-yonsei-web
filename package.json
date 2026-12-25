@@ -82,6 +82,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261216.1",
     "@electric-sql/pglite": "^0.6.4",
     "@next/playwright": "^16.5.3",
     "@playwright/test": "^1.66.1",
@@ -105,6 +106,7 @@
     "eslint": "^10.17.0",
     "eslint-config-next": "^16.5.3",
     "jsdom": "^31.3.0",
+    "miniflare": "5.20261216.0",
     "postcss": "8.5.35",
     "prettier": "^3.10.3",
     "prettier-plugin-tailwindcss": "^0.8.1",
@@ -112,7 +114,8 @@
     "tsx": "^4.23.16",
     "typescript": "6.0.3",
     "typescript-eslint": "8.77.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "4.151.2"
   },
   "engines": {
     "node": ">=22.13.0 <=26"
