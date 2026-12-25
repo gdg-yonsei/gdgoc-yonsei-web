@@ -112,6 +112,10 @@ LEAD가 아닌 사람이 웹에서 자기 이메일을 바꾸면(`updateMyProfil
 LEAD가 웹에서 바꾼 주소(본인·남)는 바로 반영하고 확인된 것으로 둔다(계정 복구 절차). 다른 소셜 계정을 급히
 연결해야 하거나 확인 메일을 받을 수 없으면 LEAD가 주소를 바꿔 준다.
 
+세션 알림 메일(`sessions/notifications.ts`)은 `emailVerified`가 `true`인 주소에만 보낸다. 세션 이름처럼 작성자가
+고른 글이 실리기 때문이다. 2026-12-26(UTC) 전에 만든 계정은 예외로 계속 보낸다. Auth.js 시절 가입은 확인 표시가
+비어 있기 때문이다(`drizzle/0030`). 계정 자동 연결이 이 값을 믿으므로 `emailVerified`를 일괄로 `true`로 바꾸지 않는다.
+
 파트 소속(`users_to_parts`)은 `sharesGenerationWith`의 근거라서 연락처 공개와 CORE의 수정 범위를 정한다. 그래서
 소속을 쓰는 경로는 parts 서비스의 `approveMemberships` 하나를 거친다. UNVERIFIED나 없는 계정은 누구도 넣을 수 없고,
 LEAD가 아닌 사람은 자신과 접근 가능한 기수를 공유하거나 아직 어느 기수에도 속하지 않은 멤버만 새로 넣을 수 있다.

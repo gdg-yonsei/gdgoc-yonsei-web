@@ -32,14 +32,19 @@ const session = {
   endAt: new Date('2026-10-10T11:00:00Z'),
   maxCapacity: 20,
 }
+// 확인된 주소 조건이 생기기 전에 만든 계정. 확인 표시가 비어 있어도 계속 받는다.
+const OLD_ACCOUNT = new Date('2026-12-25T23:59:59Z')
+const NEW_ACCOUNT = new Date('2026-12-26T00:00:00Z')
 const membership = (
   userId: string,
   email: string,
   sessionNotiEmail = true,
-  role = 'MEMBER'
+  role = 'MEMBER',
+  emailVerified = true,
+  createdAt = NEW_ACCOUNT
 ) => ({
   userId,
-  user: { email, sessionNotiEmail, role },
+  user: { email, sessionNotiEmail, role, emailVerified, createdAt },
 })
 
 beforeEach(() => {
@@ -95,6 +100,40 @@ describe('new session notifications', () => {
     ])
   })
 
+  // F63: 확인되지 않은 주소로는 세션 이름 같은 작성자가 고른 글을 보내지 않는다.
+  it('skips addresses that were never verified, except on accounts older than the rule', async () => {
+    findGeneration.mockResolvedValue({
+      name: '2026',
+      parts: [
+        {
+          usersToParts: [
+            membership(
+              'unverified',
+              'outsider@example.com',
+              true,
+              'CORE',
+              false
+            ),
+            membership(
+              'old',
+              'old@example.com',
+              true,
+              'MEMBER',
+              false,
+              OLD_ACCOUNT
+            ),
+            membership('verified', 'verified@example.com'),
+          ],
+        },
+      ],
+    })
+    await sendNewSessionEmails(session)
+    expect(sendEmails).toHaveBeenCalledWith([
+      expect.objectContaining({ to: 'old@example.com' }),
+      expect.objectContaining({ to: 'verified@example.com' }),
+    ])
+  })
+
   it('does not send notifications for a part without a generation', async () => {
     findPart.mockResolvedValue(undefined)
     await sendNewSessionEmails(session)
@@ -115,10 +154,26 @@ describe('new participant notification', () => {
       userToSession: [],
     },
   }
-  const usersById = (author: { email: string; role: string } | undefined) => {
-    // 작성자를 먼저, 신청자를 그다음에 읽는다.
+  const usersById = (
+    author:
+      | {
+          email: string
+          role: string
+          emailVerified?: boolean
+          createdAt?: Date
+        }
+      | undefined
+  ) => {
+    // 작성자를 먼저, 신청자를 그다음에 읽는다. 일찍 끝난 테스트가 남긴 값은 버린다.
     findUser
-      .mockResolvedValueOnce(author)
+      .mockReset()
+      .mockResolvedValueOnce(
+        author && {
+          emailVerified: true,
+          createdAt: NEW_ACCOUNT,
+          ...author,
+        }
+      )
       .mockResolvedValueOnce({ name: 'Participant' })
   }
 
@@ -134,6 +189,29 @@ describe('new participant notification', () => {
     usersById({ email: 'author@example.com', role: 'UNVERIFIED' })
     await sendNewParticipantEmail(registration)
     expect(sendEmails).not.toHaveBeenCalled()
+  })
+
+  it('does not mail an author whose address was never verified', async () => {
+    usersById({
+      email: 'outsider@example.com',
+      role: 'CORE',
+      emailVerified: false,
+    })
+    await sendNewParticipantEmail(registration)
+    expect(sendEmails).not.toHaveBeenCalled()
+  })
+
+  it('still mails an unverified author whose account is older than the rule', async () => {
+    usersById({
+      email: 'author@example.com',
+      role: 'CORE',
+      emailVerified: false,
+      createdAt: OLD_ACCOUNT,
+    })
+    await sendNewParticipantEmail(registration)
+    expect(sendEmails).toHaveBeenCalledWith([
+      expect.objectContaining({ to: 'author@example.com' }),
+    ])
   })
 
   it('does not mail when the author is gone or has no address', async () => {
