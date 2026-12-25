@@ -122,7 +122,7 @@ sequenceDiagram
   B->>P: GET /ko/session/25-26
   P->>DB: 기수 존재 확인 (HTML 요청만)
   P->>Pg: 통과
-  Pg-->>B: 정적 셸 즉시 전송 (빌드 시 prerender)
+  Pg-->>B: 정적 셸 즉시 전송 (첫 요청에서 그린 캐시)
   Pg->>Q: getSessionArchive(bucket)
   Q->>C: 캐시 조회 (태그·수명 포함)
   alt 캐시 적중
