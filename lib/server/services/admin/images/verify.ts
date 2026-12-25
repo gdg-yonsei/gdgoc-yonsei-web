@@ -19,6 +19,7 @@ import {
   isPreconditionFailed,
   readImageHead,
 } from '@/lib/server/storage/r2'
+import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
 import { fail, ok, type ServiceResult } from '@/lib/server/services/admin/types'
 import {
   IMAGE_TYPE_EXTENSIONS,
@@ -40,11 +41,20 @@ export const INVALID_UPLOADED_IMAGE =
   'An uploaded image is missing or is not a valid image. Upload the file again and retry.'
 
 const MISSING = new Set(['NotFound', 'NoSuchKey'])
+const HOUR_MS = 60 * 60 * 1000
+/** 확인한 원본을 정리가 건드리지 않는 시간. 이 동안 남아 있어 열어 둔 폼을 다시 저장할 수 있다. */
+const SAVE_HOLD_MS = 24 * HOUR_MS
+/** 복사본을 정리가 건드리지 않는 시간. 복사부터 DB 저장까지 걸리는 몇 초보다 훨씬 길다. */
+const COPY_HOLD_MS = HOUR_MS
 /**
- * 확인한 원본과 복사본을 정리가 건드리지 않는 시간. 확인부터 DB 저장까지 걸리는 시간보다 훨씬 길고,
- * 원본은 이 동안 남아 있어 열어 둔 폼을 다시 저장할 수 있다.
+ * 원본 하나를 한 시간에 복사할 수 있는 횟수. 복사본은 업로드 한도에 세지 않으므로, 실패하는 저장을
+ * 되풀이해 버킷을 채우지 못하게 원본마다 묶는다(원본의 수와 크기는 업로드 한도가 묶는다).
  */
-const SAVE_HOLD_MS = 24 * 60 * 60 * 1000
+export const COPIES_PER_HOUR = 20
+const copyLimiter = createMemoryRateLimiter({
+  limit: COPIES_PER_HOUR,
+  windowMs: HOUR_MS,
+})
 /** 한 번에 확인·복사하는 이미지 수. 사진이 많은 저장 한 번이 R2 요청 수십 개를 동시에 보내지 않게 한다. */
 const COPY_CONCURRENCY = 4
 
@@ -157,9 +167,17 @@ export async function verifyUploadedImages(
   if (sources.size === 0) return ok(new Map())
 
   const keys = [...sources.values()]
+  if (!keys.map((key) => copyLimiter.consume(key, 1)).every(Boolean)) {
+    return fail(
+      'RATE_LIMITED',
+      'These images were saved too many times. Try again in an hour or upload them again.'
+    )
+  }
   try {
-    const until = new Date(Date.now() + SAVE_HOLD_MS)
-    const beingCleanedUp = await holdUploadsForSave(keys, until)
+    const beingCleanedUp = await holdUploadsForSave(
+      keys,
+      new Date(Date.now() + SAVE_HOLD_MS)
+    )
     const inspected =
       beingCleanedUp.length === 0
         ? await inGroups(keys, inspectStoredImage)
@@ -181,7 +199,7 @@ export async function verifyUploadedImages(
     if (copies.length === keys.length) {
       await recordImageCopies(
         copies.map((copy) => copy.key),
-        until
+        new Date(Date.now() + COPY_HOLD_MS)
       )
       if ((await inGroups(copies, copyVerifiedImage)).every(Boolean)) {
         // copies는 sources와 같은 순서다.

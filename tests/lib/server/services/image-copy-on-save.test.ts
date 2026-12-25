@@ -283,16 +283,19 @@ describe('saving an uploaded image', () => {
 })
 
 describe('copies and the expiry cleanup', () => {
-  it('deletes the copy after a day when the database save failed', async () => {
+  it('deletes the copy after an hour when the database save failed', async () => {
     const key = await upload(PNG)
     const [saved] = await save([url(key)])
     // 서비스가 복사본을 받은 뒤 DB 저장에 실패했다. 어떤 행도 복사본을 가리키지 않는다.
 
-    await cleanUpAbandonedUploads(after(23 * HOUR))
+    await cleanUpAbandonedUploads(after(0.9 * HOUR))
     expect(bucket.has(keyOf(saved!))).toBe(true)
 
-    await cleanUpAbandonedUploads(after(25 * HOUR))
+    await cleanUpAbandonedUploads(after(1.1 * HOUR))
     expect(bucket.has(keyOf(saved!))).toBe(false)
+    expect(bucket.has(key)).toBe(true)
+
+    await cleanUpAbandonedUploads(after(25 * HOUR))
     expect(bucket.has(key)).toBe(false)
   })
 

@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 const tasks = vi.hoisted(() => ({
   pruneExpiredAnalytics: vi.fn(),
   cleanUpAbandonedUploads: vi.fn(),
+  pruneUnusedOauthClients: vi.fn(),
+  runStoredImageMaintenance: vi.fn(),
 }))
+vi.mock('@/lib/mcp/client-registry', () => tasks)
+vi.mock('@/lib/server/services/admin/images/maintenance', () => tasks)
 vi.mock('@/lib/server/analytics/collect/retention', () => tasks)
 vi.mock('@/lib/server/services/admin/images/lifecycle', () => tasks)
 

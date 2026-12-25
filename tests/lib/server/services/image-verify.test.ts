@@ -19,7 +19,10 @@ vi.mock('@/lib/server/env', () => ({
   getImageEnv: () => ({ NEXT_PUBLIC_IMAGE_URL: 'https://cdn.example/' }),
 }))
 
-import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
+import {
+  COPIES_PER_HOUR,
+  verifyUploadedImages,
+} from '@/lib/server/services/admin/images/verify'
 import { MAX_IMAGE_UPLOAD_BYTES } from '@/lib/upload-limits'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -64,6 +67,26 @@ describe('verifyUploadedImages', () => {
     expect(records.recordImageCopies.mock.invocationCallOrder[0]).toBeLessThan(
       r2.copyImage.mock.invocationCallOrder[0]!
     )
+  })
+
+  // 복사본은 업로드 한도에 세지 않는다. 실패하는 저장을 되풀이하면 버킷이 계속 찬다.
+  it('stops copying one upload over and over', async () => {
+    const save = (key: string) =>
+      verifyUploadedImages([url(key)], [], 'projects')
+    for (let index = 0; index < COPIES_PER_HOUR; index += 1) {
+      await expect(save('projects/again.png')).resolves.toMatchObject({
+        ok: true,
+      })
+    }
+    r2.copyImage.mockClear()
+    await expect(save('projects/again.png')).resolves.toMatchObject({
+      ok: false,
+      code: 'RATE_LIMITED',
+    })
+    expect(r2.copyImage).not.toHaveBeenCalled()
+    await expect(save('projects/other.png')).resolves.toMatchObject({
+      ok: true,
+    })
   })
 
   it('refuses the image when R2 says the object changed before the copy', async () => {
