@@ -92,9 +92,9 @@ async function exchange(code: string, redirectUri: string) {
   expect(response.status).toBe(200)
 }
 
-function publish(redirectUris: string[]) {
-  documents.set(CLIENT_ID, {
-    client_id: CLIENT_ID,
+function publish(redirectUris: string[], clientId = CLIENT_ID) {
+  documents.set(clientId, {
+    client_id: clientId,
     client_name: 'Metadata client',
     redirect_uris: redirectUris,
     token_endpoint_auth_method: 'none',
@@ -206,7 +206,7 @@ describe('metadata fetches started by strangers', () => {
     publish([FIRST])
   })
 
-  /** 모르는 클라이언트로 인가를 요청한다. 문서가 없으므로 받아들여지지는 않는다. */
+  /** 로그인하지 않고 인가를 요청한다. 문서가 있는 클라이언트면 로그인 화면으로 보낸다(302). */
   async function strangerStatus(clientId: string, address: string) {
     const query = new URLSearchParams({
       response_type: 'code',
@@ -259,6 +259,27 @@ describe('metadata fetches started by strangers', () => {
 
     const next = await authorize(cookie, FIRST)
     expect(next.searchParams.get('code')).toBeTruthy()
+  })
+
+  // 지어낸 주소는 표적 호스트의 이름으로도 보낼 수 있다. 한 사람이 그 호스트의 첫 연결을 막으면 안 된다.
+  it('cannot block the first connection to a host from one address', async () => {
+    const clientId = 'https://first.example/oauth/metadata.json'
+    publish([FIRST], clientId)
+    for (let i = 0; i < 60; i += 1) {
+      await strangerStatus(`https://first.example/junk-${i}`, '203.0.113.1')
+    }
+    expect(await strangerStatus(clientId, '203.0.113.2')).toBe(302)
+  })
+
+  // 모임에서 여러 명이 같은 앱을 한꺼번에 처음 연결하는 경우다. 같은 와이파이라 주소도 같다.
+  it('lets a group connect the same new client at once', async () => {
+    const clientId = 'https://group.example/oauth/metadata.json'
+    publish([FIRST], clientId)
+    const statuses: number[] = []
+    for (let i = 0; i < 60; i += 1) {
+      statuses.push(await strangerStatus(clientId, '203.0.113.1'))
+    }
+    expect(new Set(statuses)).toEqual(new Set([302]))
   })
 
   it('cannot keep others from connecting a new client from one address', async () => {

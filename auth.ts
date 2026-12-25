@@ -31,7 +31,7 @@ import {
 } from '@/db/schema/oauth'
 import { ipAddressOptions } from '@/lib/server/client-address'
 import { getAuthEnv } from '@/lib/server/env-core'
-import { reserveFetchesForApprovedClients } from '@/lib/mcp/client-discovery'
+import { separateClientDiscovery } from '@/lib/mcp/client-discovery'
 import {
   registrationRejection,
   withLoopbackApplicationType,
@@ -168,10 +168,10 @@ export const auth = betterAuth({
       accessTokenExpiresIn: MCP_ACCESS_TOKEN_TTL,
       refreshTokenExpiresIn: MCP_REFRESH_TOKEN_TTL,
       scopeExpirations: { 'gyms:admin': MCP_ADMIN_ACCESS_TOKEN_TTL },
-      // `cimd()` 플러그인이 하는 등록과 같다. 문서를 받는 단계를 감싸려고 직접 넣는다.
+      // `cimd()` 플러그인이 하는 등록과 같다. 문서 받기 한도를 나누려고 직접 넣는다.
       extensions: [
         {
-          clientDiscovery: reserveFetchesForApprovedClients(
+          clientDiscovery: separateClientDiscovery(() =>
             createCimdClientDiscovery({
               fetchClientMetadataResource,
               metadataProfile: 'mcp-2026-07-28',
