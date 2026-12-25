@@ -5,10 +5,15 @@ import { S3Client } from '@aws-sdk/client-s3'
 import { getR2ClientEnv } from '@/lib/server/env'
 
 const r2Env = getR2ClientEnv()
+// e2e만 넣는다. Miniflare의 로컬 R2를 같은 S3 요청으로 쓴다(tests/e2e/setup/worker-env.ts).
+const localEndpoint = process.env.R2_LOCAL_ENDPOINT
 
 export const r2Client = new S3Client({
   region: 'auto',
-  endpoint: `https://${r2Env.CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  endpoint:
+    localEndpoint ??
+    `https://${r2Env.CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  forcePathStyle: localEndpoint !== undefined,
   credentials: {
     accessKeyId: r2Env.R2_ACCESS_KEY,
     secretAccessKey: r2Env.R2_SECRET_KEY,

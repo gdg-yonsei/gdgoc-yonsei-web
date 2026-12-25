@@ -20,6 +20,10 @@ export const FAKE_RESEND_URL = `http://localhost:${FAKE_RESEND_PORT.toString()}`
 
 export const E2E_AUTH_SECRET = 'test-secret-at-least-32-characters-long'
 
+/** 로컬 R2의 S3 주소. 빌드할 때 넣은 열쇠로만 열린다(build-worker.ts). */
+export const localR2Endpoint = (origin: string) =>
+  `${origin}/cdn-cgi/local/r2/s3`
+
 export const E2E_WORKER_ENV = {
   BETTER_AUTH_SECRET: E2E_AUTH_SECRET,
   BETTER_AUTH_URL: E2E_BASE_URL,
@@ -33,6 +37,7 @@ export const E2E_WORKER_ENV = {
   R2_ACCESS_KEY: 'test-access-key',
   R2_SECRET_KEY: 'test-secret-key',
   R2_BUCKET_NAME: 'test-bucket',
+  R2_LOCAL_ENDPOINT: localR2Endpoint(E2E_BASE_URL),
   RESEND_API_KEY: 'test-resend-key',
   // resend SDK가 읽는 이름이다. 배포 설정에는 없다(build-worker.ts가 e2e 빌드에만 더한다).
   RESEND_BASE_URL: FAKE_RESEND_URL,

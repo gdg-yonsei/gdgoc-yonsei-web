@@ -30,7 +30,12 @@ const server = spawn(
   ],
   {
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, ...E2E_WORKER_ENV },
+    env: {
+      ...process.env,
+      ...E2E_WORKER_ENV,
+      // 따로 띄운 Worker만 다른 값을 쓴다(helpers/own-worker.ts).
+      ...(JSON.parse(process.env.E2E_WORKER_OVERRIDES ?? '{}') as object),
+    },
   }
 )
 // 화면에 그대로 보이면서 worker-log.ts가 끝에 읽을 파일에도 남긴다.

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { withOwnWorker } from './helpers/own-worker'
 import { expect, test } from './helpers/test'
 import { E2E_PORT } from './setup/worker-env'
 
@@ -9,28 +9,12 @@ import { E2E_PORT } from './setup/worker-env'
 test('auth works after the request that started it has ended', async ({
   request,
 }) => {
-  const port = E2E_PORT + 500
-  const origin = `http://localhost:${port.toString()}`
-  const server = spawn(
-    'node_modules/.bin/tsx',
-    ['tests/e2e/setup/serve-worker.ts'],
-    { stdio: 'ignore', env: { ...process.env, PORT: port.toString() } }
-  )
-  try {
-    // 정적 파일은 Worker를 거치지 않는다.
-    await expect(async () => {
-      expect((await request.get(`${origin}/gdg-logo.svg`)).status()).toBe(200)
-    }).toPass({ timeout: 30_000 })
-
+  await withOwnWorker(E2E_PORT + 500, {}, async (origin) => {
     // 인증 모듈을 읽지만 준비를 기다리지 않고 끝나는 요청.
     expect((await request.get(`${origin}/api/mcp`)).status()).toBe(405)
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const response = await request.get(`${origin}/api/auth/get-session`)
       expect(response.status()).toBe(200)
     }
-  } finally {
-    const exited = new Promise((resolve) => server.once('exit', resolve))
-    server.kill('SIGTERM')
-    await exited
-  }
+  })
 })

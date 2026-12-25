@@ -8,8 +8,7 @@ import { userToSession } from '../../../db/schema/user-to-session'
 import { users } from '../../../db/schema/users'
 import { usersToParts } from '../../../db/schema/users-to-parts'
 import { usersToProjects } from '../../../db/schema/users-to-projects'
-import { readMigrations } from '../../../scripts/lib/local-d1'
-import { e2eD1, e2eDatabase as db } from '../helpers/database'
+import { e2eD1, e2eDatabase as db, migrate } from '../helpers/database'
 import { SeededE2EData } from './constants'
 
 const FIXTURE_IDS = {
@@ -43,9 +42,7 @@ export async function migrateAndSeedE2EDatabase(): Promise<SeededE2EData> {
   const upcomingSessionEndAt = new Date(upcomingSessionStartAt)
   upcomingSessionEndAt.setUTCHours(12)
 
-  for (const { statements } of await readMigrations()) {
-    for (const statement of statements) await e2eD1.prepare(statement).run()
-  }
+  await migrate(e2eD1)
 
   const generation = (
     await db
