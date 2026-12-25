@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ImageGallery from '@/app/components/site/gallery/image-gallery'
 
@@ -51,6 +51,37 @@ describe('ImageGallery', () => {
     )
     expect(screen.getByText('3 / 3')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next image' })).toBeDisabled()
+  })
+
+  // 오른쪽·왼쪽 키를 연달아 누르면 Chrome이 두 프레임의 기록을 시간이 아니라 슬라이드 순서로 한꺼번에 준다.
+  it('follows the latest record when records of two frames arrive together', () => {
+    let deliver!: IntersectionObserverCallback
+    const observer = vi.spyOn(globalThis, 'IntersectionObserver')
+    observer.mockImplementation(function (callback) {
+      deliver = callback
+      return { observe: vi.fn(), disconnect: vi.fn() } as never
+    })
+    render(
+      <ImageGallery lang="en" images={['/a.webp', '/b.webp']} alt="Poster" />
+    )
+    const [first, second] = document.querySelectorAll('.site-gallery-slide')
+    const record = (target: Element, isIntersecting: boolean, time: number) =>
+      ({ target, isIntersecting, time }) as IntersectionObserverEntry
+
+    act(() =>
+      deliver(
+        [
+          record(first!, false, 1),
+          record(first!, true, 2),
+          record(second!, true, 1),
+          record(second!, false, 2),
+        ],
+        {} as IntersectionObserver
+      )
+    )
+    observer.mockRestore()
+
+    expect(screen.getByText('1 / 2')).toBeInTheDocument()
   })
 
   it('shows a single image without controls', () => {
