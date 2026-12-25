@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { APIError } from 'better-auth/api'
+import { APIError, isAPIError } from 'better-auth/api'
 import type { ClientDiscovery } from '@better-auth/oauth-provider'
 import { eq } from 'drizzle-orm'
 import { db } from '@/db'
@@ -16,6 +16,8 @@ const PER_ORIGIN = 10
 const TOTAL = 40
 const CONCURRENT = 8
 const CONCURRENT_PER_ORIGIN = 2
+/** 승인된 클라이언트의 저장된 정보를 문서 대신 쓸 수 있는 시간. 라이브러리가 문서를 다시 확인하는 간격(60분)과 같다. */
+const STORED_CLIENT_FRESH_MS = 60 * MINUTE_MS
 
 async function hasConsent(clientId: string): Promise<boolean> {
   const [consent] = await db
@@ -26,10 +28,25 @@ async function hasConsent(clientId: string): Promise<boolean> {
   return consent !== undefined
 }
 
+/** 문서를 받지도 않고 한도 때문에 거절한 오류인지. 문서가 틀렸거나 못 받은 오류는 400이다. */
+function isFetchRefusal(error: unknown): boolean {
+  return isAPIError(error) && error.status === 'TOO_MANY_REQUESTS'
+}
+
+function isFresh(validatedAt: Date | null | undefined): boolean {
+  return (
+    validatedAt != null &&
+    Date.now() - new Date(validatedAt).getTime() < STORED_CLIENT_FRESH_MS
+  )
+}
+
 /**
  * client_id로 URL을 보내면 로그인하지 않은 요청이어도 서버가 그 문서를 받으러 간다. 라이브러리의 받기 한도는
  * 모두가 함께 쓰므로, 아무 URL이나 보내 한도를 비우면 멤버가 쓰던 앱도 로그인과 토큰 갱신이 막힌다.
  * 그래서 멤버가 한 번도 승인하지 않은 클라이언트는 한도의 일부만 쓰게 하고 나머지를 남겨 둔다.
+ *
+ * 승인된 클라이언트의 client_id도 비밀이 아니다. 문서가 캐시를 금지하면 그 client_id로 요청만 보내도 받기가
+ * 일어나 한도가 찬다. 그때는 한 시간 안에 문서로 확인한 저장 정보를 그대로 쓴다.
  */
 export function reserveFetchesForApprovedClients(
   discovery: ClientDiscovery
@@ -50,7 +67,14 @@ export function reserveFetchesForApprovedClients(
     ...discovery,
     resolve: async (ctx, clientId, existing) => {
       if (existing && (await hasConsent(clientId))) {
-        return discovery.resolve(ctx, clientId, existing)
+        try {
+          return await discovery.resolve(ctx, clientId, existing)
+        } catch (error) {
+          if (isFetchRefusal(error) && isFresh(existing.updatedAt)) {
+            return existing
+          }
+          throw error
+        }
       }
 
       const headers = ctx.headers ?? ctx.request?.headers

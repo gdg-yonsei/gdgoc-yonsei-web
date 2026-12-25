@@ -248,6 +248,19 @@ describe('metadata fetches started by strangers', () => {
     expect(next.searchParams.get('code')).toBeTruthy()
   })
 
+  // 승인된 클라이언트의 client_id도 공개된 값이다. 그 이름으로 요청을 퍼부어도 막히면 안 된다.
+  it('cannot block an approved client by sending its own client_id', async () => {
+    const { cookie } = await signInTestUser('LEAD')
+    await allow(cookie, await authorize(cookie, FIRST))
+
+    for (let i = 0; i < 60; i += 1) {
+      await strangerStatus(CLIENT_ID, `203.0.113.${i}`)
+    }
+
+    const next = await authorize(cookie, FIRST)
+    expect(next.searchParams.get('code')).toBeTruthy()
+  })
+
   it('cannot keep others from connecting a new client from one address', async () => {
     const statuses: number[] = []
     for (let i = 0; i < 60; i += 1) {
