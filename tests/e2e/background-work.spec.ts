@@ -109,7 +109,7 @@ test.describe('images of a deleted session', () => {
       .select({ id: sessions.id, mainImage: sessions.mainImage })
       .from(sessions)
       .where(eq(sessions.name, name))
-    const stored = session!.mainImage!.replace(
+    const stored = session!.mainImage.replace(
       E2E_WORKER_ENV.NEXT_PUBLIC_IMAGE_URL,
       ''
     )

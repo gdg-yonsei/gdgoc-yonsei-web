@@ -47,7 +47,7 @@ describe('createRateLimiter', () => {
     vi.spyOn(env.RATE_LIMITER, 'get').mockReturnValue({
       consume: never,
       lastRejectedAt: never,
-    } as unknown as ReturnType<typeof env.RATE_LIMITER.get>)
+    })
     const limiter = createRateLimiter('hanging', options)
     const results: boolean[] = []
     for (let call = 0; call < 3; call += 1) {
