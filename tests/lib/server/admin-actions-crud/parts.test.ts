@@ -61,26 +61,17 @@ vi.mock('next/navigation', () => ({
   forbidden: mockForbidden,
 }))
 
-vi.mock('@/db', () => {
-  const db = {
+vi.mock('@/db', () => ({
+  db: {
     insert: mockInsert,
     update: mockUpdate,
     delete: mockDelete,
     query: mockQuery,
-    // 저장 직전에 잠그고 다시 읽는 파트 행.
-    select: () => ({
-      from: () => ({
-        where: () => ({ for: async () => [{ updatedAt: null }] }),
-      }),
-    }),
-  }
-  return {
-    db: {
-      ...db,
-      transaction: (callback: (tx: typeof db) => unknown) => callback(db),
-    },
-  }
-})
+    // 조건이 깨지면 batch를 되돌리는 문장. 동작은 part-membership.test.ts가 D1로 검증한다.
+    select: () => ({ from: () => undefined }),
+    batch: async (statements: unknown[]) => Promise.all(statements),
+  },
+}))
 
 function createFormData(entries: Record<string, string>) {
   const formData = new FormData()
@@ -181,16 +172,9 @@ describe('parts CRUD server actions', () => {
       displayOrder: 10,
     })
     expect(userToPartValues).toHaveBeenCalledWith([
-      {
-        userId: 'user-a',
-        partId: 7,
-        userType: 'Primary',
-      },
-      {
-        userId: 'user-b',
-        partId: 7,
-        userType: 'Secondary',
-      },
+      // 새 파트의 ID는 DB 안에서 고른다. 값은 part-membership.test.ts가 D1로 확인한다.
+      { userId: 'user-a', partId: expect.anything(), userType: 'Primary' },
+      { userId: 'user-b', partId: expect.anything(), userType: 'Secondary' },
     ])
     expect(mockInvalidatePartPublicCache).toHaveBeenCalledWith(['1st'])
     expect(mockRedirect).toHaveBeenCalledWith('/admin/parts')
@@ -277,8 +261,8 @@ describe('parts CRUD server actions', () => {
     expect(values).toHaveBeenCalledWith([
       { userId: 'member', partId: 9, userType: 'Primary' },
     ])
-    const { PgDialect } = await import('drizzle-orm/pg-core')
-    const deletion = new PgDialect().sqlToQuery(
+    const { SQLiteSyncDialect } = await import('drizzle-orm/sqlite-core')
+    const deletion = new SQLiteSyncDialect().sqlToQuery(
       mockDeleteWhere.mock.calls[0]![0]
     )
     expect(deletion.sql).toContain('"users_to_parts"."userType" in')

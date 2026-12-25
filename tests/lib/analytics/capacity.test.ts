@@ -1,13 +1,9 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const testDb = vi.hoisted((): { current: unknown } => ({ current: null }))
-vi.mock('@/db', () => ({
-  get db() {
-    return testDb.current
-  },
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
-import { createAnalyticsTestDb } from '@/tests/helpers/analytics-test-db'
+import { getTestDb } from '@/tests/helpers/d1-test-db'
 import { createStorageGauge } from '@/lib/server/analytics/collect/capacity'
 
 const START = new Date('2026-10-14T05:00:00Z')
@@ -25,9 +21,7 @@ describe('createStorageGauge', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
   })
 
-  it('measures the real tables by default', async () => {
-    const { db } = await createAnalyticsTestDb()
-    testDb.current = db
+  it('measures the real database by default', async () => {
     await expect(createStorageGauge({ limit: 1 }).isFull(START)).resolves.toBe(
       true
     )

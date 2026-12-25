@@ -1,40 +1,30 @@
-/** 파트 구성원 저장을 실제 Postgres에서 확인한다. 소속이 기수 접근 권한을 정하므로 오래된 목록이 다시 들어가면 안 된다. */
+// @vitest-environment node
+/** 파트 구성원 저장을 로컬 D1에서 확인한다. 소속이 기수 접근 권한을 정하므로 오래된 목록이 다시 들어가면 안 된다. */
 import { and, eq } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/pglite'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import * as generationsSchema from '@/db/schema/generations'
-import * as partsSchema from '@/db/schema/parts'
-import * as usersSchema from '@/db/schema/users'
-import * as usersToPartsSchema from '@/db/schema/users-to-parts'
-import { getAuthTestDb } from '@/tests/helpers/auth-test-db'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { generations } from '@/db/schema/generations'
+import { parts } from '@/db/schema/parts'
+import { users } from '@/db/schema/users'
+import { usersToParts } from '@/db/schema/users-to-parts'
+import {
+  emptyTables,
+  getTestDb,
+  interleave,
+  takePendingInterleave,
+} from '@/tests/helpers/d1-test-db'
 
-const holder = vi.hoisted((): { db: unknown } => ({ db: null }))
-vi.mock('@/db', () => ({
-  get db() {
-    return holder.db
-  },
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 vi.mock('@/lib/server/cache', () => ({ invalidatePartPublicCache: vi.fn() }))
 
 import {
+  createPart,
   getPartDetail,
   partToInput,
   updatePart,
 } from '@/lib/server/services/admin/parts'
 import type { Actor } from '@/lib/server/services/admin/types'
 
-const schema = {
-  ...generationsSchema,
-  ...partsSchema,
-  ...usersSchema,
-  ...usersToPartsSchema,
-}
-const { parts } = partsSchema
-const { users } = usersSchema
-const { usersToParts } = usersToPartsSchema
-
-type TestDb = ReturnType<typeof drizzle<typeof schema>>
-let db: TestDb
+const { db } = await getTestDb()
 
 const lead: Actor = {
   userId: 'lead',
@@ -62,16 +52,8 @@ async function openForm(actor: Actor) {
   return partToInput(detail.data)
 }
 
-beforeAll(async () => {
-  const { client } = await getAuthTestDb()
-  db = drizzle(client, { schema })
-  holder.db = db
-}, 60_000)
-
 beforeEach(async () => {
-  await db.execute(
-    'TRUNCATE "user", parts, generations, users_to_parts RESTART IDENTITY CASCADE'
-  )
+  await emptyTables()
   await db.insert(users).values(
     ['lead', 'core', 'removed', 'member'].map((id) => ({
       id,
@@ -81,7 +63,7 @@ beforeEach(async () => {
     })) as (typeof users.$inferInsert)[]
   )
   const [generation] = await db
-    .insert(generationsSchema.generations)
+    .insert(generations)
     .values({ name: '9th', startDate: '2026-01-01' })
     .returning()
   const created = await db
@@ -134,28 +116,77 @@ describe('saving part members', () => {
     expect(await memberIds()).toEqual(['member', 'removed'])
   })
 
-  it('checks access again once the part is locked', async () => {
+  it('checks access again at the moment it saves', async () => {
     const input = await openForm(core)
-    const transaction = db.transaction.bind(db)
     // 권한 확인을 통과한 뒤, 저장하기 직전에 요청자가 기수에서 빠진다.
-    vi.spyOn(db, 'transaction').mockImplementationOnce(
-      async (work: Parameters<typeof transaction>[0]) => {
-        await db
-          .delete(usersToParts)
-          .where(
-            and(
-              eq(usersToParts.userId, 'core'),
-              eq(usersToParts.partId, otherPartId)
-            )
+    interleave(/update "parts"/, () =>
+      db
+        .delete(usersToParts)
+        .where(
+          and(
+            eq(usersToParts.userId, 'core'),
+            eq(usersToParts.partId, otherPartId)
           )
-        return transaction(work)
-      }
+        )
     )
 
     await expect(
       updatePart(core, partId, { ...input, name: 'Taken over' })
     ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
+    expect(takePendingInterleave()).toBe(false)
     const [part] = await db.select().from(parts).where(eq(parts.id, partId))
     expect(part?.name).toBe('Web')
+    expect(await memberIds()).toEqual(['member', 'removed'])
+  })
+
+  it('refuses a save when another one lands just before it', async () => {
+    const input = await openForm(core)
+    interleave(/update "parts"/, async () => {
+      // 밀리초까지 같은 시각에 저장되면 버전이 같아지므로 시각을 앞당겨 둔다.
+      await db
+        .update(parts)
+        .set({ name: 'Theirs', updatedAt: new Date('2030-01-01') })
+        .where(eq(parts.id, partId))
+      await db.delete(usersToParts).where(eq(usersToParts.userId, 'removed'))
+    })
+
+    await expect(
+      updatePart(core, partId, { ...input, name: 'Mine' })
+    ).resolves.toMatchObject({ ok: false, code: 'CONFLICT' })
+    expect(takePendingInterleave()).toBe(false)
+    const [part] = await db.select().from(parts).where(eq(parts.id, partId))
+    expect(part?.name).toBe('Theirs')
+    expect(await memberIds()).toEqual(['member'])
+  })
+
+  it('answers NOT_FOUND when the part is deleted just before it saves', async () => {
+    const input = await openForm(lead)
+    interleave(/update "parts"/, () =>
+      db.delete(parts).where(eq(parts.id, partId))
+    )
+
+    await expect(updatePart(lead, partId, input)).resolves.toMatchObject({
+      ok: false,
+      code: 'NOT_FOUND',
+    })
+  })
+
+  it('creates a part together with more members than one statement can bind', async () => {
+    const ids = Array.from({ length: 120 }, (_, i) => `many-${i}`)
+    for (const id of ids) {
+      await db
+        .insert(users)
+        .values({ id, name: id, email: `${id}@example.com`, role: 'MEMBER' })
+    }
+    const created = await createPart(lead, {
+      name: 'Big',
+      description: null,
+      generationId: 1,
+      membersList: ids,
+      doubleBoardMembersList: ['member'],
+    })
+    if (!created.ok) throw new Error(created.message)
+    expect(created.data.id).toBeGreaterThan(otherPartId)
+    expect(await memberIds(created.data.id)).toEqual([...ids, 'member'].sort())
   })
 })

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { eq } from 'drizzle-orm'
 import sharp, { type Sharp } from 'sharp'
 import {
@@ -9,19 +10,19 @@ import {
   it,
   vi,
 } from 'vitest'
+// 가짜 @/db가 쓰므로 @/db를 읽는 모듈보다 먼저 불러온다.
+import {
+  emptyTables,
+  failQueries,
+  getTestDb,
+  interleave,
+  rows,
+  takePendingInterleave,
+} from '@/tests/helpers/d1-test-db'
 
-// 이미 버킷에 있는 객체를 한 번 훑는 작업. 임대·이어서 하기·참조 확인은 실제 SQL(PGlite)로, R2는 조건부
+// 이미 버킷에 있는 객체를 한 번 훑는 작업. 임대·이어서 하기·참조 확인은 실제 SQL(로컬 D1)로, R2는 조건부
 // 요청을 흉내 내는 메모리 버킷으로, 이미지는 실제 인코더(sharp)가 만든 파일로 실행한다.
-const testDb = vi.hoisted(() => ({
-  current: null as null | Awaited<
-    ReturnType<typeof import('@/tests/helpers/auth-test-db').getAuthTestDb>
-  >,
-}))
-vi.mock('@/db', () => ({
-  get db() {
-    return testDb.current!.db
-  },
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 vi.mock(
   '@/lib/server/storage/r2',
   async () => (await import('@/tests/helpers/fake-r2')).fakeR2
@@ -65,7 +66,6 @@ import {
   STRIP_METADATA_TASK,
   runStoredImageMaintenance,
 } from '@/lib/server/services/admin/images/maintenance'
-import { getAuthTestDb } from '@/tests/helpers/auth-test-db'
 import { bucket, fakeR2, putObject } from '@/tests/helpers/fake-r2'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -87,14 +87,15 @@ let dirtyJpeg: Buffer
 let cleanPng: Buffer
 let gif: Buffer
 let otherSize: Buffer
+const { db } = await getTestDb()
 let userId = ''
 
 const run = (statement: string, params: unknown[] = []) =>
-  testDb.current!.client.query(statement, params)
+  rows(statement, ...params)
 
 async function taskOf(name: string) {
-  const [task] = await testDb
-    .current!.db.select()
+  const [task] = await db
+    .select()
     .from(maintenanceTasks)
     .where(eq(maintenanceTasks.name, name))
   return task
@@ -110,7 +111,6 @@ const dirty = (size = 8) =>
 const old = { lastModified: ago(30 * DAY) }
 
 beforeAll(async () => {
-  testDb.current = await getAuthTestDb()
   dirtyJpeg = await dirty()
   cleanPng = await picture().png().toBuffer()
   gif = await picture().gif().toBuffer()
@@ -127,11 +127,7 @@ beforeEach(async () => {
   env.siteUrl = 'https://gdgoc.yonsei.ac.kr'
   metadata.override = null
   bucket.clear()
-  const { db, client } = testDb.current!
-  await client.exec(
-    'TRUNCATE "maintenance_tasks", "mcp_image_upload", "announcements", "projects", "sessions", "parts", "generations" CASCADE'
-  )
-  await client.exec('DELETE FROM "user"')
+  await emptyTables()
   const [user] = await db
     .insert(users)
     .values({
@@ -179,8 +175,8 @@ describe('where the maintenance runs', () => {
 describe(STRIP_METADATA_TASK, () => {
   // 이 작업은 쓰이지 않는 사진 삭제가 끝난 뒤에만 시작한다. 나열 호출을 세는 테스트가 이 작업의 호출만 보게 한다.
   beforeEach(async () => {
-    await testDb
-      .current!.db.insert(maintenanceTasks)
+    await db
+      .insert(maintenanceTasks)
       .values({ name: DELETE_ORPHANS_TASK, finishedAt: new Date() })
   })
 
@@ -263,7 +259,7 @@ describe(STRIP_METADATA_TASK, () => {
     const cleaned = bucket.get('projects/dirty.jpg')!
     // 다시 쓴 객체는 방금 바뀐 것이라 최근 객체로 건너뛴다. 오래된 객체로 돌려 실제로 다시 보게 한다.
     cleaned.lastModified = ago(30 * DAY)
-    await testDb.current!.db.delete(maintenanceTasks)
+    await db.delete(maintenanceTasks)
     fakeR2.replaceImage.mockClear()
 
     await runStoredImageMaintenance(new Date())
@@ -465,6 +461,21 @@ describe(STRIP_METADATA_TASK, () => {
     expect(fakeR2.replaceImage).toHaveBeenCalledTimes(5)
   })
 
+  it('does nothing when another process takes the task just before this one', async () => {
+    putObject('projects/a.jpg', dirtyJpeg, old)
+    interleave(/insert into "maintenance_tasks"/, () =>
+      db.insert(maintenanceTasks).values({
+        name: STRIP_METADATA_TASK,
+        leaseUntil: new Date(Date.now() + 60 * MINUTE),
+      })
+    )
+
+    await runStoredImageMaintenance(new Date())
+
+    expect(takePendingInterleave()).toBe(false)
+    expect(fakeR2.replaceImage).not.toHaveBeenCalled()
+  })
+
   it('stops when another process took over an expired lease', async () => {
     for (let index = 0; index < 25; index += 1) {
       putObject(
@@ -477,8 +488,8 @@ describe(STRIP_METADATA_TASK, () => {
     fakeR2.listImages.mockImplementationOnce(async (...args) => {
       const page = await list(...args)
       // 첫 묶음을 처리하는 동안 임대가 끝나 다른 프로세스가 잡았다.
-      await testDb
-        .current!.db.update(maintenanceTasks)
+      await db
+        .update(maintenanceTasks)
         .set({ leaseUntil: new Date(Date.now() + 60 * MINUTE) })
         .where(eq(maintenanceTasks.name, STRIP_METADATA_TASK))
       return page
@@ -551,16 +562,16 @@ describe(DELETE_ORPHANS_TASK, () => {
   /** 다른 회원이 쓰고 있는 사진 하나. 이 DB가 이 버킷의 주인이라는 근거가 된다. */
   async function useOnePhoto() {
     putObject(`users/${userId}/mine.png`, cleanPng, veryOld)
-    await testDb
-      .current!.db.update(users)
+    await db
+      .update(users)
       .set({ image: url(`users/${userId}/mine.png`) })
       .where(eq(users.id, userId))
   }
 
   /** 메타데이터 작업을 끝난 것으로 둔다. 나열 호출을 세는 테스트가 이 작업의 호출만 보게 한다. */
   const stripAlreadyDone = () =>
-    testDb
-      .current!.db.insert(maintenanceTasks)
+    db
+      .insert(maintenanceTasks)
       .values({ name: STRIP_METADATA_TASK, finishedAt: new Date() })
 
   it('deletes old profile photos that nothing uses and keeps everything else', async () => {
@@ -573,14 +584,14 @@ describe(DELETE_ORPHANS_TASK, () => {
     })
     // 닫히지 않은 업로드 기록이 있는 사진.
     putObject('users/m2/open.png', cleanPng, veryOld)
-    await testDb.current!.db.insert(mcpImageUpload).values({
+    await db.insert(mcpImageUpload).values({
       kind: 'web',
       objectKey: 'users/m2/open.png',
       expiresAt: new Date(Date.now() + DAY),
     })
     // 닫힌 기록은 막지 않는다.
     putObject('users/m2/settled.png', cleanPng, veryOld)
-    await testDb.current!.db.insert(mcpImageUpload).values({
+    await db.insert(mcpImageUpload).values({
       kind: 'web',
       objectKey: 'users/m2/settled.png',
       expiresAt: ago(20 * DAY),
@@ -589,7 +600,7 @@ describe(DELETE_ORPHANS_TASK, () => {
     // 공지 본문에만 적힌 사진도 쓰이는 것이다.
     putObject('users/m3/in-notice.png', cleanPng, veryOld)
     await run(
-      `INSERT INTO "announcements" ("title", "body") VALUES ('N', $1)`,
+      `INSERT INTO "announcements" ("id", "title", "body") VALUES (lower(hex(randomblob(16))), 'N', ?1)`,
       [`![photo](${url('users/m3/in-notice.png')})`]
     )
     // 프로젝트와 세션 이미지는 세기만 한다.
@@ -627,22 +638,14 @@ describe(DELETE_ORPHANS_TASK, () => {
     await useOnePhoto()
     putObject('users/gone-member/phone.jpg', dirtyJpeg, veryOld)
     putObject('projects/kept.jpg', dirtyJpeg, veryOld)
-    const { client } = testDb.current!
-    const query = client.query.bind(client)
-    const failing = vi
-      .spyOn(client, 'query')
-      .mockImplementation((statement: string, ...rest: unknown[]) =>
-        statement.includes('removed(key)')
-          ? Promise.reject(new Error('db down'))
-          : (query as (...args: unknown[]) => never)(statement, ...rest)
-      )
+    const recover = failQueries(/as removed/)
     const startedAt = new Date()
 
     // 첫날은 참조를 읽지 못해 지우지 못했다. 그날은 다시 쓰지도 않는다.
     await runStoredImageMaintenance(startedAt)
     expect(fakeR2.replaceImage).not.toHaveBeenCalled()
 
-    failing.mockRestore()
+    recover()
     await runStoredImageMaintenance(new Date(startedAt.getTime() + DAY))
 
     expect(bucket.has('users/gone-member/phone.jpg')).toBe(false)
@@ -668,15 +671,7 @@ describe(DELETE_ORPHANS_TASK, () => {
   it('deletes nothing when the references cannot be checked, and runs again later', async () => {
     await useOnePhoto()
     putObject('users/gone-member/old.png', cleanPng, veryOld)
-    const { client } = testDb.current!
-    const query = client.query.bind(client)
-    const failing = vi
-      .spyOn(client, 'query')
-      .mockImplementation((statement: string, ...rest: unknown[]) =>
-        statement.includes('removed(key)')
-          ? Promise.reject(new Error('db down'))
-          : (query as (...args: unknown[]) => never)(statement, ...rest)
-      )
+    const recover = failQueries(/as removed/)
     const startedAt = new Date()
 
     await runStoredImageMaintenance(startedAt)
@@ -684,7 +679,7 @@ describe(DELETE_ORPHANS_TASK, () => {
     expect(fakeR2.deleteImage).not.toHaveBeenCalled()
     expect((await taskOf(DELETE_ORPHANS_TASK))!.finishedAt).toBeNull()
 
-    failing.mockRestore()
+    recover()
     await runStoredImageMaintenance(new Date(startedAt.getTime() + DAY))
 
     expect(bucket.has('users/gone-member/old.png')).toBe(false)
@@ -704,7 +699,7 @@ describe(DELETE_ORPHANS_TASK, () => {
       // 1~3번째는 세는 단계(projects, sessions, users), 4번째가 지우는 단계다.
       if (listed === 4) {
         await run(
-          `INSERT INTO "announcements" ("title", "body") VALUES ('N', $1)`,
+          `INSERT INTO "announcements" ("id", "title", "body") VALUES (lower(hex(randomblob(16))), 'N', ?1)`,
           [url('users/m9/late.png')]
         )
       }

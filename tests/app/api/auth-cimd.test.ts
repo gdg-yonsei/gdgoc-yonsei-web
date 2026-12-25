@@ -1,14 +1,16 @@
+// @vitest-environment node
 /** CIMD(Client ID Metadata Document) 클라이언트의 문서가 바뀔 때 동의·토큰이 어떻게 되는지 확인한다. */
 import { eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { oauthConsent, oauthRefreshToken } from '@/db/schema/oauth'
-import { getAuthTestDb, signInTestUser } from '@/tests/helpers/auth-test-db'
+import { signInTestUser } from '@/tests/helpers/auth-test-db'
+import { getTestDb } from '@/tests/helpers/d1-test-db'
 
 const { documents } = vi.hoisted(() => ({
   documents: new Map<string, Record<string, unknown>>(),
 }))
 
-vi.mock('@/db', async () => ({ db: (await getAuthTestDb()).db }))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 // 문서를 매번 다시 받게 해 변경이 바로 반영되게 한다.
 vi.mock('@better-auth/cimd/node', () => ({
   fetchClientMetadataResource: (url: string) => {
@@ -34,7 +36,7 @@ vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockOffset)
 
 // DB에 마이그레이션을 적용하고 인증 모듈을 읽는 데 몇 초가 걸린다. 첫 테스트의 제한 시간에 넣지 않는다.
 beforeAll(async () => {
-  await getAuthTestDb()
+  await getTestDb()
   await import('@/app/api/auth/[...all]/route')
 }, 60_000)
 
@@ -103,7 +105,7 @@ function publish(redirectUris: string[], clientId = CLIENT_ID) {
 }
 
 async function grants(userId: string) {
-  const { db } = await getAuthTestDb()
+  const { db } = await getTestDb()
   const [consents, tokens] = await Promise.all([
     db.select().from(oauthConsent).where(eq(oauthConsent.userId, userId)),
     db

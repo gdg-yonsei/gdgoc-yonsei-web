@@ -8,6 +8,9 @@ import { usersToParts } from '@/db/schema/users-to-parts'
 import { parts } from '@/db/schema/parts'
 import { generations } from '@/db/schema/generations'
 
+// SQLite는 내림차순에서 NULL을 끝에 둔다.
+const latestGeneration = sql`${generations.id} desc nulls first`
+
 // 대표 소속은 선택한 generationId, 없으면 최신 기수다. Better Auth ID는 임의 문자열이므로 UUID 검증하지 않는다.
 export const getMember = cache(
   async (userId: string, generationId?: number | null) => {
@@ -46,8 +49,8 @@ export const getMember = cache(
           ? desc(
               sql<number>`CASE WHEN ${generations.id} = ${generationId} THEN 1 ELSE 0 END`
             )
-          : desc(generations.id),
-        desc(generations.id),
+          : latestGeneration,
+        latestGeneration,
         desc(parts.id),
         desc(users.updatedAt)
       )

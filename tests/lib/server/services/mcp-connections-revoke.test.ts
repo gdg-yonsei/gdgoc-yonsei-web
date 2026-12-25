@@ -1,21 +1,25 @@
-/** 연결 해제가 실제 Better Auth가 저장한 인가 코드를 지우는지 메모리 Postgres로 확인한다. */
+// @vitest-environment node
+/** 연결 해제가 실제 Better Auth가 저장한 인가 코드를 지우는지 로컬 D1로 확인한다. */
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { oauthConsent } from '@/db/schema/oauth'
 import { verification } from '@/db/schema/verification-tokens'
+import { signInTestUser } from '@/tests/helpers/auth-test-db'
 import {
-  getAuthTestDb,
+  getTestDb,
+  interleave,
   queryLog,
-  signInTestUser,
-} from '@/tests/helpers/auth-test-db'
+  takePendingInterleave,
+} from '@/tests/helpers/d1-test-db'
 
-vi.mock('@/db', async () => ({ db: (await getAuthTestDb()).db }))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
 const ORIGIN = 'http://localhost:3000'
 const REDIRECT_URI = 'https://client.example/callback'
 
 // DB에 마이그레이션을 적용하고 인증 모듈을 읽는 데 몇 초가 걸린다. 첫 테스트의 제한 시간에 넣지 않는다.
 beforeAll(async () => {
-  await getAuthTestDb()
+  await getTestDb()
   await import('@/app/api/auth/[...all]/route')
 }, 60_000)
 
@@ -66,7 +70,7 @@ async function issueCode(cookie: string, clientId: string, state: string) {
 }
 
 async function codeStates(): Promise<string[]> {
-  const { db } = await getAuthTestDb()
+  const { db } = await getTestDb()
   const rows = await db.select({ value: verification.value }).from(verification)
   return rows
     .map(({ value }) => {
@@ -88,7 +92,7 @@ async function codeStates(): Promise<string[]> {
 
 describe('revokeMcpConnection with stored authorization codes', () => {
   it('deletes only this member’s codes for this client without reading the table into memory', async () => {
-    const { db } = await getAuthTestDb()
+    const { db } = await getTestDb()
     const { revokeMcpConnection } =
       await import('@/lib/server/services/admin/mcp-connections')
     const me = await signInTestUser('MEMBER')
@@ -162,5 +166,30 @@ describe('listMcpConnections', () => {
         },
       ],
     })
+  })
+
+  it('answers NOT_FOUND when another tab revokes the connection just before', async () => {
+    const { db } = await getTestDb()
+    const { revokeMcpConnection } =
+      await import('@/lib/server/services/admin/mcp-connections')
+    const me = await signInTestUser('MEMBER')
+    const clientId = await register()
+    await issueCode(me.cookie, clientId, 'raced')
+    const revoke = () =>
+      revokeMcpConnection(
+        { userId: me.userId, role: 'MEMBER', scopes: 'session', via: 'web' },
+        clientId
+      )
+    interleave(/delete from "oauth_consent"/, () =>
+      db.delete(oauthConsent).where(eq(oauthConsent.clientId, clientId))
+    )
+
+    await expect(revoke()).resolves.toMatchObject({
+      ok: false,
+      code: 'NOT_FOUND',
+    })
+    expect(takePendingInterleave()).toBe(false)
+    // 되돌려진 batch는 인가 코드와 등록도 건드리지 않는다.
+    expect(await codeStates()).toContain('raced')
   })
 })

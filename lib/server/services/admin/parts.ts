@@ -1,8 +1,16 @@
 import 'server-only'
 
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import type { z } from 'zod'
 import { db } from '@/db'
+import {
+  guard,
+  inList,
+  insertAll,
+  isGuardFailure,
+  runBatch,
+  type Statement,
+} from '@/db/batch'
 import { parts } from '@/db/schema/parts'
 import { users } from '@/db/schema/users'
 import { usersToParts } from '@/db/schema/users-to-parts'
@@ -19,7 +27,7 @@ import { withDbErrors } from '@/lib/server/services/admin/db-errors'
 import {
   authorize,
   authorizeRole,
-  canAccessGeneration,
+  belongsToGeneration,
   canNonLeadAddToPart,
   loadAccessibleGenerations,
 } from '@/lib/server/services/admin/authorize'
@@ -51,8 +59,6 @@ type PartMembership = {
   userId: string
   userType: 'Core' | 'Primary' | 'Secondary'
 }
-
-type MembershipWriter = Pick<typeof db, 'insert'>
 
 const MEMBER_NOT_APPROVED = 'Only approved members can be added to a part.'
 const MEMBER_OUTSIDE_GENERATIONS =
@@ -114,7 +120,7 @@ async function approveMemberships(
   if (addedIds.length === 0) return ok(memberships)
 
   const candidates = await db.query.users.findMany({
-    where: inArray(users.id, addedIds),
+    where: inList(users.id, addedIds),
     columns: { id: true, role: true },
     with: {
       usersToParts: {
@@ -151,17 +157,18 @@ async function approveMemberships(
   return ok(memberships)
 }
 
-// users_to_parts insert는 여기서만 한다. approveMemberships가 통과시킨 행만 넘긴다.
-async function insertMemberships(
-  tx: MembershipWriter,
-  partId: number,
+// users_to_parts insert는 여기서만 만든다. approveMemberships가 통과시킨 행만 넘긴다.
+function membershipInserts(
+  partId: number | SQL<number>,
   memberships: readonly PartMembership[]
-) {
-  if (memberships.length > 0) {
-    await tx
-      .insert(usersToParts)
-      .values(memberships.map((membership) => ({ ...membership, partId })))
-  }
+): Statement[] {
+  return insertAll(
+    usersToParts,
+    memberships.map((membership) => ({
+      ...membership,
+      partId: partId as number,
+    }))
+  )
 }
 
 export async function listParts(
@@ -269,26 +276,23 @@ export async function createPart(
     const generation = await getGenerationNameById(generationId)
 
     // 파트 행과 구성원 소속은 함께 저장되거나 함께 실패해야 한다.
-    const createdPart = await db.transaction(async (tx) => {
-      const created = (
-        await tx
-          .insert(parts)
-          .values({
-            name,
-            description,
-            generationsId: generationId,
-            displayOrder: displayOrder ?? 10,
-          })
-          .returning({ id: parts.id })
-      )[0]
-
-      if (!created) {
-        throw new Error('Failed to create part')
-      }
-
-      await insertMemberships(tx, created.id, memberships.data)
-      return created
-    })
+    // 새 ID는 batch 안에서만 알 수 있다. AUTOINCREMENT라 방금 넣은 행의 ID가 가장 크다.
+    const [[createdPart]] = await db.batch([
+      db
+        .insert(parts)
+        .values({
+          name,
+          description,
+          generationsId: generationId,
+          displayOrder: displayOrder ?? 10,
+        })
+        .returning({ id: parts.id }),
+      ...membershipInserts(
+        sql<number>`(select max(${parts.id}) from ${parts})`,
+        memberships.data
+      ),
+    ])
+    if (!createdPart) throw new Error('Failed to create part')
 
     invalidatePartPublicCache(generation?.name ? [generation.name] : [])
 
@@ -359,44 +363,57 @@ export async function updatePart(
       const previousGenerationName = await getGenerationNameForPartId(partId)
       const nextGeneration = await getGenerationNameById(generationId)
 
-      const saved = await db.transaction(async (tx) => {
-        const [locked] = await tx
+      // `version`은 `savedVersionKey`가 만든 글자여야 한다. 다른 표기는 읽은 버전으로 보지 않는다.
+      const readAt =
+        version === savedVersionKey(null) ? null : Date.parse(String(version))
+      if (
+        readAt !== null &&
+        (Number.isNaN(readAt) || savedVersionKey(new Date(readAt)) !== version)
+      ) {
+        return fail('CONFLICT', CHANGED_SINCE_READ)
+      }
+
+      const unchanged = sql`exists (
+        select 1 from ${parts} where ${parts.id} = ${partId} and ${parts.updatedAt} is ${readAt}
+      )`
+      try {
+        await runBatch([
+          guard(unchanged),
+          // 위의 권한 확인 뒤에 요청자가 이 기수에서 빠졌을 수 있다.
+          ...(actor.role === 'LEAD'
+            ? []
+            : [guard(belongsToGeneration(actor.userId, generationId))]),
+          db
+            .update(parts)
+            .set({
+              name,
+              description: description,
+              generationsId: generationId,
+              ...(displayOrder === undefined ? {} : { displayOrder }),
+              updatedAt: new Date(),
+            })
+            .where(eq(parts.id, partId)),
+          db
+            .delete(usersToParts)
+            .where(
+              and(
+                eq(usersToParts.partId, partId),
+                inArray(usersToParts.userType, ['Primary', 'Secondary'])
+              )
+            ),
+          ...membershipInserts(partId, memberships.data),
+        ])
+      } catch (error) {
+        if (!isGuardFailure(error)) throw error
+        const [now] = await db
           .select({ updatedAt: parts.updatedAt })
           .from(parts)
           .where(eq(parts.id, partId))
-          .for('update')
-        if (!locked) return fail('NOT_FOUND', NOT_FOUND)
-        if (savedVersionKey(locked.updatedAt) !== version) {
-          return fail('CONFLICT', CHANGED_SINCE_READ)
-        }
-        // 위의 권한 확인 뒤에 요청자가 이 기수에서 빠졌을 수 있다.
-        if (!(await canAccessGeneration(actor, generationId, tx))) {
-          return fail('FORBIDDEN', GENERATION_DENIED)
-        }
-
-        await tx
-          .update(parts)
-          .set({
-            name,
-            description: description,
-            generationsId: generationId,
-            ...(displayOrder === undefined ? {} : { displayOrder }),
-            updatedAt: new Date(),
-          })
-          .where(eq(parts.id, partId))
-        await tx
-          .delete(usersToParts)
-          .where(
-            and(
-              eq(usersToParts.partId, partId),
-              inArray(usersToParts.userType, ['Primary', 'Secondary'])
-            )
-          )
-
-        await insertMemberships(tx, partId, memberships.data)
-        return ok(undefined)
-      })
-      if (!saved.ok) return saved
+        if (!now) return fail('NOT_FOUND', NOT_FOUND)
+        return savedVersionKey(now.updatedAt) === version
+          ? fail('FORBIDDEN', GENERATION_DENIED)
+          : fail('CONFLICT', CHANGED_SINCE_READ)
+      }
 
       invalidatePartPublicCache(
         uniqueStrings([previousGenerationName, nextGeneration?.name])

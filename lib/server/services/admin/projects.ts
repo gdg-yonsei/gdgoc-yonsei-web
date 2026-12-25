@@ -3,20 +3,17 @@ import 'server-only'
 import { eq } from 'drizzle-orm'
 import type { z } from 'zod'
 import { db } from '@/db'
+import { guard, insertAll, isGuardFailure, runBatch } from '@/db/batch'
 import { projects } from '@/db/schema/projects'
 import { usersToProjects } from '@/db/schema/users-to-projects'
-import {
-  insertRowsIfAny,
-  replaceRelationRows,
-  stripHtmlCharacters,
-} from '@/lib/server/services/admin/shared'
+import { stripHtmlCharacters } from '@/lib/server/services/admin/shared'
 import { findReferencedImageKeys } from '@/lib/server/storage/image-references'
 import { deleteRemovedImages } from '@/lib/server/storage/r2'
 import {
   IMAGES_CHANGED,
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
-  imagesChanged,
+  imagesUnchanged,
   storedImage,
 } from '@/lib/server/services/admin/images/shared'
 import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
@@ -46,7 +43,7 @@ import {
   getGenerationNameById,
   getProjectCacheContext,
 } from '@/lib/server/services/admin/cache-context'
-import { syncProjectTags } from '@/lib/server/services/admin/project-tags'
+import { projectTagStatements } from '@/lib/server/services/admin/project-tags'
 import { projectValidation } from '@/lib/validations/project'
 
 export type ProjectInput = z.input<typeof projectValidation>
@@ -203,49 +200,33 @@ export async function createProject(
     storedImage(stored.data, image)
   )
 
-  let projectId = ''
   return withDbErrors('admin.projects.create', async () => {
     const nextGeneration = await getGenerationNameById(Number(generationId))
 
     // 프로젝트 행, 참가자, 태그는 함께 저장되거나 함께 실패해야 한다.
-    const createdProject = await db.transaction(async (tx) => {
-      const created = (
-        await tx
-          .insert(projects)
-          .values({
-            name,
-            nameKo,
-            description,
-            descriptionKo,
-            authorId: actor.userId,
-            generationId: Number(generationId),
-            images: contentImages,
-            mainImage,
-            content: stripHtmlCharacters(content),
-            contentKo: stripHtmlCharacters(contentKo),
-            repoUrl,
-            demoUrl,
-          })
-          .returning({ id: projects.id })
-      )[0]
-      if (!created) return undefined
-
-      await insertRowsIfAny(
-        participants.map((participant) => ({
-          projectId: created.id,
-          userId: participant,
-        })),
-        (rows) => tx.insert(usersToProjects).values(rows)
-      )
-      await syncProjectTags(created.id, tags, tx)
-      return created
-    })
-
-    if (!createdProject) {
-      return fail('INTERNAL', 'Failed to create project')
-    }
-
-    projectId = createdProject.id
+    const projectId = crypto.randomUUID()
+    await runBatch([
+      db.insert(projects).values({
+        id: projectId,
+        name,
+        nameKo,
+        description,
+        descriptionKo,
+        authorId: actor.userId,
+        generationId: Number(generationId),
+        images: contentImages,
+        mainImage,
+        content: stripHtmlCharacters(content),
+        contentKo: stripHtmlCharacters(contentKo),
+        repoUrl,
+        demoUrl,
+      }),
+      ...insertAll(
+        usersToProjects,
+        participants.map((userId) => ({ projectId, userId }))
+      ),
+      ...(await projectTagStatements(projectId, tags)),
+    ])
 
     invalidateProjectPublicCache({
       projectId,
@@ -342,52 +323,43 @@ export async function updateProject(
     async () => {
       const previousProject = await getProjectCacheContext(projectId)
 
-      const denied = await db.transaction(async (tx) => {
-        const [current] = await tx
-          .select({ images: projects.images, mainImage: projects.mainImage })
-          .from(projects)
-          .where(eq(projects.id, projectId))
-          .for('update')
-        if (!current) return fail('NOT_FOUND', NOT_FOUND)
-        if (imagesChanged(existingProject, current)) {
-          return fail('CONFLICT', IMAGES_CHANGED)
-        }
+      try {
+        await runBatch([
+          guard(imagesUnchanged(projects, projectId, existingProject)),
+          db
+            .update(projects)
+            .set({
+              name,
+              nameKo,
+              description,
+              descriptionKo,
+              content: stripHtmlCharacters(content),
+              contentKo: stripHtmlCharacters(contentKo),
+              images: contentImages,
+              mainImage,
+              generationId: Number(generationId),
+              repoUrl,
+              demoUrl,
+              updatedAt: new Date(),
+            })
+            .where(eq(projects.id, projectId)),
+          db
+            .delete(usersToProjects)
+            .where(eq(usersToProjects.projectId, projectId)),
+          ...insertAll(
+            usersToProjects,
+            participants.map((userId) => ({ projectId, userId }))
+          ),
+          ...(await projectTagStatements(projectId, tags)),
+        ])
+      } catch (error) {
+        if (!isGuardFailure(error)) throw error
+        return (await db.$count(projects, eq(projects.id, projectId))) > 0
+          ? fail('CONFLICT', IMAGES_CHANGED)
+          : fail('NOT_FOUND', NOT_FOUND)
+      }
 
-        await tx
-          .update(projects)
-          .set({
-            name,
-            nameKo,
-            description,
-            descriptionKo,
-            content: stripHtmlCharacters(content),
-            contentKo: stripHtmlCharacters(contentKo),
-            images: contentImages,
-            mainImage,
-            generationId: Number(generationId),
-            repoUrl,
-            demoUrl,
-            updatedAt: new Date(),
-          })
-          .where(eq(projects.id, projectId))
-
-        await replaceRelationRows({
-          deleteRows: () =>
-            tx
-              .delete(usersToProjects)
-              .where(eq(usersToProjects.projectId, projectId)),
-          rows: participants.map((user) => ({
-            projectId,
-            userId: user,
-          })),
-          insertRows: (rows) => tx.insert(usersToProjects).values(rows),
-        })
-        await syncProjectTags(projectId, tags, tx)
-        return null
-      })
-      if (denied) return denied
-
-      // R2는 트랜잭션에 묶을 수 없으므로 커밋이 끝난 뒤 지운다. 실패해도 쓰지 않는
+      // R2는 DB 쓰기와 묶을 수 없으므로 저장이 끝난 뒤 지운다. 실패해도 쓰지 않는
       // 이미지가 남을 뿐이라 수정은 성공으로 처리한다.
       await deleteRemovedImages({
         previousImages: existingProject.images,

@@ -125,7 +125,7 @@ export const auth = betterAuth({
     '/oauth2/delete-consent',
   ],
   database: drizzleAdapter(db, {
-    provider: 'pg',
+    provider: 'sqlite',
     schema: {
       user: users,
       session: authSessions,

@@ -1,39 +1,41 @@
+// @vitest-environment node
 import { readFile } from 'node:fs/promises'
-import { describe, expect, it } from 'vitest'
-import { createAnalyticsTestDb } from '@/tests/helpers/analytics-test-db'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { openArchivedPostgres } from '@/tests/helpers/postgres-archive-db'
+import { insertSession } from '@/tests/helpers/analytics-fixtures'
+import { getTestDb, rows as d1Rows } from '@/tests/helpers/d1-test-db'
 
-describe('analytics migration', () => {
-  it('creates the three analytics tables with cascading deletes', async () => {
-    const { client } = await createAnalyticsTestDb()
-    const tables = await client.query<{ table_name: string }>(
-      `select table_name from information_schema.tables
-       where table_name like 'analytics_%' order by table_name`
-    )
-    expect(tables.rows.map((row) => row.table_name)).toEqual([
-      'analytics_events',
-      'analytics_page_views',
-      'analytics_sessions',
-    ])
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
-    await client.exec(`
-      insert into analytics_sessions (id, "visitorId", "startedAt", "lastSeenAt", "isNewVisitor", "isInternal",
-        "landingPath", channel, "deviceType", browser, os, country)
-      values ('0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e11', '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d22', now(), now(),
-        true, false, '/ko', 'Direct', 'desktop', 'Chrome', 'macOS', 'KR');
-      insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale)
-      values ('9f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e33', '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e11',
-        '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d22', now(), 1, '/ko', 'ko');
-      delete from analytics_sessions;
-    `)
-    const remaining = await client.query<{ count: number }>(
-      'select count(*)::int as count from analytics_page_views'
-    )
-    expect(remaining.rows[0]?.count).toBe(0)
+describe('analytics tables', () => {
+  it('deletes the views and events of a deleted session', async () => {
+    await insertSession({
+      id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e11',
+      visitorId: '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d22',
+      startedAt: '2026-10-05 01:00:00',
+      events: [{ name: 'cta', at: '2026-10-05 01:01:00' }],
+    })
+    expect(await d1Rows('select id from analytics_events')).toHaveLength(1)
+
+    await d1Rows('delete from analytics_sessions')
+
+    expect(await d1Rows('select id from analytics_page_views')).toEqual([])
+    expect(await d1Rows('select id from analytics_events')).toEqual([])
+  })
+})
+
+// 운영 Postgres에 이미 적용된 마이그레이션이다. 데이터를 옮길 원본이 이 결과를 따른다.
+describe('archived analytics migration 0041', () => {
+  let client: Awaited<ReturnType<typeof openArchivedPostgres>>
+  beforeAll(async () => {
+    client = await openArchivedPostgres()
+  }, 60_000)
+  afterEach(async () => {
+    await client.exec('truncate analytics_sessions restart identity cascade')
   })
 
   // 세션당 조회 상한이 없던 때 한 세션에 쌓을 수 있던 양이다. 실패하면 배포가 멈춘다.
   it('renumbers a session with more repeated views than a smallint can count', async () => {
-    const { client } = await createAnalyticsTestDb()
     const session = '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e11'
     await client.exec(`
       drop index "analytics_page_views_sessionId_sequence_key";
@@ -46,7 +48,10 @@ describe('analytics migration', () => {
       from generate_series(0, 30000) as n;
     `)
     await client.exec(
-      await readFile('drizzle/0041_analytics_unique_sequence.sql', 'utf8')
+      await readFile(
+        'drizzle/postgres-archive/0041_analytics_unique_sequence.sql',
+        'utf8'
+      )
     )
     const { rows } = await client.query(
       'select count(*)::int as views, count(distinct sequence)::int as numbers from analytics_page_views'
@@ -55,7 +60,6 @@ describe('analytics migration', () => {
   }, 30_000)
 
   it('renumbers repeated page views and masks contact links left by older code', async () => {
-    const { client } = await createAnalyticsTestDb()
     const session = '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e11'
     const other = '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e12'
     const visitor = '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d22'
@@ -85,7 +89,10 @@ describe('analytics migration', () => {
     `)
 
     await client.exec(
-      await readFile('drizzle/0041_analytics_unique_sequence.sql', 'utf8')
+      await readFile(
+        'drizzle/postgres-archive/0041_analytics_unique_sequence.sql',
+        'utf8'
+      )
     )
 
     const views = await client.query(

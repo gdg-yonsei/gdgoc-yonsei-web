@@ -2,7 +2,7 @@
 // 기수 범위까지 한 번에 판정하는 진입점은 authorize-access.ts의 authorizeAccess다.
 import 'server-only'
 
-import { desc, eq } from 'drizzle-orm'
+import { desc, eq, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/db'
 import { generations } from '@/db/schema/generations'
 import { parts } from '@/db/schema/parts'
@@ -102,24 +102,18 @@ export function authorizeRole(
   return ok(undefined)
 }
 
-type Reader = Pick<typeof db, 'select' | 'selectDistinct'>
-
-/**
- * LEAD 는 전 기수, 그 외는 자신이 속한 파트의 기수만 접근할 수 있다.
- * 트랜잭션 안에서 다시 확인할 때는 그 트랜잭션을 `reader`로 넘긴다.
- */
+/** LEAD 는 전 기수, 그 외는 자신이 속한 파트의 기수만 접근할 수 있다. */
 export async function loadAccessibleGenerations(
-  actor: Pick<Actor, 'userId' | 'role'>,
-  reader: Reader = db
+  actor: Pick<Actor, 'userId' | 'role'>
 ): Promise<{ id: number; name: string }[]> {
   if (actor.role === 'LEAD') {
-    return reader
+    return db
       .select({ id: generations.id, name: generations.name })
       .from(generations)
       .orderBy(desc(generations.id))
   }
 
-  return reader
+  return db
     .selectDistinct({ id: generations.id, name: generations.name })
     .from(usersToParts)
     .innerJoin(parts, eq(usersToParts.partId, parts.id))
@@ -131,13 +125,20 @@ export async function loadAccessibleGenerations(
 /** 해당 기수의 데이터를 다룰 수 있는지. LEAD는 모든 기수, 그 외는 자신이 속한 기수만. */
 export async function canAccessGeneration(
   actor: Pick<Actor, 'userId' | 'role'>,
-  generationId: number | null | undefined,
-  reader: Reader = db
+  generationId: number | null | undefined
 ): Promise<boolean> {
   if (actor.role === 'LEAD') return true
   if (!generationId) return false
-  const accessible = await loadAccessibleGenerations(actor, reader)
+  const accessible = await loadAccessibleGenerations(actor)
   return accessible.some((generation) => generation.id === generationId)
+}
+
+/** 사용자가 그 기수의 파트에 속하는지 묻는 조건. 쓰는 순간에 권한을 다시 확인하는 `guard`에 넣는다. */
+export function belongsToGeneration(userId: string, generationId: number): SQL {
+  return sql`exists (
+    select 1 from ${usersToParts} join ${parts} on ${parts.id} = ${usersToParts.partId}
+    where ${usersToParts.userId} = ${userId} and ${parts.generationsId} = ${generationId}
+  )`
 }
 
 /** CORE 가 고칠 수 있는 대상 역할. 자기와 같거나 높은 역할(CORE, LEAD)은 LEAD 만 고친다. */

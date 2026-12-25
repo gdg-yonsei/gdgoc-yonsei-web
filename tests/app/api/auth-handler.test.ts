@@ -1,12 +1,14 @@
+// @vitest-environment node
 /** `/api/auth` 라우트 핸들러를 메모리 Postgres에 붙여 실제 Better Auth 응답을 확인한다. */
 import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { oauthClient, oauthConsent } from '@/db/schema/oauth'
 import { users } from '@/db/schema/users'
 import { verification } from '@/db/schema/verification-tokens'
-import { getAuthTestDb, signInTestUser } from '@/tests/helpers/auth-test-db'
+import { signInTestUser } from '@/tests/helpers/auth-test-db'
+import { getTestDb } from '@/tests/helpers/d1-test-db'
 
-vi.mock('@/db', async () => ({ db: (await getAuthTestDb()).db }))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
 const ORIGIN = 'http://localhost:3000'
 
@@ -24,7 +26,7 @@ function likeNext(request: Request): Request {
 
 // DB에 마이그레이션을 적용하고 인증 모듈을 읽는 데 몇 초가 걸린다. 첫 테스트의 제한 시간에 넣지 않는다.
 beforeAll(async () => {
-  await getAuthTestDb()
+  await getTestDb()
   await import('@/app/api/auth/[...all]/route')
 }, 60_000)
 
@@ -56,7 +58,7 @@ describe('endpoints the app does not use', () => {
   })
 
   it('does not let a signed-in account write name and image through /update-user', async () => {
-    const { db } = await getAuthTestDb()
+    const { db } = await getTestDb()
     const { userId, cookie } = await signInTestUser('UNVERIFIED')
 
     for (const path of [
@@ -215,7 +217,7 @@ describe('registrations from one address', () => {
 
 describe('request body size', () => {
   it('rejects an oversized body before Better Auth stores it', async () => {
-    const { db } = await getAuthTestDb()
+    const { db } = await getTestDb()
     const before = await db.$count(verification)
 
     const declared = await call(
@@ -355,7 +357,7 @@ describe('consent is bound to the redirect target', () => {
   })
 
   it('asks again before sending a code to another redirect target of the same client', async () => {
-    const { db } = await getAuthTestDb()
+    const { db } = await getTestDb()
     const { cookie } = await signInTestUser('LEAD')
     const trusted = 'https://claude.ai/api/mcp/auth_callback'
     const other = 'https://evil.example/cb'
@@ -480,7 +482,7 @@ describe('MCP actor built from issued access tokens', () => {
   })
 
   it('keeps a token issued before a disconnect dead after the client is connected again', async () => {
-    const { db } = await getAuthTestDb()
+    const { db } = await getTestDb()
     const { actorFromClaims } = await import('@/lib/mcp/actor')
     const { userId, cookie } = await signInTestUser('LEAD')
     const clientId = await register({ redirect_uris: [redirectUri] })

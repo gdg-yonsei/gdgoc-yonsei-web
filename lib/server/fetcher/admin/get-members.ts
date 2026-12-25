@@ -41,7 +41,7 @@ export const getMembers = cache(async (scope: AdminGenerationScope | null) => {
   if (!scope) return []
 
   const rows = await db
-    .selectDistinctOn([users.id, generations.id], {
+    .select({
       id: users.id,
       name: users.name,
       firstName: users.firstName,
@@ -76,7 +76,14 @@ export const getMembers = cache(async (scope: AdminGenerationScope | null) => {
       desc(users.updatedAt)
     )
 
-  return [...rows].sort((left, right) => {
+  // 앞선 행이 그 멤버의 그 기수를 대표한다. SQLite에는 DISTINCT ON이 없어 여기서 고른다.
+  const representatives = new Map<string, (typeof rows)[number]>()
+  for (const row of rows) {
+    const key = `${row.id} ${row.generationId}`
+    if (!representatives.has(key)) representatives.set(key, row)
+  }
+
+  return [...representatives.values()].sort((left, right) => {
     const generationDifference =
       (right.generationId ?? 0) - (left.generationId ?? 0)
     if (generationDifference !== 0) {

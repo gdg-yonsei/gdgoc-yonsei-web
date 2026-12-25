@@ -1,18 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { findAnnouncement, dbTransaction, dbDelete, dbInsert } = vi.hoisted(
-  () => ({
-    findAnnouncement: vi.fn(),
-    dbTransaction: vi.fn(),
-    dbDelete: vi.fn(),
-    dbInsert: vi.fn(),
-  })
-)
+const { findAnnouncement, dbBatch, dbDelete, dbInsert } = vi.hoisted(() => ({
+  findAnnouncement: vi.fn(),
+  dbBatch: vi.fn(),
+  dbDelete: vi.fn(),
+  dbInsert: vi.fn(),
+}))
 
 vi.mock('@/db', () => ({
   db: {
     query: { announcements: { findFirst: findAnnouncement } },
-    transaction: dbTransaction,
+    batch: dbBatch,
     delete: dbDelete,
     insert: dbInsert,
   },
@@ -52,34 +50,31 @@ describe('announcements service', () => {
       await expect(
         deleteAnnouncement(actor, ANNOUNCEMENT_ID)
       ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
-      expect(dbTransaction).not.toHaveBeenCalled()
+      expect(dbBatch).not.toHaveBeenCalled()
       expect(dbDelete).not.toHaveBeenCalled()
     }
   )
 
   it('stores a LEAD announcement and marks it read for the author', async () => {
     const values = vi.fn()
-    const tx = {
-      insert: vi.fn(() => ({
-        values: (row: unknown) => {
-          values(row)
-          return { returning: async () => [{ id: ANNOUNCEMENT_ID }] }
-        },
-      })),
-    }
-    dbTransaction.mockImplementation(async (work) => work(tx))
+    dbInsert.mockReturnValue({ values })
 
-    await expect(
-      createAnnouncement(webActor('LEAD'), validInput)
-    ).resolves.toEqual({ ok: true, data: { id: ANNOUNCEMENT_ID } })
+    const created = await createAnnouncement(webActor('LEAD'), validInput)
+
+    expect(created).toEqual({ ok: true, data: { id: expect.any(String) } })
+    const { id } = (created as { data: { id: string } }).data
     expect(values).toHaveBeenNthCalledWith(1, {
       ...validInput,
+      id,
       authorId: 'user-LEAD',
     })
     expect(values).toHaveBeenNthCalledWith(2, {
-      announcementId: ANNOUNCEMENT_ID,
+      announcementId: id,
       userId: 'user-LEAD',
     })
+    // 둘은 함께 저장되거나 함께 실패한다.
+    expect(dbBatch).toHaveBeenCalledTimes(1)
+    expect(dbBatch.mock.calls[0]![0]).toHaveLength(2)
   })
 
   it('rejects an external button link before touching the database', async () => {
@@ -89,7 +84,7 @@ describe('announcements service', () => {
         ctaHref: 'https://evil.example',
       })
     ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
-    expect(dbTransaction).not.toHaveBeenCalled()
+    expect(dbBatch).not.toHaveBeenCalled()
   })
 
   it('returns NOT_FOUND when marking a malformed id as read', async () => {

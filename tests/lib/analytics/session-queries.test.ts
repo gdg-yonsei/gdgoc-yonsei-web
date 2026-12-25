@@ -1,17 +1,9 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+// 가짜 @/db가 쓰므로 @/db를 읽는 모듈보다 먼저 불러온다.
+import { emptyTables, getTestDb } from '@/tests/helpers/d1-test-db'
 
-const testDb = vi.hoisted(() => ({
-  current: null as null | Awaited<
-    ReturnType<
-      typeof import('@/tests/helpers/analytics-test-db').createAnalyticsTestDb
-    >
-  >,
-}))
-vi.mock('@/db', () => ({
-  get db() {
-    return testDb.current!.db
-  },
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
 import {
   DEFAULT_ANALYTICS_FILTER,
@@ -23,7 +15,6 @@ import {
 } from '@/lib/server/analytics/queries/sessions'
 import { withAnalyticsTimeout } from '@/lib/server/analytics/queries/sql'
 import { insertSession } from '@/tests/helpers/analytics-fixtures'
-import { createAnalyticsTestDb } from '@/tests/helpers/analytics-test-db'
 
 const START = new Date('2026-10-01T00:00:00.000Z')
 const END = new Date('2026-10-08T00:00:00.000Z')
@@ -47,10 +38,9 @@ function run(
 }
 
 beforeEach(async () => {
-  testDb.current = await createAnalyticsTestDb()
-  const client = testDb.current.client
+  await emptyTables()
   // 참여: 2회 조회
-  await insertSession(client, {
+  await insertSession({
     id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e01',
     visitorId: V1,
     startedAt: '2026-10-02 01:00:00',
@@ -67,7 +57,7 @@ beforeEach(async () => {
     ],
   })
   // 이탈: 1회 조회, 5초
-  await insertSession(client, {
+  await insertSession({
     id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e02',
     visitorId: V2,
     startedAt: '2026-10-03 10:00:00',
@@ -76,7 +66,7 @@ beforeEach(async () => {
     ],
   })
   // 참여: CTA 클릭, 재방문
-  await insertSession(client, {
+  await insertSession({
     id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e03',
     visitorId: V1,
     startedAt: '2026-10-05 12:00:00',
@@ -90,7 +80,7 @@ beforeEach(async () => {
     ],
   })
   // 내부 트래픽
-  await insertSession(client, {
+  await insertSession({
     id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e04',
     visitorId: V3,
     startedAt: '2026-10-04 09:00:00',
@@ -104,7 +94,7 @@ beforeEach(async () => {
     ],
   })
   // 기간 밖
-  await insertSession(client, {
+  await insertSession({
     id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e05',
     visitorId: V3,
     startedAt: '2026-09-20 09:00:00',
