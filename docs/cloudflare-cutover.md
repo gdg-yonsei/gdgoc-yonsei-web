@@ -19,19 +19,19 @@
 
 **소유자**는 Cloudflare 계정과 Dokploy 서버의 주인이다. **작업자**는 명령을 실행하는 사람이나 AI다. 승인은 단계마다 그때 따로 받는다.
 
-| 단계                                                 | 실행                                        | 소유자 승인 | 방문자에게 보이는 것                                                     |
-| ---------------------------------------------------- | ------------------------------------------- | ----------- | ------------------------------------------------------------------------ |
-| 1. Auto Deploy 끄기                                  | 소유자(Dokploy 화면)                        | **필요**    | 없음                                                                     |
-| 2. 준비(마이그레이션, 첫 배포, 마지막 Postgres 백업) | 작업자. 첫 DNS 요청과 Dokploy 백업은 소유자 | 첫 배포     | 없음                                                                     |
-| 3. 연습(선택)                                        | 작업자                                      | **필요**    | 없음                                                                     |
-| 4. 쓰기 멈추기                                       | 작업자. 앱 재시작은 소유자                  | **필요**    | 로그인, 관리자 저장, 세션 신청, MCP 쓰기가 안 된다. 공개 페이지는 보인다 |
-| 5. 마지막 복사와 확인                                | 작업자                                      | **필요**    | 4와 같음                                                                 |
-| 6. 새 Worker 버전 배포                               | 작업자                                      | 5에 포함    | 4와 같음                                                                 |
-| 7. 진짜 주소로 마지막 확인                           | 작업자와 소유자(로그인)                     |             | 4와 같음                                                                 |
-| 8. 옛 서버가 Worker로 넘기기                         | 소유자(Traefik), 작업자(확인)               | **필요**    | 쓰기가 다시 된다                                                         |
-| 9. 복사 완료 표시                                    | 작업자                                      | **필요**    | 없음                                                                     |
-| 10. 두 번째 DNS 요청                                 | 소유자 → 학교 정보통신처                    | **필요**    | 없음                                                                     |
-| 11. 머지와 뒷정리                                    | 작업자, 소유자                              | **필요**    | 없음                                                                     |
+| 단계                                      | 실행                               | 소유자 승인 | 방문자에게 보이는 것                                                     |
+| ----------------------------------------- | ---------------------------------- | ----------- | ------------------------------------------------------------------------ |
+| 1. Auto Deploy 끄기                       | 소유자(Dokploy 화면)               | **필요**    | 없음                                                                     |
+| 2. 준비(마이그레이션, 첫 배포, 복원 도구) | 작업자. 첫 DNS 요청은 소유자       | 첫 배포     | 없음                                                                     |
+| 3. 연습(마침)                             | 작업자                             | **필요**    | 없음                                                                     |
+| 4. 쓰기 멈추기                            | 작업자. 앱 재시작은 소유자         | **필요**    | 로그인, 관리자 저장, 세션 신청, MCP 쓰기가 안 된다. 공개 페이지는 보인다 |
+| 5. 마지막 복사와 확인                     | 작업자. Dokploy 백업 실행은 소유자 | **필요**    | 4와 같음                                                                 |
+| 6. 새 Worker 버전 배포                    | 작업자                             | 5에 포함    | 4와 같음                                                                 |
+| 7. 진짜 주소로 마지막 확인                | 작업자와 소유자(로그인)            |             | 4와 같음                                                                 |
+| 8. 옛 서버가 Worker로 넘기기              | 소유자(Traefik), 작업자(확인)      | **필요**    | 쓰기가 다시 된다                                                         |
+| 9. 복사 완료 표시                         | 작업자                             | **필요**    | 없음                                                                     |
+| 10. 두 번째 DNS 요청                      | 소유자 → 학교 정보통신처           | **필요**    | 없음                                                                     |
+| 11. 머지와 뒷정리                         | 작업자, 소유자                     | **필요**    | 없음                                                                     |
 
 ## 1. Auto Deploy 끄기
 
@@ -88,45 +88,38 @@ Custom Hostnames → `gdgoc.yonsei.ac.kr`에서 본다.
 
 확인: 대시보드에서 호스트네임과 인증서가 모두 **Active**다. 7단계와 8단계는 이 상태가 되어야 할 수 있다.
 
-### 2-4. 마지막 Postgres 백업
+### 2-4. 복원 도구와 백업 확인
 
-쓰기를 멈추기 직전(같은 날)에 전체 백업을 뜨고 읽히는지 확인한다. 옮긴 뒤에는 Dokploy의 매일 백업이 새 데이터를 담지 않는다.
+**운영 Postgres의 외부 포트(`129.154.50.184`)는 암호화(TLS)를 지원하지 않는다.** 회원 정보와 토큰이 그대로 인터넷을 지나므로 이 포트로 데이터를
+내려받지 않는다. Dokploy가 비공개 버킷 `gdgoc-yonsei-backup`에 올린 백업을 HTTPS로 받아 이 컴퓨터의 PostgreSQL에 복원하고, 거기서 내보낸다.
 
-1. 소유자가 Dokploy에서 PostgreSQL 백업을 한 번 직접 실행하고, `gdgoc-yonsei-backup`에 오늘 날짜의 파일이 생겼는지, 크기가 전날과 비슷한지 본다.
-2. 작업자가 따로 하나를 뜬다. `pg_dump`는 서버와 같거나 더 새로운 버전이어야 한다.
+- `brew install postgresql@18`. 프로그램은 `/opt/homebrew/opt/postgresql@18/bin`에 있다. 서비스는 켜지 않는다.
+- Dokploy → Official Website → PostgreSQL → Backups의 매일 백업(한국 시간 0시, 30개 보관)이 어제까지 있는지 본다.
 
-```bash
-umask 077
-export POSTGRES_SOURCE_URL='…'      # 셸 기록에 남지 않게 넣는다
-B="$HOME/gdgoc-postgres-last.dump"
-pg_dump --format=custom --file "$B" "$POSTGRES_SOURCE_URL"
-pg_restore --list "$B" | grep -c 'TABLE DATA'      # 옮기는 표만 32개이므로 32 이상
-pg_restore --file /dev/null "$B" && echo 읽힘       # 파일을 끝까지 읽어 본다
-```
+## 3. 연습 (2026-12-26에 마침)
 
-확인: 두 파일이 모두 있고 마지막 명령이 오류 없이 끝난다. 이 명령들은 아직 실행해 보지 않았다(확인 전). 회원 정보가 들어 있으므로 비공개 버킷
-`gdgoc-yonsei-backup`에만 올리고 이 컴퓨터에서는 지운다. **이 확인이 끝나기 전에는 4단계로 가지 않는다.**
+2026-12-26 0시 백업(압축 384KB, 복원하면 12MB)으로 5-2~5-4를 연습 전용 D1에 해 보았다. 표 32개가 모두 같았고, 끝난 뒤 그 D1과 파일을 지웠다.
 
-## 3. 연습 (선택)
+| 단계                               | 걸린 시간 |
+| ---------------------------------- | --------- |
+| 백업 복원                          | 몇 초     |
+| export                             | 5초       |
+| 원격 D1에 넣기(한 파일, 1.6MB)     | 7초       |
+| 원격 D1에 넣기(파일 28개를 하나씩) | 180초     |
+| 원격 D1 덤프                       | 8~9초     |
+| verify                             | 3~5초     |
+| Time Travel로 비우기               | 14초      |
 
-5단계의 5-1~5-4를 `--final` **없이** 그대로 해 보면 실제로 걸리는 시간을 알 수 있다. 쓰기를 멈추지 않고 하면 내보낸 뒤 바뀐 표에서 verify가 다르다고
-하는데, 그것이 정상이다. 진짜 회원 정보를 쓰므로 소유자 승인을 받고, 끝나면 폴더를 지우고 5-1의 방법으로 DB를 다시 비운다.
-
-로컬에서 PostgreSQL 18.7과 만든 데이터(약 108MB, 44만 행. 대부분 방문 분석)로 잰 시간이다. **원격 D1에서 걸리는 시간은 확인 전**이고, 네트워크를 거치므로 더 걸린다.
-
-| 단계                    | 로컬에서 걸린 시간 |
-| ----------------------- | ------------------ |
-| export                  | 7초                |
-| 파일 33개 넣기(로컬 D1) | 44초               |
-| D1 덤프(로컬 D1)        | 20초               |
-| verify                  | 12초               |
+다시 연습할 때는 `gdgoc-yonsei-db`가 아니라 새 D1을 만들어 쓰고 통째로 지운다. Time Travel로 비운 DB는 30일 동안 되돌릴 수 있어 회원 정보가 남는다.
+`--final`은 붙이지 않는다. 진짜 회원 정보를 쓰므로 소유자 승인을 받는다.
 
 ## 4. 쓰기 멈추기 (승인)
 
-공개 페이지는 계속 보이게 두고 Postgres만 읽기 전용으로 바꾼다. 운영 Postgres에 접속하는 방법은 저장소에 없다. 소유자에게 받는다.
+공개 페이지는 계속 보이게 두고 Postgres만 읽기 전용으로 바꾼다. 접속 정보는 Dokploy의 PostgreSQL → Connection에 있다.
+암호화되지 않는 연결이므로 아래처럼 설정을 바꾸는 명령만 보내고 회원 정보는 조회하지 않는다.
 
 ```bash
-export POSTGRES_SOURCE_URL='…'      # 2-4와 같은 값. 셸 기록에 남지 않게 넣는다
+export POSTGRES_SOURCE_URL='…'      # 운영 DB 주소. 셸 기록에 남지 않게 넣는다. 5단계에서는 로컬 주소로 바꾼다
 psql "$POSTGRES_SOURCE_URL" -c 'alter database "<DB 이름>" set default_transaction_read_only = on'
 ```
 
@@ -157,18 +150,37 @@ npx wrangler d1 time-travel restore gdgoc-yonsei-db --bookmark <2-1의 bookmark>
 
 이때부터 6단계까지는 `gdgoc.moveto.kr`을 열지 않는다.
 
-### 5-2. 내보내기와 넣기
+### 5-2. 마지막 백업, 내보내기, 넣기
+
+1. 4단계로 쓰기가 멈춘 **뒤에** Dokploy의 Backups에서 백업을 한 번 직접 실행한다. 이 파일이 옮길 원본이자 마지막 전체 백업이다. 앞서 뜬 백업을 쓰면 그 뒤에 쓴 내용이 빠진다.
+2. 버킷에서 방금 생긴 파일의 이름과 시각을 확인한다. 4단계보다 늦은 시각이어야 한다.
+
+```bash
+npx cf r2 objects list --bucket-name gdgoc-yonsei-backup --prefix official-website-postgresql-awtayt/
+```
+
+3. 받아서 복원하고, 내보내서 넣는다.
 
 ```bash
 umask 077
-D="$HOME/gdgoc-cutover"             # 없는 폴더여야 한다
+W="$HOME/gdgoc-cutover"; mkdir "$W"; D="$W/out"       # 둘 다 없는 폴더여야 한다
+P=/opt/homebrew/opt/postgresql@18/bin; export LC_ALL=en_US.UTF-8
+npx wrangler r2 object get "gdgoc-yonsei-backup/<백업 파일 이름>" --remote --file "$W/backup.sql.gz"
+gunzip "$W/backup.sql.gz"                             # 이름은 .sql이지만 pg_restore용 형식이다
+$P/initdb -D "$W/pg" -U postgres -A trust --encoding=UTF8 --locale=C
+$P/pg_ctl -D "$W/pg" -w -l "$W/pg.log" -o "-c listen_addresses=127.0.0.1 -p 55439 -k $W -c timezone=UTC" start
+export POSTGRES_SOURCE_URL=postgres://postgres@127.0.0.1:55439/postgres
+$P/pg_restore -d "$POSTGRES_SOURCE_URL" --no-owner --no-privileges --exit-on-error "$W/backup.sql"
+
 npx tsx scripts/migrate/postgres-to-d1.ts export "$D"
-for f in "$D"/[0-9]*.sql; do
-  npx wrangler d1 execute gdgoc-yonsei-db --remote --yes --file "$f" || { echo "멈춤: $f"; break; }
-done
+cat "$D"/[0-9]*.sql > "$D/all.sql"                    # 이름 순서가 외래 키 순서다
+npx wrangler d1 execute gdgoc-yonsei-db --remote --yes --file "$D/all.sql"
 ```
 
-파일은 이름 순서대로 넣어야 한다(외래 키). 중간에 실패하면 이어서 하지 말고 5-1부터 다시 한다.
+실패하면 이어서 하지 말고 5-1부터 다시 한다(`$D`는 지우고 다시 만든다).
+
+`booking_requests`는 옮기지 않는다. 같은 Postgres를 쓰던 자동 예약 서비스의 표이고 이 앱은 읽지 않는다. 옛 DB를 지우기 전에 그 서비스를 아직
+쓰는지 소유자에게 확인한다. 그 밖에 D1에 없는 표나 열이 있으면 도구가 멈춘다.
 
 ### 5-3. 덤프
 
@@ -318,7 +330,8 @@ D1에 이 표시가 없으면 Worker는 운영 버킷의 이미지를 지우거�
 ```bash
 npx wrangler d1 execute gdgoc-yonsei-db --remote --yes --file "$D/mark-complete.sql"
 npx wrangler d1 execute gdgoc-yonsei-db --remote --command "select name, datetime(\"finishedAt\" / 1000, 'unixepoch', '+9 hours') from maintenance_tasks where name = 'postgres-copy'"
-rm -r "$D"
+$P/pg_ctl -D "$W/pg" -m fast stop
+rm -r "$W"
 ```
 
 확인: 행이 하나 나온다. 다음 날 Worker 로그에서 `maintenance.` 오류가 없는지 본다.
@@ -382,7 +395,10 @@ npx wrangler d1 time-travel restore gdgoc-yonsei-db --timestamp 2026-01-01T00:00
 
 첫 배포와 연습에서 확인한다:
 
-- 원격 D1에 넣고 덤프하는 시간, Time Travel로 비우기
 - 옛 서버의 Traefik이 진짜 주소로 Worker에 넘기는 것과 방문자 주소
-- 이미지 크기 조절(`/_next/image`), 로그인, 업로드, MCP
-- 실제 운영 데이터로 한 복사
+- Google 로그인, 패스키, 실제 메일 발송, 예약 작업
+
+시험 주소(`gdgoc-preview.moveto.kr`)와 연습에서 확인했다(2026-12-25~26):
+
+- GitHub 로그인, 이미지 크기 조절, 업로드, MCP 연결과 조회, 프로젝트·세션 만들기와 지우기, 가입 승인
+- 실제 운영 데이터로 한 복사와 걸린 시간(3단계), Time Travel로 비우기
