@@ -202,13 +202,6 @@ describe('moving Postgres rows to D1', () => {
     )
     await postgres.exec('drop table extra')
   })
-
-  it('leaves out the table of the booking service, which is not ours', async () => {
-    await postgres.exec('create table booking_requests (id integer)')
-    const names = (await withSource(readTables)).map(({ name }) => name)
-    expect(names).not.toContain('booking_requests')
-    await postgres.exec('drop table booking_requests')
-  })
 })
 
 describe('verifying the move', () => {

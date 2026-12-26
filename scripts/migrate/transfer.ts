@@ -92,9 +92,6 @@ function tablesParentsFirst() {
   return [...ordered]
 }
 
-/** 같은 Postgres를 쓰던 자동 예약 서비스의 표. 이 앱의 것이 아니라 옮기지 않는다. */
-export const FOREIGN_TABLES = ['booking_requests']
-
 /** 원본의 표와 열이 D1 스키마와 정확히 같은지 보고, 열마다 원본 형식을 붙인다. */
 export async function readTables(source: Query): Promise<Table[]> {
   const types = new Map<string, Map<string, string>>()
@@ -138,7 +135,6 @@ export async function readTables(source: Query): Promise<Table[]> {
       ),
     }
   })
-  for (const name of FOREIGN_TABLES) types.delete(name)
   if (types.size > 0) {
     throw new Error(`D1 has no table ${[...types.keys()].join()}`)
   }

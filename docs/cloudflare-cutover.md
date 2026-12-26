@@ -51,7 +51,7 @@ npx wrangler d1 time-travel info gdgoc-yonsei-db      # 빈 DB의 bookmark를 �
 ```
 
 - `--dir drizzle`을 빼면 실패한다. `wrangler d1 migrations apply`는 이 저장소에 wrangler 설정 파일이 없어 쓸 수 없다.
-- 적어 둔 bookmark는 5단계에서 DB를 비우는 데 쓴다. 30일이 지났거나 그 뒤에 마이그레이션을 더 적용했으면 다시 적는다.
+- 적어 둔 bookmark는 5단계에서 DB를 비우는 데 쓴다. 2026-12-26 첫 배포 직전의 값은 `00000002-00000006-0000514d-850739d4b129d462aeec1d5a7421a643`이다. 30일이 지났거나 그 뒤에 마이그레이션을 더 적용했으면 다시 적는다.
 
 ### 2-2. 비밀값과 첫 배포
 
@@ -117,6 +117,7 @@ Custom Hostnames → `gdgoc.yonsei.ac.kr`에서 본다.
 ## 4. 쓰기 멈추기 (승인)
 
 공개 페이지는 계속 보이게 두고 Postgres만 읽기 전용으로 바꾼다. 접속 정보는 Dokploy의 PostgreSQL → Connection에 있다.
+옛 사이트도 이 외부 주소로 DB에 접속한다. 8단계가 끝나기 전에 외부 포트를 닫거나 DB 비밀번호만 바꾸면 사이트가 멈춘다.
 암호화되지 않는 연결이므로 아래처럼 설정을 바꾸는 명령만 보내고 회원 정보는 조회하지 않는다.
 
 ```bash
@@ -180,8 +181,7 @@ npx wrangler d1 execute gdgoc-yonsei-db --remote --yes --file "$D/all.sql"
 
 실패하면 이어서 하지 말고 5-1부터 다시 한다(`$D`는 지우고 다시 만든다).
 
-`booking_requests`는 옮기지 않는다. 같은 Postgres를 쓰던 자동 예약 서비스의 표이고 이 앱은 읽지 않는다. 옛 DB를 지우기 전에 그 서비스를 아직
-쓰는지 소유자에게 확인한다. 그 밖에 D1에 없는 표나 열이 있으면 도구가 멈춘다.
+D1에 없는 표나 열이 원본에 있으면 도구가 멈춘다.
 
 ### 5-3. 덤프
 
