@@ -55,12 +55,13 @@ npx wrangler d1 time-travel info gdgoc-yonsei-db      # 빈 DB의 bookmark를 �
 
 ### 2-2. 비밀값과 첫 배포
 
-비밀값의 이름은 `cloudflare.config.ts`의 `bindings.secret()` 목록이다: `BETTER_AUTH_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`,
-`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `R2_ACCESS_KEY`, `R2_SECRET_KEY`, `RESEND_API_KEY`, `GSC_CLIENT_EMAIL`, `GSC_PRIVATE_KEY`, `GSC_SITE_URL`.
+비밀값의 이름은 `cloudflare.config.ts`의 `bindings.secret()` 목록 8개다: `BETTER_AUTH_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`,
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `R2_ACCESS_KEY`, `R2_SECRET_KEY`, `RESEND_API_KEY`. 값은 Dokploy의 Next.js 앱 환경 변수에 있다.
+Search Console의 `GSC_*`는 옛 서버에도 없었다. 쓸 때 [`architecture/analytics.md`](./architecture/analytics.md)대로 더한다.
 
 - **`BETTER_AUTH_SECRET`은 옛 서버와 같은 값이어야 한다.** 다르면 모두 로그아웃되고, 옮긴 MCP 서명 키를 읽지 못한다.
 - 나중에 값을 바꿀 때는 `npx wrangler secret put <이름> --name gdgoc-yonsei-web`.
-- 비밀값을 저장소 밖의 JSON 파일에 모아 첫 배포 때 함께 넣는다. 11개 중 하나라도 없으면 배포가 거절된다. 끝나면 파일을 지운다.
+- 비밀값을 저장소 밖의 JSON 파일에 모아 첫 배포 때 함께 넣는다. 8개 중 하나라도 없으면 배포가 거절된다. 끝나면 파일을 지운다.
 - `CLOUDFLARE_ACCOUNT_ID`만 셸에 넣으면 된다. 없거나 형식이 틀리면 빌드가 실패한다. 주소와 버킷은 [`lib/deployment-targets.ts`](../lib/deployment-targets.ts)의
   값으로 정해지고 셸이나 `.env`의 값은 쓰지 않는다.
 

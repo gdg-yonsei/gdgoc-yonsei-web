@@ -90,6 +90,7 @@ DELETE FROM analytics_sessions WHERE "startedAt" >= unixepoch('2026-01-01', '-9 
 3. Search Console → 사이트 속성 → 설정 → **사용자 및 권한**에서 서비스 계정 이메일을 **제한됨** 권한으로 추가한다.
 4. `wrangler secret put <이름> --name gdgoc-yonsei-web`으로 넣는다: `GSC_CLIENT_EMAIL`(키의 `client_email`), `GSC_PRIVATE_KEY`(키의 `private_key`, 한 줄로 넣어도 `\n`이 줄바꿈으로 바뀐다),
    `GSC_SITE_URL`(URL 접두어 속성이면 `https://gdgoc.yonsei.ac.kr/`, 도메인 속성이면 `sc-domain:gdgoc.yonsei.ac.kr`).
+5. `cloudflare.config.ts`의 운영 `bindings.secret()` 목록에 세 이름을 더하고 다시 배포한다. 값을 넣기 전에 더하면 배포가 거절된다.
 
 ### 동작
 
