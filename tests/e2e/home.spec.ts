@@ -27,14 +27,20 @@ test.describe('home page', () => {
     await page.goto('/en', { waitUntil: 'domcontentloaded' })
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
-    for (const name of [
+    // What members made comes right after who they are.
+    const chapters = [
       'What is GDGoC Yonsei?',
+      'Latest projects',
       'Programs',
       'Six parts',
       'Latest sessions',
-      'Latest projects',
+      'The people',
       'Build with us',
-    ]) {
+    ]
+    await expect(
+      page.locator('main').getByRole('heading', { level: 2 })
+    ).toHaveText(chapters)
+    for (const name of chapters) {
       await expect(
         page.getByRole('heading', { level: 2, name, exact: true })
       ).toBeVisible()
@@ -63,16 +69,71 @@ test.describe('home page', () => {
     expect(await projects.count()).toBeLessThanOrEqual(3)
   })
 
-  test('part links open the Session Log filtered by that part', async ({
+  test('program links open the Session Log filtered by their category', async ({
     page,
   }) => {
     await page.goto('/en', { waitUntil: 'domcontentloaded' })
-    await page.getByRole('link', { name: 'Cloud sessions' }).click()
+    await page.getByRole('link', { name: 'See T19 sessions' }).click()
 
-    await expect(page).toHaveURL(/\/en\/session\?part=Cloud$/)
+    await expect(page).toHaveURL(/\/en\/session\?category=tech_talk$/)
     await expect(
       page.getByRole('heading', { level: 1, name: 'Session Log' })
     ).toBeVisible()
+    await expect(
+      page.locator('.log-rows > li:visible').first()
+    ).toHaveAttribute('data-f-category', 'tech_talk')
+  })
+
+  test('part links open that part, and only parts with sessions have one', async ({
+    page,
+  }) => {
+    await page.goto('/en', { waitUntil: 'load' })
+
+    // The database spells the UI/UX part "UX/UI"; the other five have no sessions.
+    await expect(page.locator('.part-module')).toHaveCount(6)
+    await expect(page.locator('.part-module a')).toHaveCount(1)
+    await page.getByRole('link', { name: 'UI/UX sessions' }).click()
+
+    await expect(page).toHaveURL(/\/en\/session\?part=UX%2FUI$/)
+    const rows = page.locator('.log-rows > li:visible')
+    await expect(rows).toHaveCount(1)
+    await expect(rows).toContainText('UX/UI')
+  })
+
+  test('opens on the section named in the address', async ({ page }) => {
+    // 언어 전환은 읽던 구역의 제목으로 도착하므로, 늦게 채워지는 구역도 제목은 첫 HTML에 있어야 한다.
+    await page.goto('/en', { waitUntil: 'load' })
+    const titles = await page
+      .locator('main section[aria-labelledby]:not([data-scene="hero"])')
+      .evaluateAll((sections) =>
+        sections.map((section) => section.getAttribute('aria-labelledby')!)
+      )
+    expect(titles).toHaveLength(7)
+
+    for (const title of titles) {
+      await page.goto('about:blank')
+      await page.goto(`/en#${title}`, { waitUntil: 'load' })
+      const box = () => page.locator(`#${title}`).boundingBox()
+      await expect
+        .poll(async () => Math.round((await box())!.y), { message: title })
+        .toBeLessThan(200)
+      const tag = page.locator(`section:has(#${title}) .section-tag`)
+      expect((await tag.boundingBox())!.y, title).toBeGreaterThan(72)
+    }
+  })
+
+  test('announces the next session and points to the calendar', async ({
+    page,
+  }) => {
+    await page.goto('/en', { waitUntil: 'domcontentloaded' })
+    const next = page
+      .getByRole('region', { name: 'Latest sessions' })
+      .locator('.next-session')
+
+    await expect(
+      next.getByRole('heading', { level: 3, name: 'Next session' })
+    ).toBeVisible()
+    await expect(next.getByRole('link')).toHaveAttribute('href', '/en/calendar')
   })
 
   test('fits a 320px screen without sideways scrolling', async ({ page }) => {
@@ -119,6 +180,9 @@ test.describe('home page', () => {
   test('defers rendering of the sections below the first screen', async ({
     page,
   }) => {
+    // Motion scenes switch a section to visible as they arm it, which can
+    // happen before a slow run reads the styles.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/ko', { waitUntil: 'load' })
 
     // Long Korean pages re-lay out on every Pretendard subset swap; sections
@@ -129,7 +193,7 @@ test.describe('home page', () => {
         .evaluateAll((sections) =>
           sections.map((section) => getComputedStyle(section).contentVisibility)
         )
-    ).toEqual(Array(5).fill('auto'))
+    ).toEqual(Array(6).fill('auto'))
   })
 
   for (const [lang, viewport] of [

@@ -13,7 +13,7 @@ test.describe('members', () => {
     await expect(
       page.getByRole('heading', {
         level: 1,
-        name: `${seeded.generationName} Members`,
+        name: `${seeded.generationName} Cohort Members`,
       })
     ).toBeVisible()
     await expect(

@@ -1,5 +1,10 @@
 /* 공개 사이트 공통 틀: 헤더 캡슐, 모바일 메뉴, 언어 전환, 푸터 */
 @layer components {
+  /* 제목으로 바로 이동해도 제목과 그 위의 라벨이 떠 있는 헤더에 가리지 않는다. */
+  main :is(h1, h2)[id] {
+    scroll-margin-top: calc(var(--site-header-offset) + 2rem);
+  }
+
   .site-header {
     position: fixed;
     inset-inline: 0;
@@ -7,10 +12,11 @@
     z-index: 50;
     padding: 0.75rem 0.75rem 0;
     pointer-events: none;
-    view-transition-name: site-header;
   }
 
+  /* 전환 이름은 이 상자에 둔다. 바깥 상자에 두면 그 상자가 배경 흐림의 경계가 되어 페이지가 흐려지지 않는다. */
   .site-header-bar {
+    view-transition-name: site-header;
     position: relative;
     pointer-events: auto;
     margin-inline: auto;
@@ -98,13 +104,6 @@
     translate: 0 -50%;
   }
 
-  .site-nav-utility {
-    margin-inline-start: 0.25rem;
-    font-family: var(--font-code);
-    font-size: 0.75rem;
-    letter-spacing: 0.08em;
-  }
-
   .site-icon-button {
     display: inline-flex;
     width: 2.75rem;
@@ -141,9 +140,10 @@
     color: var(--s-on-stage-muted);
   }
 
+  /* 채운 흰 버튼은 헤더의 "함께하기" 하나로 남기고, 현재 언어는 옅은 면으로 표시한다. */
   .locale-switch-item[data-current] {
-    background-color: var(--s-on-stage);
-    color: var(--s-stage);
+    background-color: rgb(255 255 255 / 0.16);
+    color: var(--s-on-stage);
   }
 
   .mobile-menu {
@@ -183,11 +183,6 @@
     color: #57caff;
   }
 
-  .mobile-menu-utility {
-    font-size: 1.25rem;
-    color: var(--s-on-stage-muted);
-  }
-
   .site-footer {
     overflow: hidden;
     background-color: var(--s-stage);
@@ -206,8 +201,10 @@
     text-underline-offset: 0.3em;
   }
 
+  /* 글자를 배경으로 칠하면 상자 밖은 잘리므로, 낮은 줄 높이 위로 나온 "i"의 점까지 안쪽 여백으로 덮는다. */
   .site-footer-wordmark {
-    margin-block: 4.5rem 2rem;
+    margin-block: calc(4.5rem - 0.12em) 2rem;
+    padding-top: 0.12em;
     font-family: var(--font-display);
     font-size: clamp(2rem, 11.4vw, 10rem);
     font-weight: 700;

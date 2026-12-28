@@ -77,7 +77,9 @@ export default function ProjectDetailView({
       <header className="case-header">
         <p className="case-kicker">
           <Link href={generationHref} transitionTypes={['nav-back']}>
-            {project.generationName}
+            {fillTemplate(copy.cardGeneration, {
+              generation: project.generationName,
+            })}
           </Link>
         </p>
         <h1 className="page-header-title">{title}</h1>

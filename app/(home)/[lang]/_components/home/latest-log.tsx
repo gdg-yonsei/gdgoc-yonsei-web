@@ -8,47 +8,69 @@ import SessionRow from '@/app/components/site/session-log/session-row'
 import { sessionArchiveCopy } from '@/lib/contents/archive-copy'
 import { landingCopy } from '@/lib/contents/site-copy'
 import { getCachedSessionVisibilityBucket } from '@/lib/server/cache/session-visibility'
-import { getSessionArchive } from '@/lib/server/queries/public/sessions'
+import {
+  getCalendarSessions,
+  getSessionArchive,
+} from '@/lib/server/queries/public/sessions'
+import { nextSession } from '@/lib/site/next-session'
 import { latestSessions } from '@/lib/site/session-log'
 import { localeHref } from '@/lib/site/routes'
+import NextSession from './next-session'
 
 const LATEST_COUNT = 6
 
-/** 홈에는 가장 최근 공개 세션 여섯 개를 표시한다. */
+/** 다음 세션 하나와, 이미 끝난 공개 세션 중 가장 최근 여섯 개. */
 export async function LatestLogList({ lang }: { lang: Locale }) {
-  const archive = await getSessionArchive(
-    await getCachedSessionVisibilityBucket()
-  )
+  const visibilityBucket = await getCachedSessionVisibilityBucket()
+  const [archive, scheduled] = await Promise.all([
+    getSessionArchive(visibilityBucket),
+    getCalendarSessions(),
+  ])
   const sessions = latestSessions(archive, LATEST_COUNT)
   const copy = sessionArchiveCopy[lang]
-
-  // 제목만 보여 준다. 아카이브의 빈 상태 본문은 "이 기수"를 기준으로 쓰여 있어 홈에는 맞지 않는다.
-  if (sessions.length === 0) {
-    return <EmptyState title={copy.emptyTitle} />
-  }
+  const { log, join } = landingCopy[lang]
 
   return (
-    <ol className="log-rows">
-      {sessions.map((session) => (
-        <SessionRow
-          key={session.id}
-          session={session}
-          lang={lang}
-          titleLevel={3}
-          tbaLabel={copy.tba}
+    <>
+      <NextSession
+        session={nextSession(scheduled, visibilityBucket)}
+        lang={lang}
+      />
+      {sessions.length === 0 ? (
+        // 아카이브의 빈 상태 본문은 "이 기수"를 기준으로 쓰여 있어 홈에는 맞지 않는다.
+        <EmptyState
+          title={copy.emptyTitle}
+          body={log.emptyBody}
+          action={
+            <Link href={localeHref(lang, '/calendar')} className="home-more">
+              {join.calendar}
+            </Link>
+          }
         />
-      ))}
-    </ol>
+      ) : (
+        <>
+          <h3 className="log-subtitle">{log.past}</h3>
+          <ol className="log-rows">
+            {sessions.map((session) => (
+              <SessionRow
+                key={session.id}
+                session={session}
+                lang={lang}
+                titleLevel={4}
+                tbaLabel={copy.tba}
+              />
+            ))}
+          </ol>
+        </>
+      )}
+    </>
   )
 }
 
-function LatestLogSkeleton() {
+function LatestLogSkeleton({ label }: { label: string }) {
   return (
-    <div
-      role="status"
-      aria-label="Loading sessions"
-      className="archive-skeleton"
-    >
+    <div role="status" aria-label={label} className="archive-skeleton">
+      <span className="skeleton-bar h-32 w-full rounded-3xl" />
       {Array.from({ length: LATEST_COUNT }, (_, index) => (
         <span key={index} className="skeleton-bar h-20 w-full" />
       ))}
@@ -81,7 +103,7 @@ export default function LatestLog({ lang }: { lang: Locale }) {
           <ArrowRightIcon aria-hidden="true" className="size-4" />
         </Link>
       </div>
-      <RevealSuspense fallback={<LatestLogSkeleton />}>
+      <RevealSuspense fallback={<LatestLogSkeleton label={copy.loading} />}>
         <LatestLogList lang={lang} />
       </RevealSuspense>
     </section>

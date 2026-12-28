@@ -18,8 +18,10 @@ describe('llms.txt', () => {
       'tag (tech stack)',
       'Front-End, Back-End, ML/AI, Cloud, UI/UX, DevRel',
       'https://www.instagram.com/gdg.yonseiuniv/',
+      'members-only',
     ]) {
       expect(text).toContain(expected)
     }
+    expect(text).not.toContain('GDG on Campus Yonsei')
   })
 })

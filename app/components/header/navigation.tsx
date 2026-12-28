@@ -33,16 +33,16 @@ function DesktopNavigation({
   return (
     <nav
       aria-label={copy.primaryNav}
-      className="flex items-center gap-0.5 not-md:hidden"
+      className="flex items-center not-md:hidden lg:gap-0.5"
     >
-      {links.map(({ href, label, prefetch, utility }) => (
+      {links.map(({ href, label, prefetch, cta }) => (
         <Link
           key={href}
           href={href}
           prefetch={prefetch ?? null}
           aria-current={isCurrentPath(pathname, href) ? 'page' : undefined}
           className={
-            utility ? 'site-nav-link site-nav-utility' : 'site-nav-link'
+            cta ? 'site-nav-cta pressable' : 'site-nav-link max-lg:px-2.5'
           }
         >
           {label}
@@ -131,18 +131,10 @@ function MobileMenu({
                     isCurrentPath(pathname, link.href) ? 'page' : undefined
                   }
                   className={
-                    link.utility
-                      ? 'mobile-menu-link mobile-menu-utility'
-                      : 'mobile-menu-link'
+                    link.cta ? 'mobile-menu-cta pressable' : 'mobile-menu-link'
                   }
                 >
-                  <span>{link.label}</span>
-                  <span
-                    aria-hidden="true"
-                    className="font-code text-on-stage-muted text-sm"
-                  >
-                    {String(index + 1).padStart(2, '0')}
-                  </span>
+                  {link.label}
                 </Link>
               </li>
             ))}

@@ -28,7 +28,7 @@ export default function Header({ lang }: { lang: Locale }) {
             aria-hidden="true"
             className="h-[22px] w-auto"
           />
-          <span className="font-display text-[15px] font-semibold tracking-tight [font-variation-settings:'ROND'_100] max-[359px]:sr-only">
+          <span className="font-display text-[15px] font-semibold tracking-tight whitespace-nowrap [font-variation-settings:'ROND'_100] max-[359px]:sr-only">
             GDGoC Yonsei
           </span>
         </Link>

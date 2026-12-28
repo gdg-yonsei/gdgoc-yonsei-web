@@ -8,7 +8,7 @@ const LOCALES: ReadonlyArray<{ code: Locale; short: string; name: string }> = [
 ]
 
 /** 언어 변경은 루트의 html lang을 바꿔 문서를 다시 불러오므로 일반 a를 쓴다.
- * pathname이 null이면 언어별 홈으로 연결하고, onIntent는 이동 전 쿼리 보존 등에 쓰인다. */
+ * pathname이 null이면 언어별 홈으로 연결하고, onIntent는 이동 전에 쿼리와 읽던 위치를 옮긴다. */
 export default function LocaleSwitch({
   lang,
   pathname,

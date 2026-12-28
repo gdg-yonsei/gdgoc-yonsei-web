@@ -36,6 +36,7 @@ export type ChromeCopy = {
   projects: string
   calendar: string
   members: string
+  join: string
   footerBlurb: string
   footerExplore: string
   footerConnect: string
@@ -63,8 +64,9 @@ export const chromeCopy: Record<Locale, ChromeCopy> = {
     projects: 'Projects',
     calendar: 'Calendar',
     members: 'Members',
+    join: 'Join',
     footerBlurb:
-      "GDG on Campus Yonsei, Yonsei University's student developer community in Sinchon, Seoul.",
+      "GDGoC Yonsei is Yonsei University's student developer community in Sinchon, Seoul.",
     footerExplore: 'Explore',
     footerConnect: 'Connect',
     footerSite: 'Site',
@@ -89,8 +91,9 @@ export const chromeCopy: Record<Locale, ChromeCopy> = {
     projects: '프로젝트',
     calendar: '캘린더',
     members: '구성원',
+    join: '함께하기',
     footerBlurb:
-      '연세대학교 신촌캠퍼스의 학생 개발자 커뮤니티, GDG on Campus Yonsei입니다.',
+      'GDGoC Yonsei는 연세대학교 신촌캠퍼스의 학생 개발자 커뮤니티예요.',
     footerExplore: '둘러보기',
     footerConnect: '연결',
     footerSite: '사이트',
@@ -114,8 +117,7 @@ type HeroCopy = {
   sessionsMany: string
   projectsOne: string
   projectsMany: string
-  generationsOne: string
-  generationsMany: string
+  cohorts: string
   scrollCue: string
 }
 
@@ -124,33 +126,31 @@ export const heroCopy: Record<Locale, HeroCopy> = {
     eyebrow: 'Google Developer Groups on Campus · Yonsei University',
     tagline:
       "Yonsei University's student developer community. We connect, learn, and grow, then ship what we build.",
-    primaryCta: 'See sessions',
+    primaryCta: 'How to join',
     secondaryCta: 'See projects',
     metaLabel: 'At a glance',
-    schedule: 'T19 · Tue 19:00 KST',
+    schedule: 'Members-only tech talks · Tuesdays 19:00 KST',
     sessionsOne: '{count} session',
     sessionsMany: '{count} sessions',
     projectsOne: '{count} project',
     projectsMany: '{count} projects',
-    generationsOne: '{count} generation',
-    generationsMany: '{count} generations',
-    scrollCue: 'Scroll to open',
+    cohorts: '{count} cohorts',
+    scrollCue: 'Scroll',
   },
   ko: {
     eyebrow: 'Google Developer Groups on Campus · 연세대학교',
     tagline:
-      '연세대학교 학생 개발자 커뮤니티. 함께 연결하고, 배우고, 성장하며 만든 것을 세상에 내놓습니다.',
-    primaryCta: '세션 보기',
+      '연세대학교 학생 개발자 커뮤니티. 함께 연결하고, 배우고, 성장하며 만든 것을 세상에 내놓아요.',
+    primaryCta: '함께하기',
     secondaryCta: '프로젝트 보기',
     metaLabel: '한눈에 보기',
-    schedule: 'T19 · 매주 화 19:00',
+    schedule: '매주 기술 발표 · 화 19:00 · 멤버 전용',
     sessionsOne: '세션 {count}개',
     sessionsMany: '세션 {count}개',
     projectsOne: '프로젝트 {count}개',
     projectsMany: '프로젝트 {count}개',
-    generationsOne: '{count}개 기수',
-    generationsMany: '{count}개 기수',
-    scrollCue: '스크롤해서 열기',
+    cohorts: '{count}개 기수',
+    scrollCue: '아래로 스크롤',
   },
 }
 
@@ -169,7 +169,7 @@ export type LandingCopy = {
     statement: string
     asideTitle: string
     asideLink: string
-    pillars: { key: 'community' | 'tech' | 'growth'; title: string }[]
+    facts: { lead: string; body: string }[]
   }
   programs: {
     tag: string
@@ -177,19 +177,45 @@ export type LandingCopy = {
     intro: string
     titles: Record<ProgramKey, string>
     kickers: Record<ProgramKey, string>
+    links: Record<ProgramKey, string>
   }
   funnel: { caption: string; steps: { value: string; label: string }[] }
   programArt: { yonsei: string; korea: string; flags: string }
   parts: { tag: string; title: string; intro: string; partLink: string }
-  log: { tag: string; title: string; link: string }
-  releases: { tag: string; title: string; link: string }
+  log: {
+    tag: string
+    title: string
+    link: string
+    loading: string
+    next: string
+    nextEmpty: string
+    past: string
+    emptyBody: string
+  }
+  releases: {
+    tag: string
+    title: string
+    link: string
+    loading: string
+    emptyBody: string
+  }
+  people: {
+    tag: string
+    title: string
+    countOne: string
+    countMany: string
+    loading: string
+    link: string
+  }
   join: {
     tag: string
     title: string
     lead: string
+    facts: { term: string; description: string }[]
     instagram: string
     linkedin: string
     calendar: string
+    partner: string
   }
 }
 
@@ -203,16 +229,25 @@ export const landingCopy: Record<Locale, LandingCopy> = {
         'A student developer community at Yonsei University. We connect, learn and grow together, and turn what we learn into work our community can use.',
       asideTitle: 'What is GDG on Campus?',
       asideLink: 'The official GDG chapter',
-      pillars: [
-        { key: 'community', title: 'Community' },
-        { key: 'tech', title: 'Tech' },
-        { key: 'growth', title: 'Sustainable Growth' },
+      facts: [
+        {
+          lead: 'Every Tuesday at 19:00',
+          body: 'Members meet for T19, where three people present a technology or an experience.',
+        },
+        {
+          lead: 'Six parts',
+          body: 'Every member belongs to a part that studies and runs workshops together.',
+        },
+        {
+          lead: 'Solution Challenge 2023',
+          body: 'Three Yonsei teams reached the Top 100, and HearSitter was a Top 10 finalist.',
+        },
       ],
     },
     programs: {
       tag: '<programs />',
       title: 'Programs',
-      intro: 'How members learn, build and share, week after week.',
+      intro: 'Weekly sessions, and the projects and events they lead to.',
       titles: {
         T19: 'T19',
         'Part Session': 'Part Sessions',
@@ -222,12 +257,20 @@ export const landingCopy: Record<Locale, LandingCopy> = {
         'The Bridge Hackathon': 'The Bridge Hackathon',
       },
       kickers: {
-        T19: 'Every Tuesday · 19:00 KST',
+        T19: 'Every Tuesday, 19:00 KST · Members only',
         'Part Session': 'Six parts · studies and workshops',
         oTP: 'Open Tech Project',
         'Solution Challenge': 'Google for Developers',
-        'Yonsei X Korea Demo Day': 'With GDGoC Korea',
+        'Yonsei X Korea Demo Day': 'With GDGoC Korea University',
         'The Bridge Hackathon': 'Yonsei · Korea · UTokyo · Waseda',
+      },
+      links: {
+        T19: 'See T19 sessions',
+        'Part Session': 'See part sessions',
+        oTP: 'See projects',
+        'Solution Challenge': 'See the 2023 results',
+        'Yonsei X Korea Demo Day': 'See Demo Day records',
+        'The Bridge Hackathon': 'See hackathon records',
       },
     },
     funnel: {
@@ -252,20 +295,64 @@ export const landingCopy: Record<Locale, LandingCopy> = {
     log: {
       tag: '<log />',
       title: 'Latest sessions',
-      link: 'Open the Session Log',
+      link: 'See all sessions',
+      loading: 'Loading latest sessions',
+      next: 'Next session',
+      nextEmpty:
+        'No session is scheduled yet. New dates appear on the calendar.',
+      past: 'Past sessions',
+      emptyBody: 'Sessions appear here once they are published.',
     },
     releases: {
       tag: '<releases />',
       title: 'Latest projects',
       link: 'See all projects',
+      loading: 'Loading latest projects',
+      emptyBody: 'Projects appear here once they are published.',
+    },
+    people: {
+      tag: '<members />',
+      title: 'The people',
+      countOne: '{count} member in the {generation} cohort',
+      countMany: '{count} members in the {generation} cohort',
+      loading: 'Loading members',
+      link: 'Meet the members',
     },
     join: {
       tag: '<join />',
       title: 'Build with us',
-      lead: 'Recruiting news goes out on Instagram first.',
+      lead: 'Join one of six parts, and learn and build with us.',
+      facts: [
+        { term: 'Who', description: 'Yonsei University students' },
+        {
+          term: 'Experience',
+          description: 'We mainly select students who already have experience',
+        },
+        {
+          term: 'Selection',
+          description: 'Document screening, then an interview',
+        },
+        {
+          term: 'When',
+          description:
+            'Every year during the summer vacation. Dates are announced on Instagram first',
+        },
+        {
+          term: 'Activities',
+          description:
+            'T19 every Tuesday at 19:00 (2 hours, required) and part activities (2 hours a week)',
+        },
+        {
+          term: 'Time',
+          description:
+            'At least 4 hours a week, plus your own time to prepare for each activity. We recommend 8 hours or more',
+        },
+      ],
       instagram: 'Follow on Instagram',
       linkedin: 'LinkedIn',
       calendar: 'See the calendar',
+      partner:
+        'Want to give a talk, sponsor us or run an event together? Email us.',
     },
   },
   ko: {
@@ -273,19 +360,28 @@ export const landingCopy: Record<Locale, LandingCopy> = {
       tag: '<about />',
       title: 'GDGoC Yonsei는 어떤 커뮤니티인가요?',
       statement:
-        '연세대학교의 학생 개발자 커뮤니티. 함께 연결하고 배우고 성장하며, 배운 것을 우리 공동체가 쓸 수 있는 결과물로 만듭니다.',
+        '연세대학교의 학생 개발자 커뮤니티. 함께 연결하고 배우고 성장하며, 배운 것을 우리 공동체가 쓸 수 있는 결과물로 만들어요.',
       asideTitle: 'GDG on Campus란 무엇인가요?',
       asideLink: '공식 GDG 챕터 페이지',
-      pillars: [
-        { key: 'community', title: '커뮤니티' },
-        { key: 'tech', title: '기술' },
-        { key: 'growth', title: '지속 가능한 성장' },
+      facts: [
+        {
+          lead: '매주 화요일 19:00',
+          body: '멤버들이 모이는 T19에서 세 명이 기술이나 경험을 발표해요.',
+        },
+        {
+          lead: '여섯 파트',
+          body: '모든 멤버가 한 파트에 속해 함께 공부하고 워크숍을 열어요.',
+        },
+        {
+          lead: 'Solution Challenge 2023',
+          body: '연세대학교 세 팀이 Top 100에 들었고, 그중 HearSitter는 Top 10 파이널리스트예요.',
+        },
       ],
     },
     programs: {
       tag: '<programs />',
       title: '프로그램',
-      intro: '매주 배우고, 만들고, 나누는 방식이에요.',
+      intro: '매주 열리는 세션과, 거기서 이어지는 프로젝트와 행사예요.',
       titles: {
         T19: 'T19',
         'Part Session': '파트 세션',
@@ -295,12 +391,20 @@ export const landingCopy: Record<Locale, LandingCopy> = {
         'The Bridge Hackathon': 'The Bridge Hackathon',
       },
       kickers: {
-        T19: '매주 화요일 · 19:00',
-        'Part Session': '6개 파트 · 스터디와 워크숍',
+        T19: '매주 화요일 19:00 · 멤버 전용',
+        'Part Session': '여섯 파트 · 스터디와 워크숍',
         oTP: 'Open Tech Project',
         'Solution Challenge': 'Google for Developers',
-        'Yonsei X Korea Demo Day': 'GDGoC Korea와 함께',
+        'Yonsei X Korea Demo Day': '고려대학교 GDGoC와 함께',
         'The Bridge Hackathon': 'Yonsei · Korea · UTokyo · Waseda',
+      },
+      links: {
+        T19: 'T19 기록 보기',
+        'Part Session': '파트 세션 보기',
+        oTP: '프로젝트 보기',
+        'Solution Challenge': '2023년 결과 보기',
+        'Yonsei X Korea Demo Day': '데모데이 기록 보기',
+        'The Bridge Hackathon': '해커톤 기록 보기',
       },
     },
     funnel: {
@@ -317,27 +421,67 @@ export const landingCopy: Record<Locale, LandingCopy> = {
     },
     parts: {
       tag: '<parts />',
-      title: '6개 파트',
-      intro: '모든 멤버는 파트에 속해 함께 공부하고, 워크숍을 열고, 만들어요.',
+      title: '여섯 파트',
+      intro:
+        '모든 멤버는 한 파트에 속해 함께 공부하고, 워크숍을 열고, 만들어요.',
       partLink: '{part} 세션',
     },
     log: {
       tag: '<log />',
       title: '최근 세션',
-      link: '세션 로그 열기',
+      link: '모든 세션 보기',
+      loading: '최근 세션을 불러오는 중',
+      next: '다음 세션',
+      nextEmpty: '예정된 세션이 없어요. 새 일정은 캘린더에 올라와요.',
+      past: '지난 세션',
+      emptyBody: '세션이 공개되면 여기에 표시돼요.',
     },
     releases: {
       tag: '<releases />',
       title: '최근 프로젝트',
       link: '모든 프로젝트 보기',
+      loading: '최근 프로젝트를 불러오는 중',
+      emptyBody: '프로젝트가 공개되면 여기에 표시돼요.',
+    },
+    people: {
+      tag: '<members />',
+      title: '함께하는 사람들',
+      countOne: '{generation} 기수 멤버 {count}명',
+      countMany: '{generation} 기수 멤버 {count}명',
+      loading: '구성원을 불러오는 중',
+      link: '구성원 보기',
     },
     join: {
       tag: '<join />',
       title: '함께 만들어요',
-      lead: '모집 소식은 인스타그램에 가장 먼저 올라와요.',
+      lead: '여섯 파트 중 하나에 들어와 함께 배우고 만들어요.',
+      facts: [
+        { term: '대상', description: '연세대학교 학생' },
+        {
+          term: '경험',
+          description: '관련 경험이 있는 학생을 위주로 선발해요',
+        },
+        { term: '선발 절차', description: '1차 서류 평가, 2차 면접 평가' },
+        {
+          term: '모집 시기',
+          description:
+            '매년 여름방학에 모집해요. 일정은 인스타그램에 가장 먼저 공지해요',
+        },
+        {
+          term: '활동',
+          description:
+            '매주 화요일 19:00 T19 2시간(필수), 파트별 활동 매주 2시간',
+        },
+        {
+          term: '활동 시간',
+          description:
+            '일주일에 최소 4시간이에요. 활동마다 개인 준비 시간이 더 필요해서 8시간 이상을 권장해요',
+        },
+      ],
       instagram: '인스타그램 팔로우',
       linkedin: 'LinkedIn',
       calendar: '캘린더 보기',
+      partner: '강연, 후원, 공동 행사를 함께하고 싶다면 메일로 알려 주세요.',
     },
   },
 }

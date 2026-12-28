@@ -51,7 +51,7 @@ export default function MemberIndex() {
       title={{ en: en.hubTitle, ko: ko.hubTitle }}
       description={{ en: en.hubDescription, ko: ko.hubDescription }}
       fallback={
-        <ArchiveListSkeleton label="Loading generations" showFilters={false}>
+        <ArchiveListSkeleton label="Loading cohorts" showFilters={false}>
           <SkeletonBars count={4} className="h-28 w-full rounded-3xl" />
         </ArchiveListSkeleton>
       }

@@ -46,7 +46,7 @@ test.describe('project showcase', () => {
     await expect(
       page.getByRole('heading', {
         level: 1,
-        name: `${seeded.generationName} Projects`,
+        name: `${seeded.generationName} Cohort Projects`,
       })
     ).toBeVisible()
     await expect(
@@ -93,7 +93,7 @@ test('project pages carry a trail, the team and a CreativeWork', async ({
   await expect(
     page
       .getByRole('complementary', { name: 'Project details' })
-      .getByRole('link', { name: `Meet the ${seeded.generationName} members` })
+      .getByRole('link', { name: `Meet the ${seeded.generationName} cohort` })
   ).toHaveAttribute('href', `/en/member/${seeded.generationName}`)
 
   const data = JSON.parse(

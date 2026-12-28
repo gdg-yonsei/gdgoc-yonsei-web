@@ -78,6 +78,19 @@ export async function migrateAndSeedE2EDatabase(): Promise<SeededE2EData> {
       .returning({ id: parts.id })
   )[0]!
 
+  // 랜딩의 "UI/UX" 카드와 순서가 다르게 적힌 이름. 카드 링크가 실제 기록을 여는지 확인한다.
+  const landingPart = (
+    await db
+      .insert(parts)
+      .values({
+        name: 'UX/UI',
+        description: 'Part with a card on the landing page',
+        generationsId: generation.id,
+        displayOrder: 2,
+      })
+      .returning({ id: parts.id })
+  )[0]!
+
   const secondPart = (
     await db
       .insert(parts)
@@ -228,7 +241,7 @@ export async function migrateAndSeedE2EDatabase(): Promise<SeededE2EData> {
     mainImage: '/session-default.png',
     images: [],
     authorId: FIXTURE_IDS.adminUserId,
-    partId: part.id,
+    partId: landingPart.id,
     internalOpen: true,
     publicOpen: true,
     displayOnWebsite: true,

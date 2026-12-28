@@ -3,43 +3,43 @@ export const activitySectionContents = [
   {
     key: 'T19',
     content: {
-      en: 'T19, short for "Tech at 19:00", is an internal tech-sharing conference held every Tuesday at 7 PM, with participation from all GDG Yonsei members. Each week, 3 presenters share their technical knowledge or experiences.',
-      ko: 'T19는 “Tech at 19:00”의 줄임말로, 매주 화요일 저녁 7시에 열리는 GDG Yonsei 내부 기술 공유 컨퍼런스입니다. 모든 GDG Yonsei 멤버들이 참여하며, 매주 3명의 발표자가 자신의 기술 지식이나 경험을 공유합니다.',
+      en: 'T19, short for "Tech at 19:00", is our members-only tech talk night, held every Tuesday at 7 PM. Each week, three members present a technology or an experience.',
+      ko: 'T19는 “Tech at 19:00”의 줄임말로, 매주 화요일 저녁 7시에 멤버들이 모이는 기술 공유 자리예요. 매주 세 명이 자신의 기술 지식이나 경험을 발표해요.',
     },
   },
   {
     key: 'Part Session',
     content: {
-      en: 'GDG Yonsei is divided into six specialized departments (Front-End, Back-End, ML/AI, Cloud, UI/UX, and Developer Relations), each consisting of a small, select group. These departments conduct studies and workshops to develop advanced technical skills.',
-      ko: 'GDG Yonsei는 프론트엔드, 백엔드, ML/AI, Cloud, UI/UX, Developer Relations의 여섯 개 전문 파트로 구성되어 있으며, 각 파트는 소수의 선발된 인원으로 이루어져 있습니다. 이들은 고급 기술 역량 강화를 위해 스터디와 워크숍을 진행합니다.',
+      en: 'There are six parts: Front-End, Back-End, ML/AI, Cloud, UI/UX and Developer Relations. Each part is a small team that studies together and runs workshops.',
+      ko: '프론트엔드, 백엔드, ML/AI, 클라우드, UI/UX, DevRel의 여섯 파트가 있어요. 각 파트는 함께 공부하고 워크숍을 여는 작은 팀이에요.',
     },
   },
   {
     key: 'Solution Challenge',
     content: {
-      en: "We participated in Google's Solution Challenge by building products that contribute to the UN's Sustainable Development Goals. In 2023, A-eye, Connecting-the-Dots and HearSitter from Yonsei reached the Top 100; HearSitter was also a Top 10 finalist.",
-      ko: 'Google의 Solution Challenge에 참가해 UN의 지속가능발전목표 달성에 기여하는 제품을 개발합니다. 2023년에는 연세대학교의 A-eye, Connecting-the-Dots, HearSitter가 Top 100에 선정되었고, HearSitter는 Top 10 파이널리스트에도 선정되었습니다.',
+      en: "We take part in Google's Solution Challenge by building products that contribute to the UN's Sustainable Development Goals. In 2023, A-eye, Connecting-the-Dots and HearSitter from Yonsei reached the Top 100; HearSitter was also a Top 10 finalist.",
+      ko: 'Google의 Solution Challenge에 참가해 UN의 지속가능발전목표에 기여하는 제품을 만들어요. 2023년에는 연세대학교의 A-eye, Connecting-the-Dots, HearSitter가 Top 100에 선정됐고, HearSitter는 Top 10 파이널리스트에도 올랐어요.',
     },
   },
   {
     key: 'oTP',
     content: {
       en: 'In oTP (Open Tech Project), teams choose a topic, build a service to solve a practical problem, and share their results at a demo day.',
-      ko: 'oTP(Open Tech Project)는 팀이 자유롭게 주제를 선정하고 이를 바탕으로 서비스를 개발하는 프로젝트입니다. 다양한 기술을 적극적으로 활용하고 실제 문제를 해결하는 것을 목표로 하며, 최종적으로 데모 데이에서 결과물을 발표하고 공유함으로써 경험을 통한 성장을 추구합니다.',
+      ko: 'oTP(Open Tech Project)에서는 팀이 주제를 직접 정하고 실제 문제를 해결하는 서비스를 만들어요. 결과물은 데모데이에서 발표하고 나눠요.',
     },
   },
   {
     key: 'Yonsei X Korea Demo Day',
     content: {
-      en: 'GDGoC Yonsei and GDGoC Korea host Yonsei X Korea Demo Day together. Participants present their projects, share what they learned, and meet developers from the other chapter.',
-      ko: 'Yonsei X Korea Demo Day는 GDGoC Yonsei과 GDGoC Korea가 공동으로 주최하는 행사로, 참가자들이 경험과 프로젝트를 공유하는 자리입니다. 이 협력 교류를 통해 시야를 넓히고 폭넓은 네트워크를 형성하는 것을 목표로 합니다.',
+      en: 'GDGoC Yonsei and GDGoC Korea University host this event together. Participants present their projects, share what they learned, and meet developers from the other chapter.',
+      ko: 'GDGoC Yonsei와 고려대학교 GDGoC가 함께 여는 행사예요. 참가자들은 프로젝트를 발표하고, 배운 점을 나누고, 다른 챕터의 개발자를 만나요.',
     },
   },
   {
     key: 'The Bridge Hackathon',
     content: {
-      en: 'The Bridge Hackathon is a joint Korea-Japan hackathon hosted by the GDGoC chapters of Yonsei University, Korea University, the University of Tokyo, and Waseda University. Starting in 2025, it will be held regularly. The event aims to broaden perspectives through interaction with students from different countries and provide hands-on experience in turning ideas into reality through a hackathon format.',
-      ko: 'The Bridge Hackathon은 연세대학교, 고려대학교, 도쿄대학교, 와세다대학교 GDGoC 챕터가 공동으로 주최하는 한일 연합 해커톤입니다. 2025년부터 정기적으로 개최될 예정이며, 다양한 국가의 학생들과 교류하며 시야를 넓히고 해커톤 형식을 통해 아이디어를 현실로 구체화하는 실전 경험을 제공하는 것을 목표로 합니다.',
+      en: 'A joint Korea-Japan hackathon hosted by the GDGoC chapters of Yonsei University, Korea University, the University of Tokyo and Waseda University. Students from both countries meet and turn ideas into reality. The first was held in Tokyo and the second in Seoul; the third is planned for Tokyo again.',
+      ko: '연세대학교, 고려대학교, 도쿄대학교, 와세다대학교의 GDGoC 챕터가 함께 여는 한일 연합 해커톤이에요. 두 나라의 학생들이 만나 아이디어를 실제로 만들어요. 1회는 도쿄, 2회는 서울에서 열렸고, 3회는 다시 도쿄에서 열 예정이에요.',
     },
   },
 ]

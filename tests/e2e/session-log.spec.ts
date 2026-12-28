@@ -70,7 +70,7 @@ test.describe('session generation pages', () => {
     await expect(
       page.getByRole('heading', {
         level: 1,
-        name: `${seeded.generationName} Sessions`,
+        name: `${seeded.generationName} Cohort Sessions`,
       })
     ).toBeVisible()
     await expect(

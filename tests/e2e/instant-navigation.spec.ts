@@ -54,7 +54,7 @@ test.describe('public instant navigation shells', () => {
       await expect(
         page.getByRole('heading', {
           level: 1,
-          name: `${seededData.generationName} Members`,
+          name: `${seededData.generationName} Cohort Members`,
         })
       ).toBeVisible()
     })
@@ -77,7 +77,7 @@ test.describe('public instant navigation shells', () => {
       await expect(
         page.getByRole('heading', {
           level: 1,
-          name: `${seededData.generationName} Projects`,
+          name: `${seededData.generationName} Cohort Projects`,
         })
       ).toBeVisible()
     })
@@ -121,7 +121,7 @@ test.describe('public instant navigation shells', () => {
       await expect(
         page.getByRole('heading', {
           level: 1,
-          name: `${seededData.generationName} Sessions`,
+          name: `${seededData.generationName} Cohort Sessions`,
         })
       ).toBeVisible()
     })

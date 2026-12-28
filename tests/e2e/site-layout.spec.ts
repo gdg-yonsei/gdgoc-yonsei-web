@@ -23,6 +23,40 @@ test('hero title stays on one line on wide screens', async ({ page }) => {
   expect(tops[1]).toBe(tops[0])
 })
 
+// An archive page adds the current-page dot, which makes the row its widest.
+for (const path of ['/en', '/ko', '/en/session', '/ko/session']) {
+  test(`the desktop header keeps one line at 768px on ${path}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 768, height: 900 })
+    await page.goto(path, { waitUntil: 'load' })
+    await page.evaluate(() => document.fonts.ready)
+
+    const layout = await page.locator('.site-header-bar').evaluate((bar) => {
+      const box = bar.getBoundingClientRect()
+      const items = [...bar.querySelectorAll('a, .locale-switch')].filter(
+        (item) => item.getClientRects().length > 0
+      )
+      return {
+        overflow: bar.scrollWidth - bar.clientWidth,
+        outside: items.filter((item) => {
+          const { left, right } = item.getBoundingClientRect()
+          return left < box.left || right > box.right
+        }).length,
+        // A label that wraps makes its link taller than one 44px row.
+        tallest: Math.max(
+          ...[...bar.querySelectorAll('nav a')].map(
+            (link) => link.getBoundingClientRect().height
+          )
+        ),
+      }
+    })
+    expect(layout.overflow).toBeLessThanOrEqual(0)
+    expect(layout.outside).toBe(0)
+    expect(layout.tallest).toBeLessThanOrEqual(45)
+  })
+}
+
 test('decorative hover morphs stay still under reduced motion', async ({
   page,
 }) => {

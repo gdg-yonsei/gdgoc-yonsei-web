@@ -87,7 +87,7 @@ describe('ProjectDetailView', () => {
       within(aside).getByRole('link', { name: 'Kim Minji GitHub' })
     ).toHaveAttribute('href', 'https://github.com/minji')
     expect(
-      within(aside).getByRole('link', { name: 'Meet the 25-26 members' })
+      within(aside).getByRole('link', { name: 'Meet the 25-26 cohort' })
     ).toHaveAttribute('href', '/en/member/25-26')
     expect(within(aside).getByText('Flutter')).toBeInTheDocument()
     expect(within(aside).getByText('Mar 1, 2025')).toHaveAttribute(
@@ -123,7 +123,10 @@ describe('ProjectDetailView', () => {
     renderDetail({}, true)
 
     expect(
-      screen.getByRole('heading', { level: 2, name: 'More from 25-26' })
+      screen.getByRole('heading', {
+        level: 2,
+        name: 'More from the 25-26 cohort',
+      })
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Next project/ })).toHaveAttribute(
       'href',

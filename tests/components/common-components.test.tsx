@@ -168,6 +168,21 @@ describe('common components', () => {
     ).toHaveAttribute('href', '/ko/project')
   })
 
+  it('signs the footer with the one name the site uses', () => {
+    render(<Footer lang="en" />)
+    expect(screen.getByText(/^©/)).toHaveTextContent(/^© \d{4} GDGoC Yonsei\./)
+  })
+
+  it('keeps the arrow of a wrapping footer link beside its last word', () => {
+    render(<Footer lang="en" />)
+    const arrow = screen
+      .getByRole('link', { name: 'Official GDG chapter' })
+      .querySelector('svg')
+
+    expect(arrow?.parentElement).toHaveTextContent(/^chapter$/)
+    expect(arrow?.parentElement).toHaveClass('whitespace-nowrap')
+  })
+
   it('draws footer link arrows as icons, not glyphs outside the Latin font subset', () => {
     // A text "↗" (U+2197) makes the browser fetch Google Sans Flex's symbols
     // subset on every page just for the footer.

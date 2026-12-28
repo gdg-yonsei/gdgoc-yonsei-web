@@ -1,5 +1,17 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
+
+// The link reads the archive on the server; session-links.test.tsx covers it.
+vi.mock('@/app/(home)/[lang]/_components/home/session-links', () => ({
+  CategorySessionsLink: ({
+    category,
+    children,
+  }: {
+    category: string
+    children: string
+  }) => <a href={`#${category}`}>{children}</a>,
+}))
+
 import Programs from '@/app/(home)/[lang]/_components/home/programs'
 
 describe('Programs', () => {
@@ -29,21 +41,24 @@ describe('Programs', () => {
     expect(container.querySelectorAll('[data-long]')).toHaveLength(0)
   })
 
-  it('numbers the cards with a decorative index', () => {
-    const { container } = render(<Programs lang="en" />)
-    const indexes = [...container.querySelectorAll('.program-index')]
+  it('ends each card with one link to its own records', () => {
+    render(<Programs lang="en" />)
 
-    expect(indexes.map((index) => index.textContent)).toEqual([
-      '01',
-      '02',
-      '03',
-      '04',
-      '05',
-      '06',
+    expect(
+      screen
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href')])
+    ).toEqual([
+      ['See T19 sessions', '#tech_talk'],
+      ['See part sessions', '#part_session'],
+      ['See projects', '/en/project'],
+      [
+        'See the 2023 results',
+        expect.stringMatching(/^https:\/\/sites\.google\.com\/.*2023-top-100/),
+      ],
+      ['See Demo Day records', '#demo_day'],
+      ['See hackathon records', '#hackathon'],
     ])
-    for (const index of indexes) {
-      expect(index).toHaveAttribute('aria-hidden', 'true')
-    }
   })
 
   it('pictures the joint programs by their hosts', () => {

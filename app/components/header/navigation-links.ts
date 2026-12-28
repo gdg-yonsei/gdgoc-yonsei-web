@@ -6,11 +6,11 @@ export type HeaderNavigationLink = {
   href: string
   label: string
   prefetch?: boolean
-
-  utility?: boolean
+  /** 채운 버튼으로 보여 줄 링크. 헤더에 하나만 둔다. */
+  cta?: boolean
 }
 
-/** GYMS는 로그인과 무거운 응답이 필요해 prefetch를 끈다. */
+/** 마지막 링크는 홈의 모집 구역으로 간다. 해시가 붙어 현재 페이지로 표시되지 않는다. */
 export function getHeaderNavigationLinks(lang: Locale): HeaderNavigationLink[] {
   const copy = chromeCopy[lang]
 
@@ -31,12 +31,7 @@ export function getHeaderNavigationLinks(lang: Locale): HeaderNavigationLink[] {
       prefetch: true,
     },
     { href: localeHref(lang, '/member'), label: copy.members, prefetch: true },
-    {
-      href: localeHref(lang, '/admin'),
-      label: 'GYMS',
-      prefetch: false,
-      utility: true,
-    },
+    { href: `${localeHref(lang)}#join-title`, label: copy.join, cta: true },
   ]
 }
 

@@ -25,10 +25,10 @@ export const archiveCommonCopy: Record<Locale, ArchiveCommonCopy> = {
     projects: 'Projects',
     members: 'Members',
     calendar: 'Calendar',
-    generations: 'Generations',
+    generations: 'Cohorts',
     noRecords: 'no public records yet',
-    olderGeneration: 'Older generation',
-    newerGeneration: 'Newer generation',
+    olderGeneration: 'Older cohort',
+    newerGeneration: 'Newer cohort',
     filters: 'Filters',
     reset: 'Reset filters',
   },
@@ -87,9 +87,9 @@ export const sessionArchiveCopy: Record<Locale, SessionArchiveCopy> = {
     hubTitle: 'Session Log',
     hubDescription:
       'Every public GDGoC Yonsei session in one log: tech talks, part sessions, hackathons and demo days where student developers share what they learn and build.',
-    generationTitle: '{generation} Sessions',
+    generationTitle: '{generation} Cohort Sessions',
     generationDescription:
-      'Every public session GDGoC Yonsei ran in {generation}, newest first.',
+      'Every public session from the GDGoC Yonsei {generation} cohort, newest first.',
     countOne: '{count} session',
     countMany: '{count} sessions',
     search: 'Search sessions',
@@ -99,17 +99,17 @@ export const sessionArchiveCopy: Record<Locale, SessionArchiveCopy> = {
     noResults: 'No sessions match these filters.',
     emptyTitle: 'No public sessions yet',
     emptyBody:
-      'Sessions from this generation will appear here once they are published.',
+      'Sessions from this cohort will appear here once they are published.',
     tba: 'Date to be announced',
     facetCategory: 'Type',
     facetPart: 'Part',
-    facetGeneration: 'Generation',
+    facetGeneration: 'Cohort',
     commit: 'commit',
     date: 'Date',
     time: 'Time (KST)',
     location: 'Location',
     locationFallback: 'To be announced',
-    generation: 'Generation',
+    generation: 'Cohort',
     part: 'Part',
     type: 'Type',
     related: 'Related sessions',
@@ -175,6 +175,10 @@ export type ProjectArchiveCopy = {
   source: string
   openSource: string
   team: string
+  /** 카드에서 이름을 적은 두 명을 뺀 나머지 인원. */
+  teamMore: string
+  /** 카드에 적는 기수 이름. */
+  cardGeneration: string
   stack: string
   details: string
   allMembers: string
@@ -192,10 +196,10 @@ export const projectArchiveCopy: Record<Locale, ProjectArchiveCopy> = {
     tag: '<releases />',
     hubTitle: 'Projects',
     hubDescription:
-      'What GDGoC Yonsei members have built and shipped. Filter by generation, tech stack, live demos and open-source code.',
-    generationTitle: '{generation} Projects',
+      'What GDGoC Yonsei members have built and shipped. Filter by cohort, tech stack, live demos and open-source code.',
+    generationTitle: '{generation} Cohort Projects',
     generationDescription:
-      'Projects GDGoC Yonsei members built in {generation}.',
+      'Projects built by members of the GDGoC Yonsei {generation} cohort.',
     countOne: '{count} project',
     countMany: '{count} projects',
     search: 'Search projects',
@@ -205,23 +209,25 @@ export const projectArchiveCopy: Record<Locale, ProjectArchiveCopy> = {
     noResults: 'No projects match these filters.',
     emptyTitle: 'No public projects yet',
     emptyBody:
-      'Projects from this generation will appear here once they are published.',
-    facetGeneration: 'Generation',
+      'Projects from this cohort will appear here once they are published.',
+    facetGeneration: 'Cohort',
     facetStack: 'Tech stack',
     facetLinks: 'Links',
     demo: 'Live demo',
     source: 'Source',
     openSource: 'Open source',
     team: 'Team',
+    teamMore: '+{count} more',
+    cardGeneration: '{generation} cohort',
     stack: 'Tech stack',
     details: 'Project details',
-    allMembers: 'Meet the {generation} members',
+    allMembers: 'Meet the {generation} cohort',
     links: 'Links',
     dates: 'Timeline',
     published: 'Published',
     updated: 'Updated',
     gallery: 'Gallery',
-    moreFrom: 'More from {generation}',
+    moreFrom: 'More from the {generation} cohort',
     nextProject: 'Next project',
   },
   ko: {
@@ -248,6 +254,8 @@ export const projectArchiveCopy: Record<Locale, ProjectArchiveCopy> = {
     source: '소스 코드',
     openSource: '오픈 소스',
     team: '팀',
+    teamMore: '외 {count}명',
+    cardGeneration: '{generation} 기수',
     stack: '기술 스택',
     details: '프로젝트 정보',
     allMembers: '{generation} 멤버 보기',
@@ -312,15 +320,15 @@ export const memberArchiveCopy: Record<Locale, MemberArchiveCopy> = {
     tag: '<team />',
     hubTitle: 'Members',
     hubDescription:
-      'Meet GDGoC Yonsei organizers and members by generation and explore the student community building technology together at Yonsei University.',
-    generationTitle: '{generation} Members',
+      'Meet GDGoC Yonsei organizers and members by cohort and explore the student community building technology together at Yonsei University.',
+    generationTitle: '{generation} Cohort Members',
     generationDescription:
-      "Meet the GDGoC Yonsei {generation} members across each technical and community team, and discover the people building Yonsei's student developer community.",
+      "Meet the GDGoC Yonsei {generation} cohort part by part, and discover the people building Yonsei's student developer community.",
     countOne: '{count} member',
     countMany: '{count} members',
     partEmpty: 'No members in this part yet.',
     emptyTitle: 'No members published yet',
-    emptyBody: 'Members appear here once the generation is published.',
+    emptyBody: 'Members appear here once the cohort is published.',
     present: 'Present',
     email: 'Email',
     linkedin: 'LinkedIn',

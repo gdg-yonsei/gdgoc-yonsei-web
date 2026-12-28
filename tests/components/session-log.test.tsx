@@ -93,6 +93,21 @@ describe('SessionLog', () => {
     )
   })
 
+  it('colours the category chip only, so one hue has one meaning', () => {
+    render(
+      <SessionLog
+        id="session-log"
+        lang="en"
+        copy={sessionArchiveCopy.en}
+        showGenerations
+        generations={groupSessionLog([sixthT19])}
+      />
+    )
+
+    expect(screen.getByText('Tech Talk')).toHaveAttribute('data-hue', 'blue')
+    expect(screen.getByText('Cloud')).toHaveAttribute('data-hue', 'outline')
+  })
+
   it('shows thumbnails only for real photos', () => {
     render(
       <SessionLog

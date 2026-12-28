@@ -19,7 +19,6 @@ import {
   formatSessionLongDate,
   toSeoulDateIso,
 } from '@/lib/format/datetime'
-import { partHue } from '@/lib/site/labels'
 import type { CalendarWidgetCopy } from '@/lib/contents/calendar-copy'
 import { countLabel, fillTemplate } from '@/lib/format/text'
 
@@ -274,9 +273,7 @@ function AgendaEntry({
       <div className="calendar-entry-meta">
         {!event.href && <Chip>{scheduledLabel}</Chip>}
         <Chip hue={event.hue}>{event.categoryLabel}</Chip>
-        {event.partName && (
-          <Chip hue={partHue(event.partName)}>{event.partName}</Chip>
-        )}
+        {event.partName && <Chip hue="outline">{event.partName}</Chip>}
         {event.location && <span>{event.location}</span>}
       </div>
     </li>
