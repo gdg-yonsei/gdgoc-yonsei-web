@@ -46,7 +46,7 @@ CD는 새 Worker를 올리기 전에 마이그레이션을 적용하고, 자동 
 
 ## 처음 한 번 설정
 
-1. **첫 배포는 손으로 한다.** 비밀값을 함께 넣어야 한다([`cloudflare-cutover.md`](../cloudflare-cutover.md) 2-2). CD는 Worker에 이미 있는
+1. **첫 배포는 손으로 한다.** 비밀값을 함께 넣어야 한다([`cloudflare-cutover.md`](../cloudflare-cutover.md#비밀값과-배포)). CD는 Worker에 이미 있는
    비밀값을 그대로 이어 쓰고, 그 값을 알지 못한다.
 2. **GitHub → Settings → Environments → `production`.**
    - Secret `CLOUDFLARE_API_TOKEN`: 이 계정의 Workers, D1, R2, Durable Object를 고칠 수 있는 토큰
@@ -55,7 +55,7 @@ CD는 새 Worker를 올리기 전에 마이그레이션을 적용하고, 자동 
 3. **`main` 브랜치 보호.** PR과 상태 체크 **CI passed**를 필수로 한다.
 4. **라벨.** `migration:destructive-ok`, Dependabot용 `dependencies`, `ci`를 만든다.
 
-옮기는 동안에는 옛 서버의 Dokploy **Auto Deploy를 꺼 둔다**. 켜져 있으면 `main`에 머지할 때 Worker용 코드를 옛 서버에 올리려고 한다.
+옛 서버의 Dokploy **Auto Deploy는 2026-12-30에 껐다**. 다시 켜면 `main`에 머지할 때 Worker용 코드를 옛 서버에 올리려고 한다.
 `DOKPLOY_API_KEY`, `DOKPLOY_URL`, `DOKPLOY_APPLICATION_ID`는 이제 쓰지 않으므로 지운다.
 
 ## 수동 실행
@@ -65,7 +65,7 @@ CD는 새 Worker를 올리기 전에 마이그레이션을 적용하고, 자동 
 
 ## 손으로 배포하기
 
-CD가 하는 일과 같다. 순서와 되돌리기는 [`cloudflare-cutover.md`](../cloudflare-cutover.md)에 있다.
+CD가 하는 일과 같다. 비밀값과 되돌리기는 [`cloudflare-cutover.md`](../cloudflare-cutover.md)에 있다.
 
 ```bash
 export CLOUDFLARE_ACCOUNT_ID=<계정 ID>

@@ -1,5 +1,6 @@
 # Generated files: reformatting them only adds churn to every diff.
 drizzle/meta/
+drizzle/postgres-archive/meta/
 pnpm-lock.yaml
 # Vendored font stylesheet: keep the upstream formatting byte for byte.
 app/pretendard.css

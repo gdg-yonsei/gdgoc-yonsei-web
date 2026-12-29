@@ -20,7 +20,7 @@ GDGoC Yonsei 웹은 하나의 Next.js 16 앱 안에 세 가지 제품을 담고 
 - MCP 서버: [`mcp.md`](./mcp.md)
 - 방문 분석: [`analytics.md`](./analytics.md)
 - CI/CD와 배포: [`ci-cd.md`](./ci-cd.md)
-- Cloudflare로 옮기는 순서: [`../cloudflare-cutover.md`](../cloudflare-cutover.md)
+- Cloudflare로 옮긴 기록과 되돌리기: [`../cloudflare-cutover.md`](../cloudflare-cutover.md)
 - 개발 환경: [`../development.md`](../development.md), 인수인계 메모: [`../handoff.md`](../handoff.md)
 
 ## 1. 시스템 구성

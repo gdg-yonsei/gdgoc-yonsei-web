@@ -14,7 +14,7 @@
 
 Cloudflare Workers: 웹사이트는 Cloudflare의 Worker `gdgoc-yonsei-web`에서 돌아가고, 데이터베이스는 Cloudflare D1 `gdgoc-yonsei-db`입니다. 접근 권한은 각 기수 오거나이저에게 문의 해주세요. 배포 방법은 [`architecture/ci-cd.md`](./architecture/ci-cd.md)에 있습니다.
 
-Dokploy(이전 서버): Cloudflare로 옮기기 전에는 저의 개인 Oracle Server에서 Dokploy라는 Open Source CI/CD 툴로 웹사이트와 PostgreSQL을 운영했습니다. Cloudflare로 옮긴 순서와 되돌리는 방법은 [`cloudflare-cutover.md`](./cloudflare-cutover.md)에 있습니다.
+Dokploy(이전 서버): 2026년 12월 30일 Cloudflare로 옮기기 전까지는 저의 개인 Oracle Server에서 Dokploy라는 Open Source CI/CD 툴로 웹사이트와 PostgreSQL을 운영했습니다. Cloudflare로 옮긴 기록과 되돌리는 방법은 [`cloudflare-cutover.md`](./cloudflare-cutover.md)에 있습니다.
 
 Cloudflare R2 Bucket: 이미지 저장(`gdgoc-yonsei`)과 공개 페이지의 캐시 저장(`gdgoc-yonsei-response-store`)에 사용되고 있습니다. 이전 서버의 Dokploy 세팅 정보와 PostgreSQL 백업(하루에 한 번, 30개 유지)은 `gdgoc-yonsei-backup`에 있습니다. D1은 백업 파일을 따로 만들지 않고, Cloudflare의 Time Travel로 최근 30일 안의 시점으로 되돌릴 수 있습니다. 직접 백업하는 방법은 [`handoff.md`](./handoff.md)의 "백업"에 있습니다.
 

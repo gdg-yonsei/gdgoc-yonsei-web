@@ -5,18 +5,18 @@
 
 ## 1. 꼭 알아야 할 위험
 
-| 위험                                  | 내용                                                                                                                                                            | 대응                                                                                                                                                                                                    |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Cloudflare 전환**                   | 운영은 Dokploy(Next.js 서버 + PostgreSQL + Redis)에서 Cloudflare(Workers + D1)로 옮긴다. 이 문서들은 옮긴 뒤를 기준으로 쓴다                                    | 순서, 승인이 필요한 단계, 되돌리기는 [`cloudflare-cutover.md`](./cloudflare-cutover.md). 전환이 끝나기 전에는 이 코드를 `main`에 머지하지 않습니다(Dokploy Auto Deploy가 `main`을 바로 운영에 올립니다) |
-| **운영 마이그레이션은 따로 적용한다** | 빌드와 배포는 D1을 바꾸지 않습니다. 새 코드가 없는 컬럼을 읽지 않도록 배포 전에 `cf d1 migrations apply`로 적용합니다                                           | 자동 롤백이 없습니다. CI가 위험한 변경을 막고, 파괴적 변경은 `migration:destructive-ok`. 잘못되면 D1 Time Travel로 되돌립니다(그 뒤의 쓰기는 사라집니다)                                                |
-| **매일 하던 DB 백업이 없어진다**      | Dokploy의 PostgreSQL 백업을 대신하는 자동 작업이 없습니다. D1 Time Travel은 30일까지이고 계정을 잃으면 함께 없어집니다                                          | 아래 "백업"                                                                                                                                                                                             |
-| **e2e·시드는 DB를 지운다**            | 2026-09-25에 e2e 초기화가 운영 DB를 비운 사고가 있었습니다.                                                                                                     | 이제 `scripts/lib/local-d1.ts`가 이 컴퓨터의 D1 파일만 엽니다. 원격 주소를 받게 고치지 않습니다.                                                                                                        |
-| **세션 시각 저장 규칙**               | 세션 `startAt`/`endAt`은 서울 시각을 UTC 라벨로 저장한다(`19:00Z` = 서울 19시). `createdAt` 등은 실제 시각                                                      | 비교는 `sessionWallClockNow()`, 표시는 `timeZone: 'UTC'`. `lib/format/datetime.ts` 헤더 참고                                                                                                            |
-| **이미지 도메인 하드코딩**            | `lib/image-url.ts`의 `REMOTE_IMAGE_SOURCES`와 `lib/server/services/admin/images/maintenance.ts`의 `PRODUCTION_IMAGE_HOST`에 이미지 도메인이 직접 적혀 있습니다. | 도메인을 바꾸면 환경 변수와 함께 고쳐야합니다.                                                                                                                                                          |
+| 위험                                  | 내용                                                                                                                                                            | 대응                                                                                                                                                     |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Cloudflare 전환**                   | 2026-12-30에 운영을 Dokploy(Next.js 서버 + PostgreSQL + Redis)에서 Cloudflare(Workers + D1)로 옮겼습니다. D1 `gdgoc-yonsei-db`가 진짜 데이터입니다              | **이 D1을 비우거나 옛 데이터를 다시 넣지 않습니다.** 옮긴 기록, 남은 일, 되돌리기는 [`cloudflare-cutover.md`](./cloudflare-cutover.md)                   |
+| **운영 마이그레이션은 따로 적용한다** | 빌드와 배포는 D1을 바꾸지 않습니다. 새 코드가 없는 컬럼을 읽지 않도록 배포 전에 `cf d1 migrations apply`로 적용합니다                                           | 자동 롤백이 없습니다. CI가 위험한 변경을 막고, 파괴적 변경은 `migration:destructive-ok`. 잘못되면 D1 Time Travel로 되돌립니다(그 뒤의 쓰기는 사라집니다) |
+| **운영 DB의 매일 백업이 없다**        | D1을 파일로 백업하는 자동 작업이 없습니다. Dokploy가 매일 만드는 백업은 멈춘 옛 DB의 것입니다. D1 Time Travel은 30일까지이고 계정을 잃으면 함께 없어집니다      | 아래 "백업"                                                                                                                                              |
+| **e2e·시드는 DB를 지운다**            | 2026-09-25에 e2e 초기화가 운영 DB를 비운 사고가 있었습니다.                                                                                                     | 이제 `scripts/lib/local-d1.ts`가 이 컴퓨터의 D1 파일만 엽니다. 원격 주소를 받게 고치지 않습니다.                                                         |
+| **세션 시각 저장 규칙**               | 세션 `startAt`/`endAt`은 서울 시각을 UTC 라벨로 저장한다(`19:00Z` = 서울 19시). `createdAt` 등은 실제 시각                                                      | 비교는 `sessionWallClockNow()`, 표시는 `timeZone: 'UTC'`. `lib/format/datetime.ts` 헤더 참고                                                             |
+| **이미지 도메인 하드코딩**            | `lib/image-url.ts`의 `REMOTE_IMAGE_SOURCES`와 `lib/server/services/admin/images/maintenance.ts`의 `PRODUCTION_IMAGE_HOST`에 이미지 도메인이 직접 적혀 있습니다. | 도메인을 바꾸면 환경 변수와 함께 고쳐야합니다.                                                                                                           |
 
 ## 2. 검증 상태
 
-Cloudflare로 옮긴 코드의 검증 상태와 첫 배포에서 확인할 것은 [`cloudflare-cutover.md`](./cloudflare-cutover.md)에 있다.
+Cloudflare로 옮긴 뒤 아직 확인하지 않은 것은 [`cloudflare-cutover.md`](./cloudflare-cutover.md#남은-일)에 있다.
 
 아래는 옮기기 전의 기록이다. 2026-10-03, `chore/handoff-follow-ups` 브랜치 기준(로컬 일회용 Postgres 17).
 
@@ -28,8 +28,8 @@ Cloudflare로 옮긴 코드의 검증 상태와 첫 배포에서 확인할 것�
 
 ## 3. 백업
 
-Dokploy는 PostgreSQL을 하루에 한 번 `gdgoc-yonsei-backup` 버킷에 백업했다(30개 유지). **Cloudflare로 옮긴 뒤에는 이 백업이 새로 생기지 않는다.**
-대신하는 것은 D1에 늘 켜져 있는 [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)이다.
+Dokploy는 지금도 옛 PostgreSQL을 하루에 한 번 `gdgoc-yonsei-backup` 버킷에 백업한다(30개 유지). **2026-12-30에 멈춘 옛 데이터이므로 운영의 백업이 아니다.**
+운영 데이터를 지키는 것은 D1에 늘 켜져 있는 [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)이다.
 
 | 상황                          | 되살릴 수 있나                                                                                                            |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------- |

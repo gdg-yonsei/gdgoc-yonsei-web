@@ -70,7 +70,7 @@ pnpm dev               # http://localhost:3000
 | [`docs/architecture/uploads.md`](./docs/architecture/uploads.md)                           | 이미지 업로드(웹, MCP), SSRF 방어                       |
 | [`docs/architecture/mcp.md`](./docs/architecture/mcp.md)                                   | GYMS MCP 서버, OAuth, 도구                              |
 | [`docs/architecture/ci-cd.md`](./docs/architecture/ci-cd.md)                               | CI 작업, 배포, 마이그레이션 규칙                        |
-| [`docs/cloudflare-cutover.md`](./docs/cloudflare-cutover.md)                               | Dokploy에서 Cloudflare로 옮기는 순서와 되돌리기         |
+| [`docs/cloudflare-cutover.md`](./docs/cloudflare-cutover.md)                               | Dokploy에서 Cloudflare로 옮긴 기록과 되돌리기           |
 
 ## GYMS MCP 연결
 
