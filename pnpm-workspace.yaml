@@ -21,6 +21,8 @@ overrides:
   fast-uri: ^3.1.9
   # undici 7 >=7.30.1(wrangler의 miniflare 경유, 개발 도구만. TLS 검증 우회와 서비스 거부, 2026-10 공지 4건).
   'undici@7': ^7.30.1
+  # ws 8 >=8.23.0(같은 경로, 개발 도구만. 자동 pong 응답으로 메모리 고갈, GHSA-37g9-w4hg-h9qr).
+  'ws@8': ^8.23.0
   postcss-selector-parser@6: 6.1.6
   # domutils는 패치판(>=4.1.0)이 다음 메이저에만 있다(html-to-text > htmlparser2 경유, 깊은 문서에서 과부하).
   # 메일 본문을 텍스트로 바꿀 때 쓰이며, htmlparser2가 4.x를 요구하는 판으로 올라오면 지운다.
