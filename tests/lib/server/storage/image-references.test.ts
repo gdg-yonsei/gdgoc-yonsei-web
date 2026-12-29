@@ -1,27 +1,19 @@
-import { PGlite } from '@electric-sql/pglite'
-import { drizzle } from 'drizzle-orm/pglite'
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { announcements } from '@/db/schema/announcements'
+import { generations } from '@/db/schema/generations'
+import { parts } from '@/db/schema/parts'
+import { projects } from '@/db/schema/projects'
+import { sessions } from '@/db/schema/sessions'
+import { users } from '@/db/schema/users'
 import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest'
+  emptyTables,
+  failQueries,
+  getTestDb,
+  queryLog,
+} from '@/tests/helpers/d1-test-db'
 
-// 참조 확인은 직접 쓴 SQL이라 실제 Postgres 문법으로 검증한다. 쓰는 열만 있는 표를 만든다.
-const testDb = vi.hoisted(() => ({
-  current: null as null | {
-    client: import('@electric-sql/pglite').PGlite
-    db: ReturnType<typeof import('drizzle-orm/pglite').drizzle>
-  },
-}))
-vi.mock('@/db', () => ({
-  get db() {
-    return testDb.current!.db
-  },
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
 import {
   findReferencedImageKeys,
@@ -30,47 +22,39 @@ import {
 
 const IMAGE = 'https://cdn.example/'
 
-beforeAll(async () => {
-  const client = new PGlite()
-  await client.exec(`
-    CREATE TABLE "projects" ("id" serial PRIMARY KEY, "mainImage" text NOT NULL DEFAULT '', "images" jsonb NOT NULL DEFAULT '[]', "content" text NOT NULL DEFAULT '', "contentKo" text NOT NULL DEFAULT '', "description" text NOT NULL DEFAULT '', "descriptionKo" text, "repoUrl" text, "demoUrl" text);
-    CREATE TABLE "sessions" ("id" serial PRIMARY KEY, "mainImage" text NOT NULL DEFAULT '', "images" jsonb NOT NULL DEFAULT '[]', "description" text, "descriptionKo" text);
-    CREATE TABLE "user" ("id" serial PRIMARY KEY, "image" text);
-    CREATE TABLE "parts" ("id" serial PRIMARY KEY, "description" text);
-    CREATE TABLE "announcements" ("id" serial PRIMARY KEY, "body" text NOT NULL DEFAULT '');
-  `)
-  testDb.current = { client, db: drizzle(client) }
-})
+const { db } = await getTestDb()
+let recover = () => {}
 
 beforeEach(async () => {
-  await testDb.current!.client.exec(
-    'TRUNCATE "projects", "sessions", "user", "parts", "announcements" RESTART IDENTITY'
-  )
+  await emptyTables()
+  await db
+    .insert(users)
+    .values({ id: 'me', name: 'Me', email: 'me@example.com' })
+  await db.insert(generations).values({ name: '1st', startDate: '2026-01-01' })
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
 
 afterEach(() => {
+  recover()
   vi.restoreAllMocks()
 })
 
-const run = (statement: string, params: unknown[] = []) =>
-  testDb.current!.client.query(statement, params)
+const addProject = (columns: Partial<typeof projects.$inferInsert>) =>
+  db
+    .insert(projects)
+    .values({ name: 'P', authorId: 'me', generationId: 1, ...columns })
+const addSession = (columns: Partial<typeof sessions.$inferInsert>) =>
+  db
+    .insert(sessions)
+    .values({ name: 'S', nameKo: 'S', authorId: 'me', ...columns })
 
 describe('findReferencedImageKeys', () => {
   it('reports the keys that an image column of any table still uses', async () => {
-    await run(`INSERT INTO "projects" ("mainImage") VALUES ($1)`, [
-      `${IMAGE}projects/main.png`,
-    ])
-    await run(`INSERT INTO "projects" ("images") VALUES ($1)`, [
-      JSON.stringify([`${IMAGE}projects/gallery.png?v=2`]),
-    ])
-    await run(`INSERT INTO "sessions" ("mainImage") VALUES ($1)`, [
-      `${IMAGE}sessions/main.png`,
-    ])
-    await run(`INSERT INTO "sessions" ("images") VALUES ($1)`, [
-      JSON.stringify([`${IMAGE}sessions/gallery.png`]),
-    ])
-    await run(`INSERT INTO "user" ("image") VALUES ($1)`, ['users/me.png'])
+    await addProject({ mainImage: `${IMAGE}projects/main.png` })
+    await addProject({ images: [`${IMAGE}projects/gallery.png?v=2`] })
+    await addSession({ mainImage: `${IMAGE}sessions/main.png` })
+    await addSession({ images: [`${IMAGE}sessions/gallery.png`] })
+    await db.update(users).set({ image: 'users/me.png' })
 
     const referenced = await findReferencedImageKeys([
       'projects/main.png',
@@ -92,18 +76,12 @@ describe('findReferencedImageKeys', () => {
 
   it('keeps an image that is used only inside a Markdown body', async () => {
     // 본문에만 넣은 이미지를 남이 자기 항목에 넣었다 빼는 방법으로 지울 수 없어야 한다.
-    await run(`INSERT INTO "projects" ("content") VALUES ($1)`, [
-      `![shot](${IMAGE}projects/body-en.png)`,
-    ])
-    await run(`INSERT INTO "projects" ("contentKo") VALUES ($1)`, [
-      `![shot](${IMAGE}projects/body-ko.png)`,
-    ])
-    await run(`INSERT INTO "sessions" ("description") VALUES ($1)`, [
-      `![slide](${IMAGE}sessions/body-en.png)`,
-    ])
-    await run(`INSERT INTO "sessions" ("descriptionKo") VALUES ($1)`, [
-      `![slide](${IMAGE}sessions/body-ko.png)`,
-    ])
+    await addProject({ content: `![shot](${IMAGE}projects/body-en.png)` })
+    await addProject({ contentKo: `![shot](${IMAGE}projects/body-ko.png)` })
+    await addSession({ description: `![slide](${IMAGE}sessions/body-en.png)` })
+    await addSession({
+      descriptionKo: `![slide](${IMAGE}sessions/body-ko.png)`,
+    })
 
     const referenced = await findReferencedImageKeys([
       'projects/body-en.png',
@@ -123,22 +101,20 @@ describe('findReferencedImageKeys', () => {
 
   it('keeps an image that only a summary, a link, a part or an announcement mentions', async () => {
     // 업로드 정리는 여기서 빠진 열에만 적힌 이미지를 쓰지 않는 것으로 보고 지운다.
-    await run(`INSERT INTO "projects" ("description") VALUES ($1)`, [
-      `See ${IMAGE}projects/summary-en.png`,
-    ])
-    await run(`INSERT INTO "projects" ("descriptionKo") VALUES ($1)`, [
-      `See ${IMAGE}projects/summary-ko.png`,
-    ])
-    await run(`INSERT INTO "projects" ("repoUrl", "demoUrl") VALUES ($1, $2)`, [
-      `${IMAGE}projects/repo.png`,
-      `${IMAGE}projects/demo.png`,
-    ])
-    await run(`INSERT INTO "parts" ("description") VALUES ($1)`, [
-      `Logo: ${IMAGE}sessions/part.png`,
-    ])
-    await run(`INSERT INTO "announcements" ("body") VALUES ($1)`, [
-      `Poster: ${IMAGE}sessions/notice.png`,
-    ])
+    await addProject({ description: `See ${IMAGE}projects/summary-en.png` })
+    await addProject({ descriptionKo: `See ${IMAGE}projects/summary-ko.png` })
+    await addProject({
+      repoUrl: `${IMAGE}projects/repo.png`,
+      demoUrl: `${IMAGE}projects/demo.png`,
+    })
+    await db.insert(parts).values({
+      name: 'Web',
+      ...{ description: `Logo: ${IMAGE}sessions/part.png` },
+    })
+    await db.insert(announcements).values({
+      title: 'N',
+      ...{ body: `Poster: ${IMAGE}sessions/notice.png` },
+    })
     const used = [
       'projects/demo.png',
       'projects/repo.png',
@@ -158,23 +134,18 @@ describe('findReferencedImageKeys', () => {
 
   it('checks every key in one query, however many keys there are', async () => {
     // 키마다 조회를 보내면 이미지 100장을 뺀 수정 한 번이 전체 읽기 300개를 동시에 실행한다.
-    const query = vi.spyOn(testDb.current!.client, 'query')
     const keys = Array.from({ length: 101 }, (_, i) => `projects/${i}.png`)
-    await run(`INSERT INTO "projects" ("mainImage") VALUES ($1)`, [
-      `${IMAGE}projects/100.png`,
-    ])
-    query.mockClear()
+    await addProject({ mainImage: `${IMAGE}projects/100.png` })
+    queryLog.length = 0
 
     const referenced = await findReferencedImageKeys([...keys, keys[0]!])
 
     expect([...referenced]).toEqual(['projects/100.png'])
-    expect(query).toHaveBeenCalledTimes(1)
+    expect(queryLog).toHaveLength(1)
   })
 
   it('treats every key as referenced when the lookup fails, so nothing is deleted', async () => {
-    vi.spyOn(testDb.current!.client, 'query').mockRejectedValue(
-      new Error('db down')
-    )
+    recover = failQueries(/as removed/)
 
     const referenced = await findReferencedImageKeys([
       'projects/a.png',
@@ -185,9 +156,7 @@ describe('findReferencedImageKeys', () => {
   })
 
   it('reports a failed lookup to callers that must not record a guess', async () => {
-    vi.spyOn(testDb.current!.client, 'query').mockRejectedValue(
-      new Error('db down')
-    )
+    recover = failQueries(/as removed/)
 
     await expect(
       findReferencedImageKeysOrThrow(['projects/a.png'])
@@ -195,8 +164,8 @@ describe('findReferencedImageKeys', () => {
   })
 
   it('does not query when there is nothing to check', async () => {
-    const query = vi.spyOn(testDb.current!.client, 'query')
+    queryLog.length = 0
     expect((await findReferencedImageKeys([])).size).toBe(0)
-    expect(query).not.toHaveBeenCalled()
+    expect(queryLog).toEqual([])
   })
 })

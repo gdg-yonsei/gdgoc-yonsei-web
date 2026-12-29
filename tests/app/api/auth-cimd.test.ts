@@ -1,14 +1,16 @@
+// @vitest-environment node
 /** CIMD(Client ID Metadata Document) 클라이언트의 문서가 바뀔 때 동의·토큰이 어떻게 되는지 확인한다. */
 import { eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { oauthConsent, oauthRefreshToken } from '@/db/schema/oauth'
-import { getAuthTestDb, signInTestUser } from '@/tests/helpers/auth-test-db'
+import { signInTestUser } from '@/tests/helpers/auth-test-db'
+import { getTestDb } from '@/tests/helpers/d1-test-db'
 
 const { documents } = vi.hoisted(() => ({
   documents: new Map<string, Record<string, unknown>>(),
 }))
 
-vi.mock('@/db', async () => ({ db: (await getAuthTestDb()).db }))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 // 문서를 매번 다시 받게 해 변경이 바로 반영되게 한다.
 vi.mock('@better-auth/cimd/node', () => ({
   fetchClientMetadataResource: (url: string) => {
@@ -29,12 +31,15 @@ const MOVED = 'https://moved.example/callback'
 
 // 호출 한도는 모듈을 읽을 때의 Date.now를 잡아 두므로, 읽기 전에 앞당길 수 있는 시계로 바꾼다.
 let clockOffset = 0
+let stoppedAt: number | undefined
 const realNow = Date.now.bind(Date)
-vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockOffset)
+vi.spyOn(Date, 'now').mockImplementation(
+  () => (stoppedAt ?? realNow()) + clockOffset
+)
 
 // DB에 마이그레이션을 적용하고 인증 모듈을 읽는 데 몇 초가 걸린다. 첫 테스트의 제한 시간에 넣지 않는다.
 beforeAll(async () => {
-  await getAuthTestDb()
+  await getTestDb()
   await import('@/app/api/auth/[...all]/route')
 }, 60_000)
 
@@ -103,7 +108,7 @@ function publish(redirectUris: string[], clientId = CLIENT_ID) {
 }
 
 async function grants(userId: string) {
-  const { db } = await getAuthTestDb()
+  const { db } = await getTestDb()
   const [consents, tokens] = await Promise.all([
     db.select().from(oauthConsent).where(eq(oauthConsent.userId, userId)),
     db
@@ -199,9 +204,11 @@ describe('client metadata document changes', () => {
 
 // 로그인하지 않은 방문자가 아무 URL이나 client_id로 보내면 서버가 그 문서를 받으러 간다.
 // 그 요청이 받기 한도를 다 써도 이미 승인된 앱은 계속 연결돼야 한다.
-describe('metadata fetches started by strangers', () => {
-  // 한도는 1분 창으로 센다. 테스트마다 새 창에서 시작한다.
+// 요청을 130번까지 차례로 보내므로 느린 CI에서는 기본 제한 시간을 넘는다.
+describe('metadata fetches started by strangers', { timeout: 60_000 }, () => {
+  // 한도는 1분 창으로 센다. 테스트마다 새 창에서 시작하고, 느린 컴퓨터에서도 요청이 모두 같은 창에 들도록 시계를 멈춘다.
   beforeEach(() => {
+    stoppedAt ??= realNow()
     clockOffset += 5 * 60_000
     publish([FIRST])
   })
@@ -216,7 +223,7 @@ describe('metadata fetches started by strangers', () => {
       code_challenge_method: 'S256',
     })
     const response = await call(`/oauth2/authorize?${query.toString()}`, {
-      headers: { 'x-forwarded-for': address },
+      headers: { 'cf-connecting-ip': address },
     })
     return response.status
   }

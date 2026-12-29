@@ -3,7 +3,7 @@ description: Install pnpm (version from package.json), Node, and dependencies wi
 
 inputs:
   node-version:
-    description: Node.js version. Defaults to the major production runs (nixpacks.toml).
+    description: Node.js version. Defaults to the lowest major in package.json engines.
     default: '22'
 
 runs:

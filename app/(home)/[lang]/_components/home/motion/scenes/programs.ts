@@ -146,13 +146,7 @@ const programs: Scene = ({ root, scope, matches, belowFold }) => {
       const timeline = sceneTimeline({
         defaults: { ease: 'out(2)', duration: 1000 },
         autoplay: false,
-      })
-        .add(sheet, { rotate: [index % 2 ? 2.5 : -2.5, 0] }, 0)
-        .add(
-          sheet.querySelector('.program-index') ?? [],
-          { y: ['45%', '0%'], rotate: [-12, 0], duration: 700 },
-          300
-        )
+      }).add(sheet, { rotate: [index % 2 ? 2.5 : -2.5, 0] }, 0)
 
       const beneath = sheets[index - 1]
       const shade = shades[index - 1]
@@ -216,9 +210,15 @@ const programs: Scene = ({ root, scope, matches, belowFold }) => {
       funnel.dataset.played = ''
       timeline.play()
     }
-    if (stack) {
-      const slot = parseFloat(getComputedStyle(funnelCard).top)
-      arrival(stack, `${slot + 2} ${inFlow(cards.indexOf(funnelCard))}`, play)
+    const lastBand = funnel.querySelector<HTMLElement>(
+      '.sc-funnel-step:last-child'
+    )
+    const sheet = funnel.closest<HTMLElement>('.program-inner')
+    if (stack && lastBand && sheet) {
+      // 마지막 띠가 화면에 들어올 때 열어, 다 보일 때는 결과가 펼쳐져 있게 한다. 기울기 연출과 무관한 offset으로 잰다.
+      const above = sheet.offsetTop + funnel.offsetTop + lastBand.offsetTop
+      const flow = Math.round(cards.indexOf(funnelCard) * row + above)
+      arrival(stack, `bottom top+=${flow}`, play)
     } else {
       arrival(funnelCard, '80% top', play)
     }

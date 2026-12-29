@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/test'
 
 /** anime.js's scroll observer ships this class name; no other code has it. */
 const ANIME_SIGNATURE = 'animejs-onscroll-debug'
@@ -40,10 +40,11 @@ test.describe('home motion', () => {
     ).toEqual([
       'hero',
       'manifesto',
+      'releases',
       'programs',
       'parts',
       'log',
-      'releases',
+      'people',
       'join',
     ])
   })
@@ -285,10 +286,10 @@ test.describe('home motion', () => {
     await expect.poll(receded).toBe(0)
   })
 
-  test('plays the Solution Challenge funnel once its card takes its slot', async ({
+  test('opens the Solution Challenge funnel as soon as it is fully on screen', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1366, height: 768 })
+    await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/en', { waitUntil: 'load' })
     await motionReady(page)
     const figures = () =>
@@ -306,13 +307,15 @@ test.describe('home motion', () => {
       scrollBy(0, section.getBoundingClientRect().top - innerHeight * 1.5)
     })
     await expect(page.locator('.sc-funnel-count')).toHaveCount(2)
-    await page.evaluate(() => {
-      const card = document
-        .querySelector('.sc-funnel')!
-        .closest('.program-card')!
+    // Bring the whole figure on screen, its card still far below its slot.
+    const toSlot = await page.evaluate(() => {
+      const funnel = document.querySelector('.sc-funnel')!
+      const card = funnel.closest('.program-card')!
+      scrollBy(0, funnel.getBoundingClientRect().bottom - innerHeight + 16)
       const slot = parseFloat(getComputedStyle(card).top)
-      scrollBy(0, card.getBoundingClientRect().top - slot + 4)
+      return card.getBoundingClientRect().top - slot
     })
+    expect(toSlot).toBeGreaterThan(300)
     await page.waitForTimeout(300)
     // Mid-count, the numbers in the document are already the real ones.
     expect(await figures()).toEqual(final)
@@ -330,6 +333,23 @@ test.describe('home motion', () => {
         })
       )
     ).toEqual(final.map(() => 1))
+    // The result then stays uncovered for a good stretch of scrolling.
+    expect(
+      await page.evaluate(() => {
+        const funnel = document.querySelector('.sc-funnel')!
+        const next = funnel.closest('.program-card')!.nextElementSibling!
+        const from = scrollY
+        while (
+          next.getBoundingClientRect().top >
+          funnel.getBoundingClientRect().bottom
+        ) {
+          const before = scrollY
+          scrollBy({ top: 20, behavior: 'instant' })
+          if (scrollY === before) break
+        }
+        return scrollY - from
+      })
+    ).toBeGreaterThanOrEqual(400)
   })
 
   /** Brings a section within arming range, its content still below the fold. */
@@ -487,6 +507,39 @@ test.describe('home motion', () => {
       .toBe(true)
   })
 
+  test('threads the log lane behind the session dots, through their centres', async ({
+    page,
+  }) => {
+    await page.goto('/en', { waitUntil: 'load' })
+    await motionReady(page)
+    await armBelowFold(page, 'log')
+    await page
+      .locator('.log-rows')
+      .evaluate((rows) => rows.scrollIntoView({ block: 'start' }))
+
+    // The rows slide in from the left, so read the dot once it has settled.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const [lane, dot] = ['.log-lane', '.log-node'].map((selector) => {
+            const box = document
+              .querySelector(selector)!
+              .getBoundingClientRect()
+            return box.left + box.width / 2
+          })
+          return Math.abs(lane! - dot!)
+        })
+      )
+      .toBeLessThan(0.05)
+    // Positioned siblings without a z-index paint in document order.
+    expect(
+      await page.locator('.log-rows').evaluate((rows) => {
+        const marks = [...rows.children].map((child) => child.className)
+        return marks.slice(0, 2)
+      })
+    ).toEqual(['log-lane', 'log-head'])
+  })
+
   test('prints the featured cover in and tilts cards toward the pointer', async ({
     page,
   }) => {
@@ -521,7 +574,7 @@ test.describe('home motion', () => {
     return page.evaluate(() =>
       [
         ...document.querySelectorAll(
-          '[data-scene]:not([data-scene="hero"]) :is(h2, h3, p, .pillar, .program-inner, .sc-funnel-step, .part-module, .log-entry, .release-item)'
+          '[data-scene]:not([data-scene="hero"]) :is(h2, h3, p, .fact, .program-inner, .sc-funnel-step, .part-module, .log-entry, .release-item)'
         ),
       ]
         .filter((block) => block.getBoundingClientRect().height > 0)
@@ -556,9 +609,13 @@ test.describe('home motion', () => {
     await page.setViewportSize({ width: 1366, height: 768 })
     await page.goto('/en', { waitUntil: 'load' })
     await motionReady(page)
-    for (const scene of ['manifesto', 'programs', 'parts', 'log', 'releases']) {
-      await armBelowFold(page, scene)
-    }
+    const scenes = await page
+      .locator('.home-sheet [data-scene]')
+      .evaluateAll((sections) =>
+        sections.map((section) => section.getAttribute('data-scene')!)
+      )
+    expect(scenes).toHaveLength(6)
+    for (const scene of scenes) await armBelowFold(page, scene)
     await page.evaluate(() =>
       scrollTo(0, document.documentElement.scrollHeight)
     )
@@ -631,14 +688,12 @@ test.describe('home motion', () => {
     expect(rewritten).toEqual([])
   })
 
-  /** Scrolls the join section's centre to the centre of the screen, where
-      its brackets have closed. */
+  /** Scrolls the join title to the centre of the screen, where its brackets
+      have closed. */
   async function closeJoin(page: Page) {
     await armBelowFold(page, 'join')
     await page.evaluate(() => {
-      const box = document
-        .querySelector('[data-scene="join"]')!
-        .getBoundingClientRect()
+      const box = document.querySelector('.join-mark')!.getBoundingClientRect()
       scrollBy(0, box.top + box.height / 2 - innerHeight / 2)
     })
     await page.waitForTimeout(1_600)
@@ -653,6 +708,22 @@ test.describe('home motion', () => {
             new DOMMatrixReadOnly(getComputedStyle(bracket).transform).m41
         )
       )
+
+  test('has the join brackets closed when the hero link lands on them', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 768 })
+    await page.goto('/en', { waitUntil: 'load' })
+    await motionReady(page)
+    await page.locator('.hero-actions a[href="#join-title"]').click()
+
+    await expect(page.locator('#join-title')).toBeInViewport()
+    await expect
+      .poll(async () =>
+        (await bracketShifts(page)).every((shift) => Math.abs(shift) < 2)
+      )
+      .toBe(true)
+  })
 
   test('closes the join brackets around the call to action', async ({
     page,
@@ -678,6 +749,42 @@ test.describe('home motion', () => {
       )
       .toBe(true)
   })
+
+  for (const { lang, width, height } of [
+    { lang: 'en', width: 1440, height: 900 },
+    { lang: 'ko', width: 390, height: 844 },
+  ]) {
+    test(`keeps the join words clear of the lead at ${width}px (${lang})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height })
+      await page.goto(`/${lang}`, { waitUntil: 'load' })
+      await motionReady(page)
+      await armBelowFold(page, 'join')
+
+      const gap = await page.evaluate(async () => {
+        const join = document.querySelector('.join')!
+        const words = [...document.querySelectorAll('.join-word')]
+        const lead = document.querySelector('.join-lead')!
+        let smallest = Infinity
+        for (let step = 0; step < 80; step += 1) {
+          scrollBy({ top: 25, behavior: 'instant' })
+          await new Promise((resolve) => setTimeout(resolve, 40))
+          const top = lead.getBoundingClientRect().top
+          for (const word of words) {
+            smallest = Math.min(
+              smallest,
+              top - word.getBoundingClientRect().bottom
+            )
+          }
+          const box = join.getBoundingClientRect()
+          if (box.top + box.height / 2 < innerHeight / 2) break
+        }
+        return smallest
+      })
+      expect(gap).toBeGreaterThan(4)
+    })
+  }
 
   /** Swollen dots reach 3.5px from center; resting dots stop at 2px. Negative indices count from the end. */
   const swollen = (page: Page, column: number, row: number) =>
@@ -717,9 +824,7 @@ test.describe('home motion', () => {
     // Scroll just past the point where the brackets clamp shut, then note
     // when the centre dot and a corner dot first swell.
     await page.evaluate(() => {
-      const box = document
-        .querySelector('[data-scene="join"]')!
-        .getBoundingClientRect()
+      const box = document.querySelector('.join-mark')!.getBoundingClientRect()
       scrollBy(0, box.top + box.height / 2 - innerHeight / 2 + 20)
     })
     const start = Date.now()
@@ -742,12 +847,12 @@ test.describe('home motion', () => {
     await closeJoin(page)
     const box = (await page.locator('[data-scene="join"]').boundingBox())!
 
-    await page.mouse.click(box.x + 24, box.y + box.height - 20)
+    await page.mouse.click(box.x + 24, box.y + 20)
     await page.waitForTimeout(150)
 
     // The dot under the tap has swelled; the far corner has not been reached.
-    expect(await swollen(page, 0, -1)).toBe(true)
-    expect(await swollen(page, -1, 0)).toBe(false)
+    expect(await swollen(page, 0, 0)).toBe(true)
+    expect(await swollen(page, -1, -1)).toBe(false)
   })
 
   test('lets a fine pointer pull a join bracket, which springs home', async ({

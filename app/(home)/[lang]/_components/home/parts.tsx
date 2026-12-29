@@ -1,12 +1,11 @@
-import Link from 'next/link'
+import { Suspense } from 'react'
 import type { Locale } from '@/lib/i18n'
 import SectionTag from '@/app/components/site/section-tag'
 import { partsSectionContent } from '@/lib/contents/parts-section'
 import { landingCopy } from '@/lib/contents/site-copy'
-import { fillTemplate } from '@/lib/format/text'
 import { partHue } from '@/lib/site/labels'
 import PartGlyph, { type PartGlyphKind } from './part-glyph'
-import { localeHref } from '@/lib/site/routes'
+import { PartSessionsLink } from './session-links'
 
 const GLYPHS: Record<string, PartGlyphKind> = {
   'Front-End': 'layout',
@@ -17,7 +16,6 @@ const GLYPHS: Record<string, PartGlyphKind> = {
   DevRel: 'rings',
 }
 
-/** 파트별 세션 링크는 쿼리 변형 여섯 개가 prefetch 예산을 낭비하지 않도록 prefetch하지 않는다. */
 export default function Parts({ lang }: { lang: Locale }) {
   const copy = landingCopy[lang].parts
 
@@ -42,15 +40,26 @@ export default function Parts({ lang }: { lang: Locale }) {
             data-hue={partHue(part.title)}
           >
             <PartGlyph kind={GLYPHS[part.title] ?? 'layout'} />
-            <h3 className="part-title">{part.title}</h3>
+            <h3 className="part-title">
+              {part.fullName ? (
+                <>
+                  {part.fullName}{' '}
+                  <span className="part-short">{part.title}</span>
+                </>
+              ) : (
+                part.title
+              )}
+            </h3>
             <p className="part-body">{part.content[lang]}</p>
-            <Link
-              href={`${localeHref(lang, '/session')}?part=${encodeURIComponent(part.title)}`}
-              prefetch={false}
-              className="part-link"
+            <Suspense
+              fallback={<span aria-hidden="true" className="part-link" />}
             >
-              {fillTemplate(copy.partLink, { part: part.title })}
-            </Link>
+              <PartSessionsLink
+                lang={lang}
+                part={part.title}
+                fullName={part.fullName}
+              />
+            </Suspense>
           </li>
         ))}
       </ul>

@@ -19,7 +19,7 @@ const { calls, connection, handler, metadata } = vi.hoisted(() => {
 })
 
 vi.mock('next/server', () => ({ connection }))
-vi.mock('@/auth', () => ({ auth: { handler } }))
+vi.mock('@/auth', () => ({ getAuth: async () => ({ handler }) }))
 vi.mock('@better-auth/oauth-provider', () => ({
   oauthProviderAuthServerMetadata: () => metadata,
 }))

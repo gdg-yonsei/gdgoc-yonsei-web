@@ -5,10 +5,8 @@ import {
   InstagramIcon,
   LinkedInIcon,
 } from '@/app/components/site/social-icons'
-import StaticImage from '@/app/components/site/static-image'
+import MemberAvatar from '@/app/components/site/member-avatar'
 import type { MemberArchiveCopy } from '@/lib/contents/archive-copy'
-import { initials } from '@/lib/format/text'
-import { allowedUserImage } from '@/lib/image-url'
 import {
   memberLinks,
   memberName,
@@ -29,8 +27,7 @@ function LinkIcon({ kind }: { kind: MemberLinkKind }) {
   }
 }
 
-/** 사진 옆에 이름이 있어 대체 텍스트를 비우고, 사진이 없으면 머리글자를 표시한다.
- * `preload`는 첫 화면 카드의 이미지를 우선 로드한다. */
+/** `preload`는 첫 화면 카드의 이미지를 우선 로드한다. */
 export default function MemberCard({
   user,
   lang,
@@ -44,24 +41,10 @@ export default function MemberCard({
 }) {
   const name = memberName(user, lang)
   const links = memberLinks(user)
-  const image = allowedUserImage(user.image)
 
   return (
     <li className="member-card">
-      <span className="member-avatar">
-        {image ? (
-          <StaticImage
-            src={image}
-            alt=""
-            width={112}
-            height={112}
-            sizes="56px"
-            preload={preload}
-          />
-        ) : (
-          <span aria-hidden="true">{initials(name)}</span>
-        )}
-      </span>
+      <MemberAvatar image={user.image} name={name} preload={preload} />
       <div className="member-main">
         <p className="member-name">{name}</p>
         {links.length > 0 && (

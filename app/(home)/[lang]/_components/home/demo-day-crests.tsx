@@ -1,5 +1,5 @@
 import type { Locale } from '@/lib/i18n'
-import StaticImage from '@/app/components/site/static-image'
+import SiteImage from '@/app/components/site-image'
 import { landingCopy } from '@/lib/contents/site-copy'
 
 export default function DemoDayCrests({ lang }: { lang: Locale }) {
@@ -7,7 +7,7 @@ export default function DemoDayCrests({ lang }: { lang: Locale }) {
 
   return (
     <div className="program-art program-crests">
-      <StaticImage
+      <SiteImage
         src="/logos/yonsei-university.svg"
         alt={copy.yonsei}
         width={262}
@@ -17,7 +17,7 @@ export default function DemoDayCrests({ lang }: { lang: Locale }) {
       <span aria-hidden="true" className="program-crests-cross">
         ×
       </span>
-      <StaticImage
+      <SiteImage
         src="/logos/korea-university.svg"
         alt={copy.korea}
         width={200}

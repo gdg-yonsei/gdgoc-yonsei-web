@@ -1,57 +1,26 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '../helpers/test'
 import { readSeededData } from '../helpers/read-seeded-data'
 import { ADMIN_STORAGE_STATE } from '../setup/constants'
-import { openDeleteModalAndConfirm, setHiddenInputValue } from './helpers'
+import {
+  createSession,
+  localizedSessionsListPath,
+  openDeleteModalAndConfirm,
+} from './helpers'
 
 type SeededData = Awaited<ReturnType<typeof readSeededData>>
 
 test.use({ storageState: ADMIN_STORAGE_STATE })
-const localizedSessionsListPath = /\/(?:en|ko)\/admin\/sessions$/
-
-async function createSession(
-  page: Page,
-  sessionName: string,
-  seededData: SeededData
-) {
-  await page.goto('/admin/sessions/create', { waitUntil: 'domcontentloaded' })
-  await page.locator('input[name="name"]').fill(sessionName)
-  await page
-    .getByRole('tab', { name: /^(Korean|한국어)/ })
-    .nth(0)
-    .click()
-  await page.locator('input[name="nameKo"]').fill('CRUD 세션')
-  await page.locator('input[name="location"]').fill('Room 501')
-  await page
-    .getByRole('tab', { name: /^(Korean|한국어)/ })
-    .nth(1)
-    .click()
-  await page.locator('input[name="locationKo"]').fill('501호')
-  await page.locator('textarea[name="description"]').fill('Session description')
-  await page
-    .getByRole('tab', { name: /^(Korean|한국어)/ })
-    .nth(2)
-    .click()
-  await page.locator('textarea[name="descriptionKo"]').fill('세션 설명입니다.')
-  await page.locator('input[name="maxCapacity"]').fill('20')
-  await page.locator('input[name="startAt"]').fill('2027-03-20T10:00')
-  await page.locator('input[name="endAt"]').fill('2027-03-20T12:00')
-
-  await setHiddenInputValue(page, 'partId', seededData.secondPartId.toString())
-  await setHiddenInputValue(
-    page,
-    'participantId',
-    JSON.stringify([seededData.adminUserId])
-  )
-
-  await page.getByRole('button', { name: 'Submit' }).click()
-  await expect(page).toHaveURL(localizedSessionsListPath)
-}
 
 test.describe('sessions CRUD', () => {
   let seededData: SeededData
+  let participants: { partId: number; participantId: string }
 
   test.beforeAll(async () => {
     seededData = await readSeededData()
+    participants = {
+      partId: seededData.secondPartId,
+      participantId: seededData.adminUserId,
+    }
   })
 
   test.describe('read', () => {
@@ -71,7 +40,7 @@ test.describe('sessions CRUD', () => {
       const sessionName = `CRUD Session ${Date.now().toString()}`
       const updatedSessionName = `${sessionName} Updated`
 
-      await createSession(page, sessionName, seededData)
+      await createSession(page, sessionName, participants)
       await page
         .locator('a[href*="/admin/sessions/"]')
         .filter({ hasText: sessionName })
@@ -96,7 +65,7 @@ test.describe('sessions CRUD', () => {
     test('deletes a newly created session', async ({ page }) => {
       const sessionName = `CRUD Session ${Date.now().toString()}`
 
-      await createSession(page, sessionName, seededData)
+      await createSession(page, sessionName, participants)
       await page
         .locator('a[href*="/admin/sessions/"]')
         .filter({ hasText: sessionName })

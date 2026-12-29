@@ -1,10 +1,11 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/test'
 import { readSeededData } from './helpers/read-seeded-data'
 
 test.describe('project showcase', () => {
   test('lists every generation and filters in place', async ({ page }) => {
     const seeded = await readSeededData()
-    await page.goto('/en/project', { waitUntil: 'domcontentloaded' })
+    // 스크립트가 준비되기 전의 클릭은 사라진다(Next에서도 같다).
+    await page.goto('/en/project', { waitUntil: 'networkidle' })
 
     await expect(
       page.getByRole('heading', { level: 1, name: 'Projects', exact: true })
@@ -45,7 +46,7 @@ test.describe('project showcase', () => {
     await expect(
       page.getByRole('heading', {
         level: 1,
-        name: `${seeded.generationName} Projects`,
+        name: `${seeded.generationName} Cohort Projects`,
       })
     ).toBeVisible()
     await expect(
@@ -92,7 +93,7 @@ test('project pages carry a trail, the team and a CreativeWork', async ({
   await expect(
     page
       .getByRole('complementary', { name: 'Project details' })
-      .getByRole('link', { name: `Meet the ${seeded.generationName} members` })
+      .getByRole('link', { name: `Meet the ${seeded.generationName} cohort` })
   ).toHaveAttribute('href', `/en/member/${seeded.generationName}`)
 
   const data = JSON.parse(

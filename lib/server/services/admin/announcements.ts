@@ -33,20 +33,16 @@ export async function createAnnouncement(
   if (!parsed.success) return fromZodError(parsed.error)
 
   return withDbErrors('admin.announcements.create', async () => {
-    const created = await db.transaction(async (tx) => {
-      const [row] = await tx
+    const id = crypto.randomUUID()
+    await db.batch([
+      db
         .insert(announcements)
-        .values({ ...parsed.data, authorId: actor.userId })
-        .returning({ id: announcements.id })
-      if (!row) {
-        throw new Error('Failed to create announcement')
-      }
-      await tx
+        .values({ ...parsed.data, id, authorId: actor.userId }),
+      db
         .insert(announcementReads)
-        .values({ announcementId: row.id, userId: actor.userId })
-      return row
-    })
-    return ok({ id: created.id })
+        .values({ announcementId: id, userId: actor.userId }),
+    ])
+    return ok({ id })
   })
 }
 

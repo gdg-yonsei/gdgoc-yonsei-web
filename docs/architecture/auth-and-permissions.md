@@ -12,10 +12,11 @@
 - 로그인 세션은 DB(`session` 테이블, Drizzle `authSessions`) + 쿠키. 동아리 "세션"(`sessions` 테이블)과 헷갈리지 않도록 코드에서는 `authSessions`로 부른다. 서버 코드는 `getAuthSession()`(React `cache()`로 요청당 한 번)으로 읽는다.
 - DB 테이블 이름은 Auth.js 시절 이름을 유지한다. 그래서 `drizzleAdapter`의 `schema`에서 Better Auth 모델과 Drizzle 테이블을 직접 연결한다.
 - 로그인 화면: `/auth/sign-in`. 관리자 페이지에 로그인 없이 오면 여기로 보낸다. `error` 쿼리는 알려진 코드만 고정 문구로 보인다. 소셜 로그인 시작(Server Action)에는 호출 제한(주소당 10초에 20번)이 걸린다.
-- 호출 제한이 쓰는 방문자 주소는 `lib/server/client-address.ts`가 정한다. `X-Forwarded-For`의 오른쪽부터 내부망 주소(Traefik 등)를 건너뛰고 처음 나오는 공인 주소를 쓴다. CDN처럼 공인 주소를 쓰는 프록시를 앞에 두면 그 대역을 `trustedProxies`에 더한다. 안 하면 방문자 모두가 한 한도를 나눠 쓴다.
+- 호출 제한이 쓰는 방문자 주소는 `lib/server/client-address.ts`가 정한다. Cloudflare가 요청마다 직접 써 넣는 `CF-Connecting-IP`만 읽고, 방문자가 쓸 수 있는 `X-Forwarded-For`는 보지 않는다. Better Auth도 같은 설정을 쓴다.
+- 호출 제한은 모든 isolate가 함께 센다(`lib/server/rate-limit/`, Durable Object `RateLimiter`). Better Auth의 제한도 같은 곳에 센다(`auth-storage.ts`).
+  부를 수 없으면 같은 한도를 그 isolate의 메모리에서 센다. 로그인이 멈추지 않으면서 한도 없이 열리지도 않는다. 방문 수집만은 이때 이벤트를 버린다.
 - 앱이 쓰지 않는 Better Auth 쓰기 엔드포인트(`/update-user`, 계정 연결·해제, OAuth 클라이언트·동의 관리)는 `auth.ts`의 `disabledPaths`로 닫았다. 프로필과 MCP 연결 해제는 자체 서비스로만 바꾼다. `/api/auth`의 요청 본문은 64KiB를 넘을 수 없다.
-- `pnpm build`(배포의 `pnpm build:production`도)는 `next build` 전에 `pnpm auth:prepare`(`scripts/prepare-auth.ts`)로 Better Auth를 한 번 초기화한다.
-  MCP 리소스 행을 여러 빌드 워커가 동시에 넣으려다 unique 제약에 걸리는 문제를 막기 위해서다.
+- MCP 리소스 행(`oauth_resource`)은 Better Auth가 처음 불릴 때 만든다. 빈 DB에 첫 요청이 동시에 와도 행은 하나이고 요청은 실패하지 않는다.
 
 ## 2. 역할
 
@@ -93,7 +94,7 @@ LEAD가 아닌 사람이 웹에서 자기 이메일을 바꾸면(`updateMyProfil
 
 - 요청: 새 주소가 이미 다른 계정의 것이어도 응답, 화면 안내, DB에 남는 행, 요청 중에 실행하는 쿼리가 같다. 중복
   확인과 메일 발송은 응답 뒤(`runAfterResponse`)에 하고, 이미 쓰는 주소면 메일만 보내지 않는다. 한 사람이 24시간에
-  5번까지 요청할 수 있고(메모리 제한기), 넘으면 주소와 무관하게 `RATE_LIMITED`로 아무것도 저장하지 않는다.
+  5번까지 요청할 수 있고(공유 제한), 넘으면 주소와 무관하게 `RATE_LIMITED`로 아무것도 저장하지 않는다.
 - 대기 행: `verification` 테이블에 사용자당 한 행(`id`와 `identifier`가 `email-change:<userId>`)이며 새 요청이 예전
   것을 덮어쓴다. 값은 새 주소와 토큰(32바이트 난수)의 SHA-256 해시이고 1시간 뒤 만료된다. Better Auth가 같은 테이블을
   쓰지만 식별자가 겹치지 않고, 만료된 행은 Better Auth의 주기적 정리가 함께 지운다. LEAD가 주소를 직접 바꾸거나 계정을
@@ -116,15 +117,15 @@ LEAD가 웹에서 바꾼 주소(본인·남)는 바로 반영하고 확인된 �
 
 세션 알림 메일(`sessions/notifications.ts`)은 `emailVerified`가 `true`인 주소에만 보낸다. 세션 이름처럼 작성자가
 고른 글이 실리기 때문이다. 2026-12-26(UTC) 전에 만든 계정은 예외로 계속 보낸다. Auth.js 시절 가입은 확인 표시가
-비어 있기 때문이다(`drizzle/0030`). 계정 자동 연결이 이 값을 믿으므로 `emailVerified`를 일괄로 `true`로 바꾸지 않는다.
+비어 있기 때문이다(`drizzle/postgres-archive/0030`). 계정 자동 연결이 이 값을 믿으므로 `emailVerified`를 일괄로 `true`로 바꾸지 않는다.
 
 파트 소속(`users_to_parts`)은 `sharesGenerationWith`의 근거라서 연락처 공개와 CORE의 수정 범위를 정한다. 그래서
 소속을 쓰는 경로는 parts 서비스의 `approveMemberships` 하나를 거친다. UNVERIFIED나 없는 계정은 누구도 넣을 수 없고,
 LEAD가 아닌 사람은 자신과 접근 가능한 기수를 공유하거나 아직 어느 기수에도 속하지 않은 멤버만 새로 넣을 수 있다.
 이미 그 파트에 있는 사람은 유지할 수 있다. 다른 기수의 멤버를 넣어야 하면 LEAD가 한다.
-구성원 목록은 통째로 바뀌므로 저장할 때 파트 행을 잠그고, 요청자가 본 뒤에 파트가 바뀌었으면 `CONFLICT`로 거절한다
+구성원 목록은 통째로 바뀌므로 요청자가 본 뒤에 파트가 바뀌었는지를 저장하는 배치 안에서 다시 확인하고, 바뀌었으면 `CONFLICT`로 거절한다
 (폼과 MCP `update_part`가 보내는 `version`. MCP는 구성원 목록을 보낼 때 `get_part`가 준 값을 꼭 함께 보낸다). 그사이에 뺀 사람이 오래된 목록과 함께 다시 들어가지 않는다. 요청자의 기수 접근도
-잠근 뒤에 다시 확인한다.
+같은 배치 안에서 다시 확인한다.
 
 이메일 변경은 계정을 넘겨주는 일이라 MCP 스코프로 위임하지 않는다. `gyms:write` 토큰이 LEAD의 주소를 바꿀 수 있으면
 그 주소로 소셜 로그인해 스코프 제한이 없는 LEAD 웹 세션을 얻기 때문이다. MCP 도구는 `email` 입력을 받지 않고,

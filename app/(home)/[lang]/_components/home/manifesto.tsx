@@ -6,13 +6,6 @@ import GDGLogo from '@/app/components/svg/gdg-logo'
 import { aboutSectionContents } from '@/lib/contents/about-section'
 import { landingCopy } from '@/lib/contents/site-copy'
 import { CHANNELS } from '@/lib/site/channels'
-import PillarGlyph from './pillar-glyph'
-
-const PILLAR_BODY = {
-  community: aboutSectionContents.gdgCommunity,
-  tech: aboutSectionContents.gdgTech,
-  growth: aboutSectionContents.gdgSustainableGrowth,
-}
 
 export default function Manifesto({ lang }: { lang: Locale }) {
   const copy = landingCopy[lang].manifesto
@@ -44,9 +37,19 @@ export default function Manifesto({ lang }: { lang: Locale }) {
           </span>
         ))}
       </p>
-      <div className="manifesto-body reveal">
-        <p className="manifesto-lede">{aboutSectionContents.gdgYonsei[lang]}</p>
-        <aside aria-labelledby="gdg-aside-title" className="manifesto-aside">
+      <div className="manifesto-body">
+        <ul className="facts reveal">
+          {copy.facts.map((fact) => (
+            <li key={fact.lead} className="fact">
+              <p className="fact-lead">{fact.lead}</p>
+              <p>{fact.body}</p>
+            </li>
+          ))}
+        </ul>
+        <aside
+          aria-labelledby="gdg-aside-title"
+          className="manifesto-aside reveal"
+        >
           <GDGLogo
             svgKey="manifesto"
             aria-hidden="true"
@@ -61,15 +64,6 @@ export default function Manifesto({ lang }: { lang: Locale }) {
           </ExternalLink>
         </aside>
       </div>
-      <ul className="pillars reveal">
-        {copy.pillars.map((pillar) => (
-          <li key={pillar.key} className="pillar">
-            <PillarGlyph kind={pillar.key} />
-            <h3 className="pillar-title">{pillar.title}</h3>
-            <p className="pillar-body">{PILLAR_BODY[pillar.key][lang]}</p>
-          </li>
-        ))}
-      </ul>
     </section>
   )
 }

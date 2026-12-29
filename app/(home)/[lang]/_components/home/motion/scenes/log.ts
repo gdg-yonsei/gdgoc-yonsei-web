@@ -23,7 +23,8 @@ const log: Scene = ({ root, scope, belowFold }) => {
     }
     const lane = mark('log-lane')
     const head = mark('log-head')
-    rows.append(lane, head)
+    // 행보다 먼저 두어 점 뒤에 그려지게 한다. 뒤에 두면 선이 점을 가른다.
+    rows.prepend(lane, head)
     rows.dataset.lane = ''
     cleanups.push(() => {
       lane.remove()

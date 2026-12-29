@@ -1,4 +1,4 @@
-// UUID 컬럼에 잘못된 형식을 넘기면 PostgreSQL이 500을 내므로 조회 전에 거른다.
+// 형식이 틀린 주소는 DB를 조회하지 않고 거른다.
 import 'server-only'
 
 const UUID_PATTERN =

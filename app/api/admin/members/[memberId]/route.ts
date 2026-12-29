@@ -4,6 +4,7 @@ import {
   privateOk,
   serviceFailureResponse,
 } from '@/lib/server/http'
+import { readJsonBody } from '@/lib/server/request-body'
 import { updateMemberProfileImage } from '@/lib/server/services/admin/members'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
 
@@ -21,7 +22,7 @@ export async function PUT(
   const result = await updateMemberProfileImage(
     actor,
     memberId,
-    await request.json().catch(() => null)
+    await readJsonBody(request)
   )
   return result.ok ? privateOk() : serviceFailureResponse(result)
 }

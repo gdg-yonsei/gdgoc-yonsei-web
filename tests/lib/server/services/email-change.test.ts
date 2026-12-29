@@ -1,9 +1,15 @@
-/** 이메일 변경 확인 흐름을 메모리 Postgres에서 실제 유일 제약·트랜잭션과 함께 확인한다. */
+// @vitest-environment node
+/** 이메일 변경 확인 흐름을 메모리 D1에서 실제 유일 제약·트랜잭션과 함께 확인한다. */
 import { eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { users, type Role } from '@/db/schema/users'
 import { verification } from '@/db/schema/verification-tokens'
-import { getAuthTestDb, queryLog } from '@/tests/helpers/auth-test-db'
+import {
+  getTestDb,
+  interleave,
+  queryLog,
+  takePendingInterleave,
+} from '@/tests/helpers/d1-test-db'
 
 const { afterTasks, sendEmails, getAuthSession, invalidateMemberPublicCache } =
   vi.hoisted(() => ({
@@ -13,8 +19,8 @@ const { afterTasks, sendEmails, getAuthSession, invalidateMemberPublicCache } =
     invalidateMemberPublicCache: vi.fn(),
   }))
 
-vi.mock('@/db', async () => ({ db: (await getAuthTestDb()).db }))
-vi.mock('@/auth', () => ({ auth: { api: {} }, getAuthSession }))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
+vi.mock('@/auth', () => ({ getAuthSession }))
 // 응답 뒤 작업은 모아 두었다가 테스트가 직접 실행한다. 요청 중에 한 일과 구분하기 위해서다.
 vi.mock('@/lib/server/after-response', () => ({
   runAfterResponse: (_scope: string, task: () => Promise<void>) => {
@@ -58,7 +64,7 @@ import { updateMyProfile } from '@/lib/server/services/admin/profile'
 import type { Actor } from '@/lib/server/services/admin/types'
 
 beforeAll(async () => {
-  await getAuthTestDb()
+  await getTestDb()
 }, 60_000)
 
 beforeEach(() => {
@@ -74,7 +80,7 @@ const web = (userId: string, role: Role): Actor => ({
 })
 
 async function createUser(role: Role = 'MEMBER') {
-  const { db } = await getAuthTestDb()
+  const { db } = await getTestDb()
   const email = `${crypto.randomUUID()}@example.com`
   const [user] = await db
     .insert(users)
@@ -104,7 +110,7 @@ const profile = (email: string) => ({
 })
 
 async function storedUser(id: string) {
-  const { db } = await getAuthTestDb()
+  const { db } = await getTestDb()
   const [row] = await db
     .select({
       name: users.name,
@@ -117,7 +123,7 @@ async function storedUser(id: string) {
 }
 
 async function pendingRows(userId: string) {
-  const { db } = await getAuthTestDb()
+  const { db } = await getTestDb()
   return db
     .select()
     .from(verification)
@@ -272,7 +278,7 @@ describe('requesting an email change', () => {
       })
       expect(result.ok).toBe(true)
     }
-    const { db } = await getAuthTestDb()
+    const { db } = await getTestDb()
     await db.update(users).set({ name: 'Before' }).where(eq(users.id, user.id))
     const [pendingBefore] = await pendingRows(user.id)
 
@@ -450,7 +456,7 @@ describe('confirming an email change', () => {
     const user = await createUser()
     const { token } = await requestChange(user, freeAddress())
     await confirm(user.actor, token)
-    const { db } = await getAuthTestDb()
+    const { db } = await getTestDb()
     await db
       .update(users)
       .set({ email: user.email })
@@ -460,6 +466,53 @@ describe('confirming an email change', () => {
       ok: false,
     })
     expect(await storedUser(user.id)).toMatchObject({ email: user.email })
+  })
+
+  it.each([
+    'replaced by a newer request',
+    'made void by another address change',
+  ])(
+    'does not apply an address that is %s just before it is written',
+    async (change) => {
+      const user = await createUser()
+      const { token } = await requestChange(user, freeAddress())
+      const { db } = await getTestDb()
+      const recovered = freeAddress()
+      const newer = change.startsWith('replaced')
+      interleave(/update "user"/, () =>
+        newer
+          ? db
+              .update(verification)
+              .set({ value: 'a newer request' })
+              .where(eq(verification.identifier, `email-change:${user.id}`))
+          : db
+              .update(users)
+              .set({ email: recovered })
+              .where(eq(users.id, user.id))
+      )
+
+      await expect(confirm(user.actor, token)).resolves.toMatchObject({
+        ok: false,
+      })
+      expect(takePendingInterleave()).toBe(false)
+      expect(await storedUser(user.id)).toMatchObject({
+        email: newer ? user.email : recovered,
+      })
+    }
+  )
+
+  it('is applied once when the link is confirmed twice at once', async () => {
+    const user = await createUser()
+    const address = freeAddress()
+    const { token } = await requestChange(user, address)
+
+    const results = await Promise.all([
+      confirm(user.actor, token),
+      confirm(user.actor, token),
+    ])
+
+    expect(results.filter((result) => result.ok)).toHaveLength(1)
+    expect(await storedUser(user.id)).toMatchObject({ email: address })
   })
 
   it('refuses another user, a wrong token, an expired token and an MCP caller with one and the same answer', async () => {
@@ -475,7 +528,7 @@ describe('confirming an email change', () => {
       token
     )
 
-    const { db } = await getAuthTestDb()
+    const { db } = await getTestDb()
     await db
       .update(verification)
       .set({ expiresAt: new Date(Date.now() - 1_000) })
@@ -495,7 +548,7 @@ describe('confirming an email change', () => {
     const user = await createUser()
     const address = freeAddress()
     const { token } = await requestChange(user, address)
-    const { db } = await getAuthTestDb()
+    const { db } = await getTestDb()
     await db
       .insert(users)
       .values({ name: 'Newcomer', email: address, role: 'UNVERIFIED' })

@@ -9,35 +9,26 @@ const baseRef = process.argv[2]
 const allowDestructive = process.env.ALLOW_DESTRUCTIVE_MIGRATION === 'true'
 
 const BLOCKING = [
-  [/\bDROP\s+TABLE\b/i, 'drops a table'],
-  [/\bDROP\s+COLUMN\b/i, 'drops a column'],
-  [/\bDROP\s+TYPE\b/i, 'drops an enum/type'],
-  [/\bTRUNCATE\b/i, 'truncates a table'],
-  [/\bDELETE\s+FROM\b/i, 'deletes rows'],
+  // SQLite에서 열 형식·제약을 바꾸면 drizzle-kit이 표를 새로 만들고 옛 표를 지운다. D1은 마이그레이션 안에서
+  // 외래 키 검사를 끌 수 없어, 지우는 표를 cascade로 가리키는 행도 함께 지워진다.
   [
-    /\bALTER\s+COLUMN\s+"?\w+"?\s+(SET\s+DATA\s+)?TYPE\b/i,
-    'changes a column type',
+    /\bDROP\s+TABLE\b/i,
+    'drops a table; D1 keeps foreign keys on, so rows that reference it with ON DELETE CASCADE are deleted too',
   ],
+  [/\bDROP\s+COLUMN\b/i, 'drops a column'],
+  [/\bDELETE\s+FROM\b/i, 'deletes rows'],
 ]
 
 // 문장(statement) 단위로 검사한다. 같은 마이그레이션에서 만든 테이블에 대한 문장은 건너뛴다.
-// 빈 테이블에는 잠글 것도 검증할 것도 없다.
+// 빈 테이블에는 검증할 것이 없다.
 const WARNINGS = [
   [
     /\bRENAME\b/i,
     'renames an object: the old code keeps serving while the migration runs and will query the old name',
   ],
   [
-    /\bSET\s+NOT\s+NULL\b/i,
-    'adds NOT NULL: the deploy fails if production has NULL rows',
-  ],
-  [
-    /\bADD\s+CONSTRAINT\b(?![\s\S]*\bNOT\s+VALID\b)/i,
-    'adds a constraint without NOT VALID: existing rows are validated under lock',
-  ],
-  [
-    /\bCREATE\s+(UNIQUE\s+)?INDEX\s+(?!CONCURRENTLY)/i,
-    'creates an index without CONCURRENTLY: blocks writes while it builds',
+    /\bCREATE\s+UNIQUE\s+INDEX\b/i,
+    'adds a unique index: the deploy fails if production has duplicate rows',
   ],
 ]
 
@@ -62,27 +53,15 @@ const sqlTags = readdirSync(MIGRATIONS_DIR)
   .map((name) => name.replace(/\.sql$/, ''))
   .sort()
 
-// base 브랜치에 이미 있던 항목. 그 타임스탬프는 운영에 이미 적용된 이력이므로 문제는 보고만 한다.
-let baseEntryCount = journal.entries.length
-if (mergeBase) {
-  try {
-    baseEntryCount = JSON.parse(git('show', `${mergeBase}:${JOURNAL}`)).entries
-      .length
-  } catch {
-    baseEntryCount = 0
-  }
-}
-
 for (const tag of sqlTags) {
   if (!journalTags.includes(tag)) {
     errors.push([
       `${MIGRATIONS_DIR}/${tag}.sql`,
-      'is not listed in meta/_journal.json, so drizzle-kit migrate never applies it',
+      'is not listed in meta/_journal.json, so the next drizzle-kit generate ignores it',
     ])
   }
 }
-let newestWhen = -Infinity
-let newestTag = null
+let previousTag = ''
 journal.entries.forEach((entry, index) => {
   if (!existsSync(`${MIGRATIONS_DIR}/${entry.tag}.sql`)) {
     errors.push([
@@ -96,18 +75,14 @@ journal.entries.forEach((entry, index) => {
       `entry ${entry.tag} has idx ${entry.idx}, expected ${index}`,
     ])
   }
-  // drizzle 마이그레이터는 `when`이 DB에 기록된 가장 최근 값보다 새로울 때만 마이그레이션을 적용한다.
-  // 그래서 더 오래된 타임스탬프는 이미 최신인 DB에서 아무 말 없이 건너뛰어진다.
-  if (entry.when <= newestWhen) {
-    ;(index >= baseEntryCount ? errors : warnings).push([
+  // D1은 아직 적용하지 않은 파일을 이름 순서로 적용한다. 이름이 앞서면 새 DB와 운영 DB에서 적용 순서가 달라진다.
+  if (entry.tag <= previousTag) {
+    errors.push([
       JOURNAL,
-      `entry ${entry.tag} (when ${entry.when}) is not newer than ${newestTag} (when ${newestWhen}); drizzle-kit migrate skips it on an up-to-date database`,
+      `entry ${entry.tag} sorts before ${previousTag}; D1 applies migrations in file name order`,
     ])
   }
-  if (entry.when > newestWhen) {
-    newestWhen = entry.when
-    newestTag = entry.tag
-  }
+  previousTag = entry.tag
 })
 
 if (mergeBase) {
@@ -117,7 +92,8 @@ if (mergeBase) {
     mergeBase,
     'HEAD',
     '--',
-    `${MIGRATIONS_DIR}/*.sql`
+    // `glob`이 없으면 `*`가 하위 폴더(postgres-archive)까지 잡는다.
+    `:(glob)${MIGRATIONS_DIR}/*.sql`
   )
     .split('\n')
     .filter(Boolean)
@@ -138,13 +114,13 @@ if (mergeBase) {
       const createdTables = new Set(
         [
           ...sql.matchAll(
-            /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?(\w+)"?/gi
+            /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`]?(\w+)["`]?/gi
           ),
         ].map((match) => match[1])
       )
       for (const statement of sql.split(';')) {
         const table = statement.match(
-          /(?:ALTER\s+TABLE|\bON)\s+(?:"public"\.)?"?(\w+)"?/i
+          /(?:ALTER\s+TABLE|\bON)\s+["`]?(\w+)["`]?/i
         )?.[1]
         if (table && createdTables.has(table)) continue
         for (const [pattern, message] of WARNINGS) {

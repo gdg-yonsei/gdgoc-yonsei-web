@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { sql } from 'drizzle-orm'
-import { db } from '../../../db'
 import { authSessions } from '../../../db/schema/auth-sessions'
 import { generations } from '../../../db/schema/generations'
 import { parts } from '../../../db/schema/parts'
@@ -10,7 +8,7 @@ import { userToSession } from '../../../db/schema/user-to-session'
 import { users } from '../../../db/schema/users'
 import { usersToParts } from '../../../db/schema/users-to-parts'
 import { usersToProjects } from '../../../db/schema/users-to-projects'
-import { assertDisposableDatabase } from '../../../scripts/lib/disposable-database'
+import { e2eD1, e2eDatabase as db, migrate } from '../helpers/database'
 import { SeededE2EData } from './constants'
 
 const FIXTURE_IDS = {
@@ -28,10 +26,8 @@ const FIXTURE_IDS = {
   memberSessionToken: 'e2e-member-session-token',
 }
 
-export async function resetAndSeedE2EDatabase(): Promise<SeededE2EData> {
-  // The TRUNCATE below wipes every table, auth included.
-  assertDisposableDatabase(process.env.AUTH_DRIZZLE_URL, 'e2e database reset')
-
+/** 빈 D1에 마이그레이션을 적용하고 시드를 넣는다. serve-worker.ts가 서버를 띄울 때마다 D1을 비운다. */
+export async function migrateAndSeedE2EDatabase(): Promise<SeededE2EData> {
   const fixtureRunId = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`
   const projectId = randomUUID()
   const secondProjectId = randomUUID()
@@ -46,27 +42,7 @@ export async function resetAndSeedE2EDatabase(): Promise<SeededE2EData> {
   const upcomingSessionEndAt = new Date(upcomingSessionStartAt)
   upcomingSessionEndAt.setUTCHours(12)
 
-  await db.execute(
-    sql.raw(`
-      TRUNCATE TABLE
-        "userToSession",
-        "external_participants",
-        "users_to_projects",
-        "projects_to_tags",
-        "users_to_parts",
-        "sessions",
-        "projects",
-        "parts",
-        "generations",
-        "account",
-        "authenticator",
-        "session",
-        "verificationToken",
-        "user",
-        "tags"
-      RESTART IDENTITY CASCADE
-    `)
-  )
+  await migrate(e2eD1)
 
   const generation = (
     await db
@@ -98,6 +74,19 @@ export async function resetAndSeedE2EDatabase(): Promise<SeededE2EData> {
         description: 'Part for deterministic Playwright tests',
         generationsId: generation.id,
         displayOrder: 1,
+      })
+      .returning({ id: parts.id })
+  )[0]!
+
+  // 랜딩의 "UI/UX" 카드와 순서가 다르게 적힌 이름. 카드 링크가 실제 기록을 여는지 확인한다.
+  const landingPart = (
+    await db
+      .insert(parts)
+      .values({
+        name: 'UX/UI',
+        description: 'Part with a card on the landing page',
+        generationsId: generation.id,
+        displayOrder: 2,
       })
       .returning({ id: parts.id })
   )[0]!
@@ -252,7 +241,7 @@ export async function resetAndSeedE2EDatabase(): Promise<SeededE2EData> {
     mainImage: '/session-default.png',
     images: [],
     authorId: FIXTURE_IDS.adminUserId,
-    partId: part.id,
+    partId: landingPart.id,
     internalOpen: true,
     publicOpen: true,
     displayOnWebsite: true,

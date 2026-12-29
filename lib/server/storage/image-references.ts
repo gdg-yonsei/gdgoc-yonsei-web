@@ -22,8 +22,8 @@ import { logger } from '@/lib/server/logger'
  * 요약, 링크, 파트 설명, 공지 본문. 이미지 주소를 적을 수 있는 열을 스키마에 더하면 여기에도 더해야 한다.
  * 빠뜨리면 업로드 정리가 쓰고 있는 이미지를 지운다.
  *
- * 키 목록은 VALUES 표로 넘겨 한 번에 조회한다. 키마다 조회를 보내면 이미지를 많이 뺀 수정 한 번이
- * 전체 표 읽기 수백 개를 동시에 실행해 DB 연결을 모두 차지한다.
+ * 키 목록은 JSON 매개변수 하나로 넘겨 한 번에 조회한다. 키마다 조회를 보내면 이미지를 많이 뺀 수정 한 번이
+ * 전체 표 읽기 수백 개를 실행하고, 키마다 매개변수를 쓰면 D1의 매개변수 제한에 걸린다.
  */
 export async function findReferencedImageKeysOrThrow(
   objectKeys: readonly string[]
@@ -31,10 +31,7 @@ export async function findReferencedImageKeysOrThrow(
   const keys = [...new Set(objectKeys)]
   if (keys.length === 0) return new Set()
 
-  const removed = sql`(values ${sql.join(
-    keys.map((key) => sql`(${key}::text)`),
-    sql`, `
-  )}) as removed(key)`
+  const removed = sql`(select value as key from json_each(${JSON.stringify(keys)})) as removed`
 
   const referenced = await db
     .select({ key: sql<string>`removed.key` })
@@ -42,29 +39,29 @@ export async function findReferencedImageKeysOrThrow(
     .where(
       sql`exists (
         select 1 from ${projects}
-        where strpos(${projects.mainImage}, removed.key) > 0
-          or strpos(${projects.images}::text, removed.key) > 0
-          or strpos(${projects.content}, removed.key) > 0
-          or strpos(${projects.contentKo}, removed.key) > 0
-          or strpos(${projects.description}, removed.key) > 0
-          or strpos(${projects.descriptionKo}, removed.key) > 0
-          or strpos(${projects.repoUrl}, removed.key) > 0
-          or strpos(${projects.demoUrl}, removed.key) > 0
+        where instr(${projects.mainImage}, removed.key) > 0
+          or instr(${projects.images}, removed.key) > 0
+          or instr(${projects.content}, removed.key) > 0
+          or instr(${projects.contentKo}, removed.key) > 0
+          or instr(${projects.description}, removed.key) > 0
+          or instr(${projects.descriptionKo}, removed.key) > 0
+          or instr(${projects.repoUrl}, removed.key) > 0
+          or instr(${projects.demoUrl}, removed.key) > 0
       ) or exists (
         select 1 from ${sessions}
-        where strpos(${sessions.mainImage}, removed.key) > 0
-          or strpos(${sessions.images}::text, removed.key) > 0
-          or strpos(${sessions.description}, removed.key) > 0
-          or strpos(${sessions.descriptionKo}, removed.key) > 0
+        where instr(${sessions.mainImage}, removed.key) > 0
+          or instr(${sessions.images}, removed.key) > 0
+          or instr(${sessions.description}, removed.key) > 0
+          or instr(${sessions.descriptionKo}, removed.key) > 0
       ) or exists (
         select 1 from ${users}
-        where strpos(${users.image}, removed.key) > 0
+        where instr(${users.image}, removed.key) > 0
       ) or exists (
         select 1 from ${parts}
-        where strpos(${parts.description}, removed.key) > 0
+        where instr(${parts.description}, removed.key) > 0
       ) or exists (
         select 1 from ${announcements}
-        where strpos(${announcements.body}, removed.key) > 0
+        where instr(${announcements.body}, removed.key) > 0
       )`
     )
   return new Set(referenced.map((row) => row.key))

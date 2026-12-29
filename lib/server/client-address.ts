@@ -3,19 +3,12 @@ import 'server-only'
 import { getIP } from 'better-auth/api'
 
 /**
- * 운영은 같은 서버의 Traefik(Dokploy) 뒤에 있고, 프록시는 내부망 주소로 이어진다. `X-Forwarded-For`를 오른쪽부터 읽어
- * 내부망 주소를 건너뛰고 처음 나오는 공인 주소를 방문자로 본다. 그 앞의 값은 방문자가 써 보낼 수 있어 믿지 않는다.
- * CDN처럼 공인 주소를 쓰는 프록시를 앞에 두면 그 대역도 여기에 더한다. 빠뜨리면 방문자들이 프록시 주소 하나로 묶인다.
+ * 방문자 주소는 Cloudflare가 요청마다 직접 써 넣는 `CF-Connecting-IP`에서만 읽는다. 방문자가 같은 이름으로 보낸 값은
+ * Cloudflare가 덮어쓴다. `X-Forwarded-For` 같은 다른 헤더는 방문자가 마음대로 쓸 수 있어 보지 않는다.
+ * Worker는 Cloudflare를 거쳐야만 불린다(workers.dev 주소는 꺼져 있다). 다른 서버에서 돌리면 이 전제가 깨진다.
  */
 export const ipAddressOptions = {
-  trustedProxies: [
-    '127.0.0.0/8',
-    '10.0.0.0/8',
-    '172.16.0.0/12',
-    '192.168.0.0/16',
-    '::1/128',
-    'fc00::/7',
-  ],
+  ipAddressHeaders: ['cf-connecting-ip'],
 }
 
 /** 호출 제한에 쓸 방문자 주소. IPv6는 /64 대역으로 묶인다. 알 수 없으면 `null`이다. */

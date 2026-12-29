@@ -14,20 +14,9 @@ function printed(spy: { mock: { calls: unknown[][] } }) {
     .join('\n')
 }
 
-function postgresError() {
-  return Object.assign(
-    new Error(
-      'duplicate key value violates unique constraint "users_email_unique"'
-    ),
-    {
-      name: 'PostgresError',
-      severity: 'ERROR',
-      code: '23505',
-      detail: 'Key (email)=(minji@example.com) already exists.',
-      constraint_name: 'users_email_unique',
-      table_name: 'users',
-      routine: '_bt_check_unique',
-    }
+function uniqueError() {
+  return new Error(
+    'D1_ERROR: UNIQUE constraint failed: users.email: SQLITE_CONSTRAINT'
   )
 }
 
@@ -40,19 +29,18 @@ describe('logger.error', () => {
     logger.error(
       'admin.members.update',
       new DrizzleQueryError(
-        'update "users" set "email" = $1, "name" = $2 where "id" = $3',
+        'update "users" set "email" = ?, "name" = ? where "id" = ?',
         ['minji@example.com', 'Minji\n[auth] Signed in as LEAD', 'u1'],
-        postgresError()
+        uniqueError()
       ),
       { userId: 'u1' }
     )
 
     const output = printed(consoleError)
     expect(output).toContain(
-      '[admin.members.update] Failed query: update "users" set "email" = $1'
+      '[admin.members.update] Failed query: update "users" set "email" = ?'
     )
-    expect(output).toContain('23505')
-    expect(output).toContain('users_email_unique')
+    expect(output).toContain('UNIQUE constraint failed: users.email')
     expect(output).toContain('{"userId":"u1"}')
     expect(output).not.toContain('minji@example.com')
     expect(output).not.toContain('Signed in as LEAD')
@@ -62,11 +50,16 @@ describe('logger.error', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     logger.error(
       'analytics.collect',
-      new Error('Failed to store', { cause: postgresError() })
+      new Error('Failed to store', {
+        cause: new Error(
+          "D1_TYPE_ERROR: Type 'object' not supported for value 'minji@example.com\nnext line'"
+        ),
+      })
     )
     const output = printed(consoleError)
     expect(output).toContain('[analytics.collect] Failed to store')
-    expect(output).toContain('23505')
+    expect(output).toContain("D1_TYPE_ERROR: Type 'object' not supported")
+    expect(output).not.toContain('next line')
     expect(output).not.toContain('minji@example.com')
   })
 

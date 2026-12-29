@@ -5,7 +5,7 @@
 - 공개 `/ko`, `/en` 페이지를 명시적이고 검토 가능한 캐시 규칙으로 빠르게 유지한다.
 - 관리자가 쓴 내용은 바로 보이게 한다(read-your-own-writes).
 - 관리자 조회는 정확성과 권한 안전을 위해 캐시하지 않는다.
-- `REDIS_URL`이 있으면 Redis 공유 캐시로 바꿔 여러 인스턴스 배포를 지원한다.
+- 모든 isolate가 같은 캐시를 본다(Workers Response Store).
 
 ## Next.js 16 캐시 모델
 
@@ -62,13 +62,6 @@
 세션 조회는 캐시 키에 **한 시간 단위 공개 기준 버킷**을 넣는다. 시간이 지나 공개되는 세션이 한 시간보다 오래
 숨어 있지 않게 하기 위해서다. 지난 버킷은 다시 쓰이지 않으므로 세션 항목은 7일이 아니라 2시간 뒤 만료된다.
 
-Redis에 저장하는 항목에는 위 `expire`를 Redis TTL(`EX`)로 함께 건다(`redis-shared.cjs`의 `expireToSetOptions`).
-그래서 다시 쓰이지 않는 키가 Redis에 계속 쌓이지 않는다. 모든 캐시 항목에 TTL이 있다.
-
-- `expire`가 없는 항목(캐시 수명을 정하지 않은 라우트 응답, fetch 캐시)은 기본 TTL 7일로 저장한다.
-- 404 응답은 라우트가 알린 수명과 무관하게 60초만 둔다. URL마다 키가 생기기 때문이다.
-- 태그 상태 키(`gdgoc:next:tag:*`)만 TTL이 없다. 태그 이름은 서버가 정한 값으로만 만든다.
-
 ## 공개 조회 규칙
 
 공개 조회는 [`lib/server/queries/public`](../../lib/server/queries/public)에 있다.
@@ -80,7 +73,7 @@ Redis에 저장하는 항목에는 위 `expire`를 Redis TTL(`EX`)로 함께 건
 - 한 렌더링 안의 메타데이터·페이지 중복 호출은 React `cache()`가 없애고, 요청·인스턴스 간 공유는 remote 캐시가 맡는다.
 - 공격자가 URL로 캐시 키를 무한히 늘리지 못하게, 없는 기수·id의 URL은 `proxy.ts`가 DB로 확인해 막는다.
   - 형식이 틀린 UUID는 캐시 함수에 들어가기 전에 거부하고, id는 소문자로 맞춘다. 대소문자만 다른 id가 따로 캐시 키·태그를 만들지 않는다.
-  - 캐시된 목록(`getProjectShowcase()` 등)으로 id를 거르지 않는다. 목록은 prerender 때의 값이 남아 있을 수 있어 방금 만든 글이 404가 된다.
+  - 캐시된 목록(`getProjectShowcase()` 등)으로 id를 거르지 않는다. 목록은 캐시된 값이 남아 있을 수 있어 방금 만든 글이 404가 된다.
   - 기수 페이지는 기수 목록에 그 기수가 없을 때만 DB를 직접 읽어 다시 찾는다(`findGeneration`).
   - 세션 상세는 캐시된 공개 기준 시각에 비공개일 때만 요청 시점의 시각으로 다시 확인한다. 배포 뒤에 끝난 세션이 첫 요청에서 404가 되지 않게 한다.
 - `proxy.ts`는 기수 세그먼트가 있는 모든 공개 URL(`/<언어>/member|project|session/<기수>/…`, 소셜 이미지 URL 포함)에서
@@ -126,8 +119,7 @@ Redis에 저장하는 항목에는 위 `expire`를 Redis TTL(`EX`)로 함께 건
 - `invalidateAllPublicCache` (사이드바의 새로고침 버튼, CORE·LEAD). 목록 캐시(홈, 허브(세션·프로젝트·멤버·캘린더), 기수 목록, 사이트맵)는
   즉시(`updateTag`) 지운다. 세션·프로젝트 상세는 공용 태그(`*:items:*`)를 `revalidateTag(..., 'max')`로 오래된 것으로
   표시한다. id를 읽을 필요가 없고 상세 페이지를 한꺼번에 다시 만들지도 않는다. 대신 누른 뒤 첫 방문은 이전 내용을 받으며
-  백그라운드에서 새로 만들고, 그다음 방문부터 새 내용이 보인다. 공용 태그가 없던 때 Redis에 저장된 상세 캐시는 수명이
-  끝날 때까지 이 버튼으로 지워지지 않는다.
+  백그라운드에서 새로 만들고, 그다음 방문부터 새 내용이 보인다.
 
 쓰기의 기본 순서:
 
@@ -144,35 +136,53 @@ GET 라우트 핸들러는 기본적으로 캐시되지 않는다.
 - 개인화·관리자 핸들러는 캐시하지 않는다.
 - 공개 캐시는 라우트 핸들러의 암묵적 동작이 아니라 조회 계층에서 처리한다.
 
-## 여러 인스턴스 배포
+## 저장소
 
-공유 캐시는 [`next.config.ts`](../../next.config.ts)에서 연결한다.
+[`vite.config.ts`](../../vite.config.ts)의 `responseStoreAdapter`와 [`cloudflare.config.ts`](../../cloudflare.config.ts)가 Workers Response Store를
+연결한다. 페이지 응답과 `'use cache: remote'` 데이터가 모두 여기에 있다.
 
-- `REDIS_URL`이 있으면 `cacheHandler`가 ISR·데이터 캐시 저장소를 Redis로 바꾼다.
-- `REDIS_URL`이 있으면 `cacheHandlers.remote`가 `'use cache: remote'`를 Redis로 처리한다.
-- 공유 캐시 모드에서는 `cacheMaxMemorySize: 0`으로 인스턴스 메모리 중복을 끈다.
-- `REDIS_URL`이 없으면(로컬 개발) Next 기본값과 메모리 캐시를 쓴다.
+| 층                               | 담는 것                             | 언제 쓰나                                                                                             |
+| -------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Workers Cache                    | 방문자 가까이에 둔 응답             | 있으면 여기서 끝난다                                                                                  |
+| R2 `gdgoc-yonsei-response-store` | 응답 본문과 수명                    | Workers Cache에 없을 때                                                                               |
+| `CacheMetadata` Durable Object   | 태그, 개정 번호, 지울 목록(표 하나) | 저장, 무효화, 오래된 항목의 재생성, 페이지를 새로 그리며 `use cache` 데이터를 읽을 때(경로 태그 확인) |
 
-Redis 핸들러:
+알아 둘 한계:
 
-- [`incremental-redis-cache-handler.cjs`](../../lib/server/cache/handlers/incremental-redis-cache-handler.cjs)
-- [`remote-cache-handler.cjs`](../../lib/server/cache/handlers/remote-cache-handler.cjs)
-- [`redis-shared.cjs`](../../lib/server/cache/handlers/redis-shared.cjs): 연결, 태그 상태, TTL 계산 공용
+- **배포할 때마다 캐시가 빈다.** 항목은 Worker 버전마다 따로다. 이전 버전의 R2 객체는 저절로 지워지지 않고
+  `runtime-cache/<버전 id>/` 아래에 남는다. 되돌릴 일이 없는 버전의 것은 지워도 된다.
+- **Workers Cache를 지우는 요청은 계정 전체에서 1분에 5번, 한꺼번에 25번까지다.** 같은 계정의 다른 Worker도 함께 센다.
+  - 관리자 저장 한 번에 3번 쓴다(공개 페이지가 모두 캐시된 상태에서 세션을 만들 때 로컬에서 잰 값. 캐시 항목 36개를 지웠다). 태그와
+    경로마다 저장소를 따로 부르고, 앞선 호출이 지우지 않은 항목이 있는 호출만 요청을 보낸다. 세션 저장이 부르는 태그와 경로는 20개라
+    이보다 많아질 수는 있어도 20번을 넘지 않는다.
+  - 짧은 사이에 여덟 번 넘게 저장하면 거절될 수 있고, 저장소가 1분쯤마다 다시 보낸다. 그동안 방문자는 이전 내용을 볼 수 있다. 관리자
+    화면은 캐시를 쓰지 않으므로 늘 저장한 값을 보인다.
+- `purgeBatchWindow`로 요청을 모으지 않는다. 모든 저장이 그 시간만큼 늦게 보이게 된다.
+- **관리자 저장은 저장소가 다 지울 때까지 기다린 뒤 답한다.** 그래서 다음 첫 방문부터 새 내용이 보인다. 2026-12-25에 실제 Cloudflare
+  미리보기에서 프로젝트 수정 세 번을 재니 0.67초, 0.95초, 2.02초였고 그중 저장소가 0.4~0.6초였다. 2.02초는 배포 뒤 첫 저장이고 새
+  이미지가 있었다.
+  - 태그와 경로마다 따로 부르는 18번을 한두 번으로 묶어도 빨라지지 않는다. 18번은 함께 출발해 메타데이터 확인을 30~60ms 안에 모두
+    마친다. 저장소 시간은 세 번 모두 `invalidate` 하나가 정했다. R2 객체를 읽고 다시 쓰는 데 0.24~0.53초, Workers Cache에 알리는 데
+    0.02~0.15초가 들고, 묶어도 그대로 남는 일이다. 그래서 묶는 코드를 두지 않았다.
+- 저장소 호출이 끝내 실패하면(R2나 Durable Object 오류) 값은 DB에 저장됐는데도 관리자에게 500 오류 화면이 나온다. 만들기 화면에서 다시
+  제출하면 같은 항목이 두 개가 되므로 목록을 먼저 확인한다. Workers Cache가 지우는 요청을 거절한 것은 실패로 치지 않는다.
+- 끝난 세션이 한 시간쯤 더 예정된 세션으로 보일 수 있다. 끝나는 시각에 페이지를 지우지 않고 캐시된 페이지를 그대로 주기 때문이다.
+- 로컬 workerd에는 Workers Cache가 없다. e2e는 R2와 Durable Object까지만 확인한다.
 
-핸들러는 Next가 TypeScript 변환 없이 직접 불러오므로 CommonJS(`.cjs`)로 둔다.
+## Next.js 서버와 다른 점
+
+- 연결이 끊긴 동안 링크를 누르면 브라우저의 오류 화면이 나온다. Next.js의 `experimental.useOffline`은 다시 연결될 때까지 기다렸지만
+  vinext에는 없다. 따로 만들지 않았다.
 
 ## 환경 변수 검증
 
-서버 환경 변수는 [`env-core.ts`](../../lib/server/env-core.ts)의 기능별 함수(`getDatabaseEnv()`, `getAuthEnv()`,
-`getR2ClientEnv()` …)로 읽는다. 앱 코드는 `server-only`가 붙은 [`env.ts`](../../lib/server/env.ts)를 통해 쓴다.
+서버 환경 변수는 [`env-core.ts`](../../lib/server/env-core.ts)의 기능별 함수(`getAuthEnv()`, `getR2ClientEnv()` …)로 읽는다. 앱 코드는 `server-only`가 붙은 [`env.ts`](../../lib/server/env.ts)를 통해 쓴다.
 
 - 기능별 함수는 그 기능에 필요한 값만 검사한다. 그래서 R2 설정이 없어도 공개 페이지는 뜬다.
-- `REDIS_URL`은 선택이며, 있으면 `redis://` 또는 `rediss://`로 시작해야 한다. 캐시 핸들러(.cjs)는 `process.env`에서 직접 읽는다.
 - 필요한 값이 없으면 처음 쓰는 시점에 어떤 변수가 빠졌는지 알려 주며 실패한다.
 
 ## 검증
 
 - 태그 빌더와 무효화 헬퍼 단위 테스트
 - 생성·수정·삭제 뒤 태그 무효화를 확인하는 관리자 액션 테스트
-- Redis TTL 계산 테스트
 - 관리자 수정 흐름과 공개 캐시 무효화를 확인하는 Playwright 시나리오

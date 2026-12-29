@@ -1,4 +1,25 @@
-import { expect, test, devices } from '@playwright/test'
+import { expect, test, devices, type Page } from './helpers/test'
+
+/** The join heading rests on screen, clear of the fixed header, and stays there. */
+async function expectJoinHeadingInView(page: Page) {
+  const inView = () =>
+    page.evaluate(() => {
+      const heading = document
+        .querySelector('#join-title')!
+        .getBoundingClientRect()
+      const header = document
+        .querySelector('.site-header-bar')!
+        .getBoundingClientRect()
+      return heading.top >= header.bottom && heading.bottom <= innerHeight
+    })
+
+  // The address changes a moment before the new page is on screen.
+  await expect(page.locator('#join-title')).toBeAttached()
+  await expect.poll(inView).toBe(true)
+  // Sections above may still be taking their real height, and motion may start.
+  await page.waitForTimeout(1_500)
+  expect(await inView()).toBe(true)
+}
 
 const extraPublicRoutes = [
   '/en/privacy-policy',
@@ -46,6 +67,35 @@ test('desktop navigation routes user to calendar page', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Calendar' })).toBeVisible()
 })
 
+for (const from of ['/en', '/en/session', '/en/privacy-policy']) {
+  test(`the header join button leads from ${from} to the join section`, async ({
+    page,
+  }) => {
+    await page.goto(from, { waitUntil: 'load' })
+    const join = page
+      .getByRole('navigation', { name: 'Primary navigation', exact: true })
+      .getByRole('link', { name: 'Join' })
+    await join.click()
+
+    await expect(page).toHaveURL(/\/en#join-title$/)
+    await expectJoinHeadingInView(page)
+    await expect(join).not.toHaveAttribute('aria-current')
+  })
+}
+
+test('the hero leads to the join section, again and again', async ({
+  page,
+}) => {
+  await page.goto('/ko', { waitUntil: 'load' })
+  const join = page.locator('.hero-actions').getByRole('link').first()
+
+  for (let visit = 0; visit < 2; visit += 1) {
+    await join.click()
+    await expectJoinHeadingInView(page)
+    await page.evaluate(() => scrollTo(0, 0))
+  }
+})
+
 test.describe('mobile navigation', () => {
   const iPhone13 = devices['iPhone 13']
 
@@ -83,6 +133,21 @@ test.describe('mobile navigation', () => {
       .click()
     await expect(page).toHaveURL(/\/en\/calendar$/)
   })
+
+  for (const from of ['/en', '/en/session']) {
+    test(`the menu leads from ${from} to the join section and closes`, async ({
+      page,
+    }) => {
+      await page.goto(from, { waitUntil: 'load' })
+      await page.getByRole('button', { name: 'Open navigation menu' }).click()
+      const menu = page.getByRole('dialog', { name: 'Menu' })
+      await menu.getByRole('link', { name: 'Join' }).click()
+
+      await expect(menu).toBeHidden()
+      await expect(page).toHaveURL(/\/en#join-title$/)
+      await expectJoinHeadingInView(page)
+    })
+  }
 
   test('a tap before the scripts run still opens the menu', async ({
     page,

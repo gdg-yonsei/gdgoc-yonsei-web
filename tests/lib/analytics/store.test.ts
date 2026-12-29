@@ -1,24 +1,19 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ParsedAnalyticsEvent } from '@/lib/server/analytics/collect/schema'
 
-const testDb = vi.hoisted(() => ({
-  current: null as null | Awaited<
-    ReturnType<
-      typeof import('@/tests/helpers/analytics-test-db').createAnalyticsTestDb
-    >
-  >,
-}))
-
-vi.mock('@/db', () => ({
-  get db() {
-    return testDb.current!.db
-  },
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
 import { sql } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/pglite'
-import * as analyticsSchema from '@/db/schema/analytics'
-import { createAnalyticsTestDb } from '@/tests/helpers/analytics-test-db'
+import { utc } from '@/tests/helpers/analytics-fixtures'
+import {
+  emptyTables,
+  getTestDb,
+  interleave,
+  queryLog,
+  rows,
+  takePendingInterleave,
+} from '@/tests/helpers/d1-test-db'
 import {
   MAX_PAGE_VIEWS_PER_SESSION,
   storeAnalyticsBatch,
@@ -65,23 +60,11 @@ function context(overrides: Partial<CollectContext> = {}): CollectContext {
   }
 }
 
-async function rows(sql: string) {
-  return (await testDb.current!.client.query<Record<string, unknown>>(sql)).rows
-}
-
-/** 같은 DB에 실행된 SQL과 값을 순서대로 모은다. 잠금 순서를 확인할 때 쓴다. */
-function recordQueries() {
-  const queries: Array<{ query: string; params: unknown[] }> = []
-  testDb.current = {
-    ...testDb.current!,
-    db: drizzle(testDb.current!.client, {
-      schema: analyticsSchema,
-      logger: {
-        logQuery: (query, params) => queries.push({ query, params }),
-      },
-    }),
-  }
-  return queries
+/** 배치가 실행한 쓰기 문장만 순서대로 모은다. */
+async function writesOf(run: () => Promise<void>) {
+  queryLog.length = 0
+  await run()
+  return queryLog.filter((query) => /^(insert|update|delete)/.test(query))
 }
 
 const SESSION_A = '11111111-1111-4111-8111-111111111111'
@@ -89,22 +72,22 @@ const SESSION_B = '22222222-2222-4222-8222-222222222222'
 const VIEW_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const VIEW_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 
+const { db } = await getTestDb()
+
 beforeEach(async () => {
-  testDb.current = await createAnalyticsTestDb()
+  await emptyTables()
 })
 
 describe('storeAnalyticsBatch', () => {
   it('creates the session from the first page view with enriched attributes', async () => {
     await storeAnalyticsBatch([pageView()], context())
 
-    const [session] = await rows(
-      'select *, "startedAt"::text as "startedAtText" from analytics_sessions'
-    )
+    const [session] = await rows('select * from analytics_sessions')
     expect(session).toMatchObject({
       id: SESSION_ID,
       visitorId: VISITOR_ID,
-      isNewVisitor: true,
-      isInternal: false,
+      isNewVisitor: 1,
+      isInternal: 0,
       landingPath: '/ko/session',
       referrerHost: 'google.com',
       referrerPath: '/search',
@@ -114,8 +97,7 @@ describe('storeAnalyticsBatch', () => {
       os: 'iOS',
       country: 'KR',
     })
-    // timestamp 컬럼은 실제 UTC 시각을 시간대 없이 저장한다. 드라이버의 Date 해석 차이를 피하려고 문자열로 비교한다.
-    expect(session!.startedAtText).toBe('2026-10-14 04:59:58')
+    expect(session!.startedAt).toBe(utc('2026-10-14 04:59:58'))
 
     const [view] = await rows('select * from analytics_page_views')
     expect(view).toMatchObject({
@@ -129,10 +111,8 @@ describe('storeAnalyticsBatch', () => {
 
   it('caps the event age at five minutes', async () => {
     await storeAnalyticsBatch([pageView({ ageMs: 60 * 60 * 1000 })], context())
-    const [view] = await rows(
-      'select "occurredAt"::text as "occurredAt" from analytics_page_views'
-    )
-    expect(view!.occurredAt).toBe('2026-10-14 04:55:00')
+    const [view] = await rows('select "occurredAt" from analytics_page_views')
+    expect(view!.occurredAt).toBe(utc('2026-10-14 04:55:00'))
   })
 
   it('ignores a duplicate page view beacon', async () => {
@@ -158,7 +138,7 @@ describe('storeAnalyticsBatch', () => {
     )
     expect(resolveIsInternal).toHaveBeenCalledTimes(1)
     const [session] = await rows('select "isInternal" from analytics_sessions')
-    expect(session!.isInternal).toBe(true)
+    expect(session!.isInternal).toBe(1)
   })
 
   it('keeps the larger engagement and scroll values', async () => {
@@ -268,12 +248,13 @@ describe('storeAnalyticsBatch', () => {
     expect(session).toEqual({ channel: 'Direct', landingPath: '/ko/session' })
   })
 
-  // PGlite는 연결이 하나라 풀 크기 1인 운영 DB와 같다. 트랜잭션 안에서 전역 쿼리를 기다리면 영원히 멈춘다.
-  it('checks the internal flag before it opens the transaction', async () => {
+  it('checks the internal flag, which reads the database, before it reads or writes', async () => {
     const resolveIsInternal = vi.fn(async () => {
-      await testDb.current!.db.execute(sql`select 1`)
+      expect(queryLog).toEqual([])
+      await db.run(sql`select 1`)
       return true
     })
+    queryLog.length = 0
     const stored = storeAnalyticsBatch(
       [pageView()],
       context({ resolveIsInternal })
@@ -284,7 +265,7 @@ describe('storeAnalyticsBatch', () => {
 
     expect(await Promise.race([stored, stuck])).toBe('stored')
     const [session] = await rows('select "isInternal" from analytics_sessions')
-    expect(session!.isInternal).toBe(true)
+    expect(session!.isInternal).toBe(1)
   })
 
   it('skips the internal check for a batch without page views', async () => {
@@ -305,7 +286,7 @@ describe('storeAnalyticsBatch', () => {
     expect(resolveIsInternal).not.toHaveBeenCalled()
   })
 
-  it('writes each session once and in id order, whatever order the batch uses', async () => {
+  it('writes each session once, whatever order the batch uses', async () => {
     await storeAnalyticsBatch(
       [
         pageView({ sessionId: SESSION_A, pageViewId: VIEW_A }),
@@ -313,7 +294,6 @@ describe('storeAnalyticsBatch', () => {
       ],
       context()
     )
-    const queries = recordQueries()
     const click = (pageViewId: string, ageMs: number) =>
       ({
         type: 'click',
@@ -325,39 +305,37 @@ describe('storeAnalyticsBatch', () => {
         targetUrl: 'https://velog.io/',
       }) satisfies ParsedAnalyticsEvent
 
-    await storeAnalyticsBatch(
-      [
-        pageView({
-          sessionId: SESSION_B,
-          pageViewId: SECOND_PAGE_VIEW_ID,
-          sequence: 2,
-        }),
-        click(VIEW_B, 0),
-        click(VIEW_A, 0),
-        click(VIEW_B, 1_000),
-      ],
-      context()
+    const writes = await writesOf(() =>
+      storeAnalyticsBatch(
+        [
+          pageView({
+            sessionId: SESSION_B,
+            pageViewId: SECOND_PAGE_VIEW_ID,
+            sequence: 2,
+          }),
+          click(VIEW_B, 0),
+          click(VIEW_A, 0),
+          click(VIEW_B, 1_000),
+        ],
+        context()
+      )
     )
 
-    const sessionWrites = queries.filter(({ query }) =>
-      /^(insert into|update) "analytics_sessions"/.test(query)
-    )
     expect(
-      sessionWrites.map(({ params }) =>
-        params.find((value) => value === SESSION_A || value === SESSION_B)
-      )
-    ).toEqual([SESSION_A, SESSION_B])
+      writes.filter((query) => query.includes('into "analytics_sessions"'))
+    ).toHaveLength(1)
     expect(
-      await rows(
-        'select id, "lastSeenAt"::text as "lastSeenAt" from analytics_sessions order by id'
-      )
+      writes.filter((query) => query.startsWith('update "analytics_sessions"'))
+    ).toHaveLength(1)
+    expect(
+      await rows('select id, "lastSeenAt" from analytics_sessions order by id')
     ).toEqual([
-      { id: SESSION_A, lastSeenAt: '2026-10-14 05:00:00' },
-      { id: SESSION_B, lastSeenAt: '2026-10-14 05:00:00' },
+      { id: SESSION_A, lastSeenAt: utc('2026-10-14 05:00:00') },
+      { id: SESSION_B, lastSeenAt: utc('2026-10-14 05:00:00') },
     ])
   })
 
-  it('updates each page view once and in id order', async () => {
+  it('updates each page view once', async () => {
     await storeAnalyticsBatch(
       [
         pageView({ pageViewId: VIEW_A }),
@@ -365,7 +343,6 @@ describe('storeAnalyticsBatch', () => {
       ],
       context()
     )
-    const queries = recordQueries()
     const engagement = (pageViewId: string, engagementMs: number) =>
       ({
         type: 'engagement',
@@ -376,23 +353,22 @@ describe('storeAnalyticsBatch', () => {
         maxScrollPercent: 50,
       }) satisfies ParsedAnalyticsEvent
 
-    await storeAnalyticsBatch(
-      [
-        engagement(VIEW_B, 3_000),
-        engagement(VIEW_A, 2_000),
-        engagement(VIEW_B, 9_000),
-      ],
-      context()
+    const writes = await writesOf(() =>
+      storeAnalyticsBatch(
+        [
+          engagement(VIEW_B, 3_000),
+          engagement(VIEW_A, 2_000),
+          engagement(VIEW_B, 9_000),
+        ],
+        context()
+      )
     )
 
-    const viewUpdates = queries.filter(({ query }) =>
-      query.startsWith('update "analytics_page_views"')
-    )
     expect(
-      viewUpdates.map(({ params }) =>
-        params.find((value) => value === VIEW_A || value === VIEW_B)
+      writes.filter((query) =>
+        query.startsWith('update "analytics_page_views"')
       )
-    ).toEqual([VIEW_A, VIEW_B])
+    ).toHaveLength(2)
     expect(
       await rows(
         'select id, "engagementMs" from analytics_page_views order by id'
@@ -403,20 +379,73 @@ describe('storeAnalyticsBatch', () => {
     ])
   })
 
-  it('bounds lock waits and statement time inside the transaction', async () => {
-    const queries = recordQueries()
-    await storeAnalyticsBatch([pageView()], context())
-    expect(queries[0]!.query).toMatch(/lock_timeout/)
-    expect(queries[0]!.query).toMatch(/statement_timeout/)
-    expect(queries[0]!.query).toMatch(/idle_in_transaction_session_timeout/)
+  it('numbers a view after one that another batch stores just before it', async () => {
+    await storeAnalyticsBatch([pageView({ pageViewId: VIEW_A })], context())
+    interleave(/insert into "analytics_page_views"/, () =>
+      storeAnalyticsBatch(
+        [pageView({ pageViewId: VIEW_B, sequence: 2 })],
+        context()
+      )
+    )
+
+    await storeAnalyticsBatch(
+      [pageView({ pageViewId: PAGE_VIEW_ID, sequence: 2 })],
+      context()
+    )
+
+    expect(takePendingInterleave()).toBe(false)
+    expect(
+      await rows(
+        'select id, sequence from analytics_page_views order by sequence'
+      )
+    ).toEqual([
+      { id: VIEW_A, sequence: 1 },
+      { id: VIEW_B, sequence: 2 },
+      { id: PAGE_VIEW_ID, sequence: 3 },
+    ])
+  })
+
+  it('stores a full batch, which binds more values than one statement can', async () => {
+    // 한 번에 받는 이벤트는 20개다.
+    const views = Array.from({ length: 10 }, (_, i) =>
+      pageView({ pageViewId: crypto.randomUUID(), sequence: i + 1 })
+    )
+    await storeAnalyticsBatch(
+      [
+        ...views,
+        ...views.map(
+          ({ pageViewId }) =>
+            ({
+              type: 'click',
+              ageMs: 0,
+              pageViewId,
+              sessionId: SESSION_ID,
+              path: '/ko',
+              kind: 'cta',
+              label: 'join',
+              targetUrl: 'https://velog.io/',
+            }) satisfies ParsedAnalyticsEvent
+        ),
+      ],
+      context()
+    )
+    expect(await rows('select id from analytics_page_views')).toHaveLength(
+      views.length
+    )
+    expect(await rows('select id from analytics_events')).toHaveLength(
+      views.length
+    )
   })
 
   it('stops adding page views to a session that already holds the maximum', async () => {
     await storeAnalyticsBatch([pageView()], context())
-    await testDb.current!.client.exec(
-      `insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale)
-       select gen_random_uuid(), '${SESSION_ID}', '${VISITOR_ID}', now(), n, '/ko', 'ko'
-       from generate_series(2, ${MAX_PAGE_VIEWS_PER_SESSION}) as n`
+    await rows(
+      `with recursive numbers(n) as (select 2 union all select n + 1 from numbers where n < ?3)
+       insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale)
+       select 'fill-' || n, ?1, ?2, 0, n, '/ko', 'ko' from numbers`,
+      SESSION_ID,
+      VISITOR_ID,
+      MAX_PAGE_VIEWS_PER_SESSION
     )
 
     await storeAnalyticsBatch(
@@ -428,6 +457,37 @@ describe('storeAnalyticsBatch', () => {
         `select id from analytics_page_views where id = '${SECOND_PAGE_VIEW_ID}'`
       )
     ).toHaveLength(0)
+  })
+
+  it('does not pass the maximum when another batch takes the last place first', async () => {
+    await storeAnalyticsBatch([pageView()], context())
+    await rows(
+      `with recursive numbers(n) as (select 2 union all select n + 1 from numbers where n < ?3)
+       insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale)
+       select 'fill-' || n, ?1, ?2, 0, n, '/ko', 'ko' from numbers`,
+      SESSION_ID,
+      VISITOR_ID,
+      MAX_PAGE_VIEWS_PER_SESSION - 1
+    )
+    interleave(/insert into "analytics_page_views"/, () =>
+      storeAnalyticsBatch(
+        [pageView({ pageViewId: VIEW_A, sequence: 900 })],
+        context()
+      )
+    )
+
+    await storeAnalyticsBatch(
+      [pageView({ pageViewId: VIEW_B, sequence: 901 })],
+      context()
+    )
+
+    expect(takePendingInterleave()).toBe(false)
+    expect(await rows('select id from analytics_page_views')).toHaveLength(
+      MAX_PAGE_VIEWS_PER_SESSION
+    )
+    expect(
+      await rows('select id from analytics_page_views where id = ?1', VIEW_B)
+    ).toEqual([])
   })
 
   // 탭 두 개는 같은 세션을 쓰면서 순번을 따로 센다. 방문을 버리지 않고 번호만 뒤로 옮긴다.

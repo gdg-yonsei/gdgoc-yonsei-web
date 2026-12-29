@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { MAX_BATCH_EVENTS } from '@/lib/analytics/constants'
 import { WEB_VITAL_NAMES } from '@/lib/analytics/events'
 
-// Postgres는 대소문자가 다른 UUID를 같은 행으로 본다. 저장할 때 id 순서로 잠그므로 표기를 하나로 맞춘다.
+// SQLite는 대소문자가 다른 UUID를 다른 값으로 본다. 원시 SQL로도 비교하므로 표기를 하나로 맞춘다.
 const uuid = z.uuid().toLowerCase()
 // 경과 시간 상한(5분)은 저장할 때 자른다. 여기서는 터무니없는 값만 거절한다.
 const ageMs = z

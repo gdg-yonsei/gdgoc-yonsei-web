@@ -1,0 +1,300 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1741676546547,
+      "tag": "0000_giant_cable",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1743489689302,
+      "tag": "0001_real_sauron",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1749365944495,
+      "tag": "0002_organic_masque",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1749370810704,
+      "tag": "0003_gorgeous_ender_wiggin",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1749371604664,
+      "tag": "0004_yielding_ultimates",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1752071166720,
+      "tag": "0005_mushy_colossus",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1752477697558,
+      "tag": "0006_equal_hellfire_club",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1755339181450,
+      "tag": "0007_mysterious_wendell_vaughn",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1755339708976,
+      "tag": "0008_shocking_hellcat",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1755341033809,
+      "tag": "0009_charming_nightmare",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1755341252637,
+      "tag": "0010_curved_blindfold",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1755341585676,
+      "tag": "0011_flat_joystick",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1755669706392,
+      "tag": "0012_nifty_the_santerians",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1755672786459,
+      "tag": "0013_mixed_harrier",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1755673967252,
+      "tag": "0014_natural_quicksilver",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1755928740647,
+      "tag": "0015_minor_preak",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1757563561204,
+      "tag": "0016_sad_ben_grimm",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1757564143745,
+      "tag": "0017_blushing_marten_broadcloak",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1757564295860,
+      "tag": "0018_spotty_namorita",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1757998974792,
+      "tag": "0019_long_living_mummy",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1759555968350,
+      "tag": "0020_wealthy_darwin",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1760760289242,
+      "tag": "0021_smiling_skrulls",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1762432726725,
+      "tag": "0022_cold_sunset_bain",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1762432765733,
+      "tag": "0023_clear_squadron_sinister",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1762433491880,
+      "tag": "0024_cultured_wrecker",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1765598495668,
+      "tag": "0025_slim_emma_frost",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1774082957826,
+      "tag": "0026_fresh_gamma_corps",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1774170000000,
+      "tag": "0027_create_web_booking_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1774086401324,
+      "tag": "0028_closed_jack_murdock",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1783811502105,
+      "tag": "0029_long_malcolm_colcord",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1786659208828,
+      "tag": "0030_huge_manta",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1790383366771,
+      "tag": "0031_absurd_gertrude_yorkes",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1790510518455,
+      "tag": "0032_tiny_iron_patriot",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1790512006436,
+      "tag": "0033_rainy_calypso",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1790765594620,
+      "tag": "0034_lively_cannonball",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1790978734630,
+      "tag": "0035_drop_web_booking_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1791455372040,
+      "tag": "0036_add_announcements",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1791455375631,
+      "tag": "0037_seed_mcp_announcement",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1792015095741,
+      "tag": "0038_add_analytics",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798157079979,
+      "tag": "0039_add_upload_size",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798169042679,
+      "tag": "0040_add_mcp_requests_and_maintenance",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798169045083,
+      "tag": "0041_analytics_unique_sequence",
+      "breakpoints": true
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import { db } from '@/db'
 import { mcpActionRequest } from '@/db/schema/mcp-action-request'
 import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
 import { clientNameOf, withAudit } from '@/lib/mcp/audit'
+import { canonicalJson } from '@/lib/mcp/canonical-json'
 import type {
   ConfirmationAction,
   ConfirmationTarget,
@@ -162,54 +163,54 @@ export async function requestConfirmation(
   if (!allowed.ok) return allowed
   const clientName = await clientNameOf(actor.clientId)
 
-  return db.transaction(async (tx) => {
-    // 한도 확인과 저장을 사용자별 잠금 안에서 함께 한다. 동시에 온 호출이 같은 남은 자리를 쓰지 못한다.
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`mcp_action_request:${actor.userId}`}, 0))`
-    )
-    await tx
+  const request = {
+    id: crypto.randomUUID(),
+    expiresAt: new Date(now.getTime() + REQUEST_TTL_MS),
+  }
+  const live = isLive(actor.userId, now)
+  const storedInput = canonicalJson(input)
+  const same = and(
+    live,
+    eq(mcpActionRequest.tool, tool.name),
+    sql`${mcpActionRequest.input} = ${storedInput}`
+  )
+  // 같은 요청 찾기, 한도 확인, 저장을 한 batch로 실행한다. 동시에 온 호출이 같은 남은 자리를 쓰지 못한다.
+  const [, [existing], created] = await db.batch([
+    db
       .delete(mcpActionRequest)
       .where(
         lt(
           mcpActionRequest.createdAt,
           new Date(now.getTime() - REQUEST_RETENTION_MS)
         )
-      )
-
-    const live = await tx
+      ),
+    db
       .select({
         id: mcpActionRequest.id,
         expiresAt: mcpActionRequest.expiresAt,
-        same: sql<boolean>`${mcpActionRequest.tool} = ${tool.name} and ${mcpActionRequest.input} = ${JSON.stringify(input)}::jsonb`,
       })
       .from(mcpActionRequest)
-      .where(isLive(actor.userId, now))
-    const existing = live.find((request) => request.same)
-    if (existing) return ok(confirmationRequired(existing))
-    if (live.length >= MAX_LIVE_ACTION_REQUESTS) {
-      return fail(
-        'RATE_LIMITED',
-        'Too many requests are waiting for confirmation. Ask the user to confirm or reject them on the GYMS website first.'
-      )
-    }
-
-    const [created] = await tx
+      .where(same)
+      .limit(1),
+    // 값은 테이블의 컬럼 순서와 같아야 한다.
+    db
       .insert(mcpActionRequest)
-      .values({
-        userId: actor.userId,
-        clientId: actor.clientId ?? null,
-        clientName,
-        tool: tool.name,
-        input,
-        createdAt: now,
-        expiresAt: new Date(now.getTime() + REQUEST_TTL_MS),
-      })
-      .returning({
-        id: mcpActionRequest.id,
-        expiresAt: mcpActionRequest.expiresAt,
-      })
-    return ok(confirmationRequired(created!))
-  })
+      .select(
+        sql`select ${request.id}, ${actor.userId}, ${actor.clientId ?? null}, ${clientName},
+          ${tool.name}, ${storedInput}, 'pending', ${now.getTime()}, ${request.expiresAt.getTime()}, null
+        where not exists (select 1 from ${mcpActionRequest} where ${same})
+          and (select count(*) from ${mcpActionRequest} where ${live}) < ${MAX_LIVE_ACTION_REQUESTS}`
+      )
+      .returning({ id: mcpActionRequest.id }),
+  ])
+  if (existing) return ok(confirmationRequired(existing))
+  if (created.length === 0) {
+    return fail(
+      'RATE_LIMITED',
+      'Too many requests are waiting for confirmation. Ask the user to confirm or reject them on the GYMS website first.'
+    )
+  }
+  return ok(confirmationRequired(request))
 }
 
 /** 확정을 기다리는 본인 요청 수. */

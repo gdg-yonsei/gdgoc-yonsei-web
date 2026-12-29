@@ -35,11 +35,14 @@ const project: ShowcaseProject = {
   ],
 }
 
-function renderCard(lang: 'en' | 'ko' = 'en') {
+function renderCard(
+  lang: 'en' | 'ko' = 'en',
+  changes: Partial<ShowcaseProject> = {}
+) {
   return render(
     <ul>
       <ProjectCard
-        project={project}
+        project={{ ...project, ...changes }}
         lang={lang}
         copy={projectArchiveCopy[lang]}
         titleLevel={2}
@@ -69,16 +72,61 @@ describe('ProjectCard', () => {
     expect(container.querySelectorAll('a a')).toHaveLength(0)
   })
 
-  it('lists the stack and up to four contributors', () => {
-    renderCard()
-    const team = screen.getByRole('list', { name: 'Team' })
+  it('lists the stack and names two contributors, then counts the rest', () => {
+    const { container } = renderCard()
 
     expect(screen.getByRole('list', { name: 'Tech stack' })).toHaveTextContent(
       'FirebaseFlutter'
     )
-    expect(within(team).getAllByRole('listitem')).toHaveLength(5)
-    expect(team).toHaveTextContent('Kim Minji')
-    expect(team).toHaveTextContent('+1')
+    expect(container.querySelector('.release-team')).toHaveTextContent(
+      /^Team: Kim Minji, Lee Jun \+3 more$/
+    )
+  })
+
+  it('names a small team in full', () => {
+    const { container } = renderCard('en', {
+      contributors: project.contributors.slice(0, 2),
+    })
+
+    expect(container.querySelector('.release-team')).toHaveTextContent(
+      /^Team: Kim Minji, Lee Jun$/
+    )
+  })
+
+  it('sets a long name smaller on the fallback cover', () => {
+    const { container, unmount } = renderCard()
+    expect(container.querySelector('.release-cover-title')).not.toHaveAttribute(
+      'data-long'
+    )
+    unmount()
+
+    const { container: long } = renderCard('en', {
+      name: 'Accessible Internationalization Workbench',
+    })
+    expect(long.querySelector('.release-cover-title')).toHaveAttribute(
+      'data-long'
+    )
+  })
+
+  it('says what the bare generation name means', () => {
+    renderCard()
+    expect(screen.getByText('25-26 cohort')).toBeInTheDocument()
+    renderCard('ko')
+    expect(screen.getByText('25-26 기수')).toBeInTheDocument()
+  })
+
+  it('sets the title between the brackets when there is no cover image', () => {
+    const { container, unmount } = renderCard()
+    const art = container.querySelector('.release-cover-art')
+
+    expect(art).toHaveTextContent('Campus Compass')
+    expect(art).toHaveAttribute('aria-hidden', 'true')
+    unmount()
+
+    const { container: withPhoto } = renderCard('en', {
+      mainImage: 'https://image.gdgyonsei.moveto.kr/projects/p1.webp',
+    })
+    expect(withPhoto.querySelector('.release-cover-art')).toBeNull()
   })
 
   it('writes the facets the filter island reads', () => {
@@ -94,11 +142,13 @@ describe('ProjectCard', () => {
   })
 
   it('falls back to English text on Korean pages', () => {
-    renderCard('ko')
+    const { container } = renderCard('ko')
 
     expect(
       screen.getByRole('heading', { level: 2, name: 'Campus Compass' })
     ).toBeInTheDocument()
-    expect(screen.getByRole('list', { name: '팀' })).toHaveTextContent('김민지')
+    expect(container.querySelector('.release-team')).toHaveTextContent(
+      /^팀: 김민지, 이준 외 3명$/
+    )
   })
 })

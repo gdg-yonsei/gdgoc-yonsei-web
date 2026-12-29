@@ -27,7 +27,8 @@ export default function ImageGalleryController({
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
-        for (const entry of entries) {
+        // 여러 프레임의 기록이 한꺼번에 오면 슬라이드별로 묶여 온다. 마지막에 보인 슬라이드를 따르도록 시간 순서로 읽는다.
+        for (const entry of [...entries].sort((a, b) => a.time - b.time)) {
           if (!entry.isIntersecting) continue
           const index = slideRefs.current.findIndex(
             (slide) => slide === entry.target

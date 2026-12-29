@@ -1,10 +1,10 @@
 import Link from 'next/link'
 import type { Locale } from '@/lib/i18n'
 import Chip from '@/app/components/site/chip'
-import StaticImage from '@/app/components/site/static-image'
+import SiteImage from '@/app/components/site-image'
 import { formatLogStamp, toKstIso } from '@/lib/format/datetime'
 import { isPlaceholderImage } from '@/lib/site/images'
-import { categoryHue, categoryLabel, partHue } from '@/lib/site/labels'
+import { categoryHue, categoryLabel } from '@/lib/site/labels'
 import {
   sessionLocation,
   sessionSearchText,
@@ -62,14 +62,12 @@ export default function SessionRow({
           </Title>
           <div className="log-meta">
             <Chip hue={hue}>{categoryLabel(session.category, lang)}</Chip>
-            {session.partName && (
-              <Chip hue={partHue(session.partName)}>{session.partName}</Chip>
-            )}
+            {session.partName && <Chip hue="outline">{session.partName}</Chip>}
             {location && <span>{location}</span>}
           </div>
         </div>
         {!isPlaceholderImage(session.mainImage) && (
-          <StaticImage
+          <SiteImage
             src={session.mainImage}
             alt=""
             width={112}

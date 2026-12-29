@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/test'
 
 /* Hangul renders in Pretendard, loaded as unicode-range subsets on demand.
    Pages whose only Korean text is visually hidden must not pay for them. */

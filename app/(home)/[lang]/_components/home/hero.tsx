@@ -1,12 +1,11 @@
 import type { CSSProperties, ReactNode } from 'react'
-import ArrowRightIcon from '@heroicons/react/24/outline/ArrowRightIcon'
 import type { Locale } from '@/lib/i18n'
 import { googleSans } from '@/app/fonts'
 import BracketPoster from '@/app/components/site/bracket-poster'
-import ButtonLink from '@/app/components/site/button-link'
+import ButtonLink, { buttonClasses } from '@/app/components/site/button-link'
 import { cn } from '@/lib/cn'
 import { heroCopy } from '@/lib/contents/site-copy'
-import { countLabel } from '@/lib/format/text'
+import { countLabel, fillTemplate } from '@/lib/format/text'
 import BracketStage from './bracket-stage'
 import { localeHref } from '@/lib/site/routes'
 
@@ -32,11 +31,10 @@ export function HeroMetaList({
     ? [
         countLabel(counts.sessions, copy.sessionsOne, copy.sessionsMany),
         countLabel(counts.projects, copy.projectsOne, copy.projectsMany),
-        countLabel(
-          counts.generations,
-          copy.generationsOne,
-          copy.generationsMany
-        ),
+        // 기수가 하나뿐이면 새로 생긴 챕터처럼 보일 뿐이라 숫자를 뺀다.
+        ...(counts.generations > 1
+          ? [fillTemplate(copy.cohorts, { count: counts.generations })]
+          : []),
       ]
     : [null, null, null]
 
@@ -98,10 +96,9 @@ export default function Hero({
           {copy.tagline}
         </p>
         <div className="hero-rise hero-actions" style={rise(320)}>
-          <ButtonLink href={localeHref(lang, '/session')} tone="stageSolid">
+          <a href="#join-title" className={buttonClasses('stageSolid')}>
             {copy.primaryCta}
-            <ArrowRightIcon aria-hidden="true" className="size-4" />
-          </ButtonLink>
+          </a>
           <ButtonLink href={localeHref(lang, '/project')} tone="stageOutline">
             {copy.secondaryCta}
           </ButtonLink>

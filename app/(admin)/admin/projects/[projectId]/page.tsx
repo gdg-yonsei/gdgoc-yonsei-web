@@ -6,7 +6,7 @@ import DataEditLink from '@/app/components/admin/data-edit-link'
 import { ChevronLeftIcon } from '@heroicons/react/24/outline'
 import { getAuthSession } from '@/auth'
 import SafeMDX from '@/app/components/safe-mdx'
-import Image from 'next/image'
+import SiteImage from '@/app/components/site-image'
 import { formatUserName } from '@/lib/format/user-name'
 import DataDeleteButton from '@/app/components/admin/data-delete-button'
 import Link from 'next/link'
@@ -179,28 +179,24 @@ export default async function ProjectPage({
         >
           <div className={'mx-auto flex w-full max-w-lg flex-col gap-2'}>
             <div className={'admin-field-label'}>{t.mainImage}</div>
-            <Image
+            <SiteImage
               src={projectData.mainImage}
               alt={projectData.mainImage}
               width={600}
               height={400}
               className={'w-full'}
-              placeholder={'blur'}
-              blurDataURL={'/default-image.png'}
             />
           </div>
           <div className={'mx-auto flex w-full max-w-lg flex-col gap-2'}>
             <div className={'admin-field-label'}>{t.contentImages}</div>
             {projectData.images.map((image, index) => (
-              <Image
+              <SiteImage
                 key={index}
                 src={image}
                 alt={image}
                 width={600}
                 height={400}
                 className={'w-full'}
-                placeholder={'blur'}
-                blurDataURL={'/default-image.png'}
               />
             ))}
           </div>

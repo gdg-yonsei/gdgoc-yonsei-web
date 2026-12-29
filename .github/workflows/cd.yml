@@ -1,10 +1,10 @@
 name: CD
 
-# Production needs DOKPLOY_API_KEY, DOKPLOY_URL and DOKPLOY_APPLICATION_ID; disable Dokploy Auto Deploy so CI gates rollout.
-# Missing API key skips deployment, and the smoke test checks the current live app.
+# Deploys the Worker to production. Started by hand only: merging to main changes nothing in production.
+# Needs CLOUDFLARE_API_TOKEN (secret) and CLOUDFLARE_ACCOUNT_ID (variable) in the production environment.
+# The Worker keeps the secrets it already has, so this workflow never sees them. The first deployment, which sets them,
+# and the move of the data are done by hand (docs/cloudflare-cutover.md).
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       smoke-only:
@@ -17,8 +17,7 @@ permissions:
   # Granted to the reusable CI workflow, which reads PR labels.
   pull-requests: read
 
-# One production rollout at a time. A newer push waiting here replaces an
-# older one that has not started, so the queue always converges on the tip.
+# One production rollout at a time.
 concurrency:
   group: cd-production
   cancel-in-progress: false
@@ -31,60 +30,40 @@ jobs:
   deploy:
     name: Deploy to production
     needs: ci
-    if: ${{ !inputs.smoke-only }}
+    # A run can be started from any branch; only main is deployed.
+    if: ${{ !inputs.smoke-only && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 20
     environment:
       name: production
       url: https://gdgoc.yonsei.ac.kr
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
 
-      # Dokploy builds the tip of main, not a given commit. If main has moved
-      # on since this run started, the newer run deploys (after its own CI).
-      - name: Check this commit is still the tip of main
-        id: tip
-        run: |
-          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
-          if [ "$tip" = "$GITHUB_SHA" ]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "current=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Deploy skipped::main is at $tip, newer than $GITHUB_SHA; its own CD run deploys it."
-          fi
+      # Fails here, before anything is changed, when the account ID is missing or malformed.
+      - name: Build
+        run: pnpm build --mode production
 
-      - name: Check Dokploy credentials
-        id: creds
-        if: steps.tip.outputs.current == 'true'
+      - name: Check names and bindings
         env:
-          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
-          DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
-          DOKPLOY_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
-        run: |
-          if [ -n "$DOKPLOY_API_KEY" ] && [ -n "$DOKPLOY_URL" ] && [ -n "$DOKPLOY_APPLICATION_ID" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Deploy not configured::Set DOKPLOY_API_KEY (secret), DOKPLOY_URL and DOKPLOY_APPLICATION_ID (variables) in the production environment to deploy from Actions."
-          fi
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm exec cf deploy --prebuilt --mode production --dry-run
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.creds.outputs.ready == 'true'
-        with:
-          node-version: '22'
-
-      - name: Deploy with Dokploy
-        if: steps.creds.outputs.ready == 'true'
+      # The running Worker keeps serving while the new columns are added, so a migration must work with its code too.
+      - name: Apply D1 migrations
         env:
-          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
-          DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
-          DOKPLOY_APPLICATION_ID: ${{ vars.DOKPLOY_APPLICATION_ID }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          export DEPLOY_TITLE="${COMMIT_MESSAGE%%$'\n'*}"
-          export DEPLOY_DESCRIPTION="Commit: $GITHUB_SHA · $RUN_URL"
-          node scripts/ci/dokploy-deploy.mjs
+          database="$(pnpm exec tsx -e "import { D1_DATABASE } from './db/d1-database.ts'; console.log(D1_DATABASE.id)")"
+          pnpm exec cf d1 migrations apply "$database" --dir drizzle
+
+      - name: Deploy the Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm exec cf deploy --prebuilt --mode production
 
   smoke:
     name: Smoke test production

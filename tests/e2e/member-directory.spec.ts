@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/test'
 import { readSeededData } from './helpers/read-seeded-data'
 
 test.describe('members', () => {
@@ -13,7 +13,7 @@ test.describe('members', () => {
     await expect(
       page.getByRole('heading', {
         level: 1,
-        name: `${seeded.generationName} Members`,
+        name: `${seeded.generationName} Cohort Members`,
       })
     ).toBeVisible()
     await expect(

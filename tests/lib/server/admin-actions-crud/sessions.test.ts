@@ -81,21 +81,16 @@ vi.mock('next/navigation', () => ({
   forbidden: mockForbidden,
 }))
 
-vi.mock('@/db', () => {
-  const db = {
+vi.mock('@/db', () => ({
+  db: {
     insert: mockInsert,
     update: mockUpdate,
     delete: mockDelete,
     select: mockSelect,
     query: mockQuery,
-  }
-  return {
-    db: {
-      ...db,
-      transaction: (callback: (tx: typeof db) => unknown) => callback(db),
-    },
-  }
-})
+    batch: async (statements: unknown[]) => Promise.all(statements),
+  },
+}))
 
 // 새 이미지의 R2 객체 확인은 services/image-verify.test.ts가 검증한다. 여기서는 통과시킨다.
 vi.mock('@/lib/server/services/admin/images/verify', () => ({
@@ -151,7 +146,6 @@ describe('sessions CRUD server actions', () => {
     mockSelectLimit.mockResolvedValue([])
     mockSelectWhere.mockReturnValue({
       limit: mockSelectLimit,
-      for: mockSelectLimit,
     })
     mockSelectFrom.mockReturnValue({ where: mockSelectWhere })
     mockSelect.mockReturnValue({ from: mockSelectFrom })
@@ -215,12 +209,7 @@ describe('sessions CRUD server actions', () => {
   })
 
   it('creates session and invalidates public pages', async () => {
-    const sessionReturning = vi
-      .fn()
-      .mockResolvedValue([{ id: '00000000-0000-4000-8000-000000000333' }])
-    const sessionValues = vi.fn().mockReturnValue({
-      returning: sessionReturning,
-    })
+    const sessionValues = vi.fn().mockResolvedValue(undefined)
     const participantValues = vi.fn().mockResolvedValue(undefined)
 
     mockInsert
@@ -280,14 +269,17 @@ describe('sessions CRUD server actions', () => {
         publicOpen: true,
       })
     )
+    // ID는 저장하기 전에 정하고, 함께 저장하는 행과 캐시가 같은 ID를 쓴다.
+    const { id: sessionId } = sessionValues.mock.calls[0]![0] as { id: string }
+    expect(sessionId).toMatch(/^[0-9a-f-]{36}$/)
     expect(participantValues).toHaveBeenCalledWith([
       {
         userId: 'user-a',
-        sessionId: '00000000-0000-4000-8000-000000000333',
+        sessionId,
       },
     ])
     expect(mockInvalidateSessionPublicCache).toHaveBeenCalledWith({
-      sessionId: '00000000-0000-4000-8000-000000000333',
+      sessionId,
       nextGenerationName: 'seed-gen',
     })
     expect(mockResendSend).not.toHaveBeenCalled()
@@ -295,11 +287,7 @@ describe('sessions CRUD server actions', () => {
   })
 
   it('creates a published session without a main image using the column default', async () => {
-    const sessionValues = vi.fn().mockReturnValue({
-      returning: vi
-        .fn()
-        .mockResolvedValue([{ id: '00000000-0000-4000-8000-000000000444' }]),
-    })
+    const sessionValues = vi.fn().mockResolvedValue(undefined)
 
     mockInsert
       .mockReturnValueOnce({ values: sessionValues })

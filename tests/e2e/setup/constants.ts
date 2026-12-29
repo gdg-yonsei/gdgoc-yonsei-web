@@ -1,6 +1,11 @@
 import path from 'node:path'
+import { E2E_PORT } from './worker-env'
 
-export const AUTH_DIR = path.resolve(process.cwd(), 'tests/e2e/.auth')
+export const AUTH_DIR = path.resolve(
+  process.cwd(),
+  'tests/e2e/.auth',
+  E2E_PORT.toString()
+)
 export const ADMIN_STORAGE_STATE = path.join(
   AUTH_DIR,
   'admin-storage-state.json'

@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { hasRemoteMatch } from 'next/dist/shared/lib/match-remote-pattern'
 import {
-  REMOTE_IMAGE_PATTERNS,
   allowedUserImage,
   isSiteImageUrl,
   joinImageUrl,
+  transformedImageUrl,
 } from '@/lib/image-url'
 
 describe('joinImageUrl', () => {
@@ -18,7 +17,7 @@ describe('joinImageUrl', () => {
   })
 })
 
-describe('remote image patterns', () => {
+describe('transformedImageUrl', () => {
   const allowed = [
     'https://image.gdgyonsei.moveto.kr/projects/4ef0a326-52ec-4da5-b204-9a67c7332a0f.webp',
     'https://image.gdgyonsei.moveto.kr/sessions/a.png',
@@ -45,22 +44,14 @@ describe('remote image patterns', () => {
     'https://attacker.example/projects/a.webp',
   ]
 
-  it.each(allowed)('lets the optimizer fetch %s', (url) => {
-    expect(hasRemoteMatch([], REMOTE_IMAGE_PATTERNS, new URL(url))).toBe(true)
+  it.each(allowed)('asks our server to resize %s', (url) => {
+    expect(transformedImageUrl(url, 640)).toBe(
+      `/_next/image?url=${encodeURIComponent(url)}&w=640&q=75`
+    )
   })
 
-  it.each(rejected)('keeps the optimizer away from %s', (url) => {
-    expect(hasRemoteMatch([], REMOTE_IMAGE_PATTERNS, new URL(url))).toBe(false)
-  })
-
-  it('never leaves the path or the query open', () => {
-    for (const pattern of REMOTE_IMAGE_PATTERNS) {
-      expect(pattern.protocol).toBe('https')
-      expect(pattern.pathname).toMatch(/^\/[a-z-]+\/\*\*$/)
-      expect(pattern.search, pattern.hostname).toBe(
-        pattern.hostname === 'avatars.githubusercontent.com' ? '?v=4' : ''
-      )
-    }
+  it.each(rejected)('does not resize %s', (url) => {
+    expect(transformedImageUrl(url, 640)).toBeNull()
   })
 })
 
@@ -106,21 +97,19 @@ describe('allowedUserImage', () => {
     expect(allowedUserImage(src)).toBe(src)
   })
 
-  // 저장된 GitHub 아바타 주소의 쿼리는 여러 가지다. 최적화가 받는 주소 하나로 맞춰야 그림이 나온다.
+  // 저장된 GitHub 아바타 주소의 쿼리는 여러 가지다. 변환을 허용한 주소 하나로 맞춰야 그림이 나온다.
   it.each([
     'https://avatars.githubusercontent.com/u/12345',
     'https://avatars.githubusercontent.com/u/12345?v=3',
     'https://avatars.githubusercontent.com/u/12345?s=400&u=abc&v=4',
-  ])('turns %s into the one address the optimizer accepts', (src) => {
+  ])('turns %s into the one address Cloudflare may transform', (src) => {
     const image = allowedUserImage(src)
     expect(image).toBe('https://avatars.githubusercontent.com/u/12345?v=4')
-    expect(hasRemoteMatch([], REMOTE_IMAGE_PATTERNS, new URL(image!))).toBe(
-      true
-    )
+    expect(transformedImageUrl(image!, 640)).not.toBeNull()
   })
 
   it.each([
-    // next/image는 .svg를 최적화하지 않고 주소 그대로 내보내 보는 사람의 브라우저가 직접 요청한다.
+    // 그대로 내보내면 보는 사람의 브라우저가 그 호스트에 직접 요청한다.
     'https://attacker.example/t.svg',
     'https://attacker.example/photo.png',
     // 쿼리가 붙은 내부 경로는 운영 빌드의 next/image가 예외를 던진다.

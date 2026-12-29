@@ -16,8 +16,9 @@ const DOT_CAP = 220
 
 const join: Scene = ({ root, scope, matches }) => {
   const inner = root.querySelector<HTMLElement>('.join-inner')
+  const mark = root.querySelector<HTMLElement>('.join-mark')
   const [left, right] = root.querySelectorAll<HTMLElement>('.join-bracket')
-  if (!inner || !left || !right) return
+  if (!inner || !mark || !left || !right) return
 
   const closing = sceneTimeline({
     defaults: { duration: 1000, ease: 'out(3)' },
@@ -41,7 +42,8 @@ const join: Scene = ({ root, scope, matches }) => {
     .add(
       root.querySelectorAll('.join-word'),
       {
-        y: ['35%', '0%'],
+        // 더 아래에서 올라오면 제목이 아래 안내문에 닿는다.
+        y: ['15%', '0%'],
         scale: [0.9, 1],
         duration: 400,
         ease: 'out(4)',
@@ -49,8 +51,9 @@ const join: Scene = ({ root, scope, matches }) => {
       },
       600
     )
+  // 구역이 화면보다 길 수 있어 구역이 아니라 제목 줄을 기준으로 닫는다. 링크로 도착해도 이미 닫혀 있다.
   scrub(closing, {
-    target: root,
+    target: mark,
     enter: 'bottom top',
     leave: 'center center',
     // anime.js 4.5의 sync: 0.4와 같은 따라잡기 시간(5.0 환산식).
@@ -72,7 +75,7 @@ const join: Scene = ({ root, scope, matches }) => {
   const waveFrom = (point: { x: number; y: number }) =>
     field.wave(nearestCell(point, root.getBoundingClientRect(), columns, rows))
 
-  arrival(root, 'center center', () => field.wave('center'))
+  arrival(mark, 'center center', () => field.wave('center'))
 
   const onTap = (event: PointerEvent) => {
     const target = event.target as Element | null

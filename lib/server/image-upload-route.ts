@@ -8,6 +8,7 @@ import {
   privateJson,
   serviceFailureResponse,
 } from '@/lib/server/http'
+import { readJsonBody } from '@/lib/server/request-body'
 import { authorizeTarget } from '@/lib/server/services/admin/images/shared'
 import { presignWebImageUploads } from '@/lib/server/services/admin/images/web-upload'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
@@ -30,7 +31,7 @@ export function createSingleImageUploadRoute({ resource }: ImageRouteConfig) {
 
     const body = parseRequestBody(
       singleImageUploadValidation,
-      await request.json().catch(() => null)
+      await readJsonBody(request)
     )
     if (!body.ok) {
       return body.response
@@ -54,7 +55,7 @@ export function createMultipleImageUploadRoute({ resource }: ImageRouteConfig) {
 
     const body = parseRequestBody(
       multipleImageUploadValidation,
-      await request.json().catch(() => null)
+      await readJsonBody(request)
     )
     if (!body.ok) {
       return body.response

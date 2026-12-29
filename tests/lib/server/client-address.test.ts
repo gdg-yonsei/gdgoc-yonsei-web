@@ -1,28 +1,35 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { getClientAddress } from '@/lib/server/client-address'
 
-function address(forwardedFor: string) {
-  return getClientAddress(new Headers({ 'x-forwarded-for': forwardedFor }))
-}
-
 describe('getClientAddress', () => {
-  it('uses the single address a proxy sets', () => {
-    expect(address('203.0.113.7')).toBe('203.0.113.7')
+  it('uses the address Cloudflare saw', () => {
+    const headers = new Headers({ 'cf-connecting-ip': '203.0.113.7' })
+    expect(getClientAddress(headers)).toBe('203.0.113.7')
   })
 
-  it.each([
-    ['Docker network', '172.18.0.3'],
-    ['private network', '10.0.0.5'],
-    ['home or office network', '192.168.0.2'],
-    ['loopback', '127.0.0.1'],
-    ['IPv6 private network', 'fd00::5'],
-    ['IPv6 loopback', '::1'],
-  ])('skips a proxy on the %s', (_name, proxy) => {
-    expect(address(`203.0.113.7, ${proxy}`)).toBe('203.0.113.7')
-  })
+  it.each(['x-forwarded-for', 'x-real-ip', 'true-client-ip', 'forwarded'])(
+    'ignores %s, which the visitor can write',
+    (name) => {
+      const spoofed = new Headers({
+        [name]: '198.51.100.1',
+        'cf-connecting-ip': '203.0.113.7',
+      })
+      expect(getClientAddress(spoofed)).toBe('203.0.113.7')
 
-  it('ignores addresses that the visitor put in front', () => {
-    expect(address('198.51.100.1, 203.0.113.7, 172.18.0.3')).toBe('203.0.113.7')
-    expect(address('10.0.0.1, 203.0.113.7')).toBe('203.0.113.7')
+      // Better Auth는 개발·테스트에서 주소를 못 찾으면 localhost를 준다. 운영처럼 확인한다.
+      vi.stubEnv('NODE_ENV', 'production')
+      vi.stubEnv('TEST', '')
+      expect(
+        getClientAddress(new Headers({ [name]: '198.51.100.1' }))
+      ).not.toBe('198.51.100.1')
+      vi.unstubAllEnvs()
+    }
+  )
+
+  it('groups IPv6 visitors by /64', () => {
+    const at = (ip: string) =>
+      getClientAddress(new Headers({ 'cf-connecting-ip': ip }))
+    expect(at('2001:db8:1:2::1')).toBe(at('2001:db8:1:2:aaaa:bbbb:cccc:dddd'))
+    expect(at('2001:db8:1:2::1')).not.toBe(at('2001:db8:1:3::1'))
   })
 })

@@ -1,17 +1,9 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+// 가짜 @/db가 쓰므로 @/db를 읽는 모듈보다 먼저 불러온다.
+import { emptyTables, getTestDb } from '@/tests/helpers/d1-test-db'
 
-const testDb = vi.hoisted(() => ({
-  current: null as null | Awaited<
-    ReturnType<
-      typeof import('@/tests/helpers/analytics-test-db').createAnalyticsTestDb
-    >
-  >,
-}))
-vi.mock('@/db', () => ({
-  get db() {
-    return testDb.current!.db
-  },
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
 import { DEFAULT_ANALYTICS_FILTER } from '@/lib/analytics/filters'
 import {
@@ -22,7 +14,6 @@ import {
 } from '@/lib/server/analytics/queries/pages'
 import { withAnalyticsTimeout } from '@/lib/server/analytics/queries/sql'
 import { insertSession } from '@/tests/helpers/analytics-fixtures'
-import { createAnalyticsTestDb } from '@/tests/helpers/analytics-test-db'
 
 const range = {
   filter: DEFAULT_ANALYTICS_FILTER,
@@ -31,9 +22,8 @@ const range = {
 }
 
 beforeEach(async () => {
-  testDb.current = await createAnalyticsTestDb()
-  const client = testDb.current.client
-  await insertSession(client, {
+  await emptyTables()
+  await insertSession({
     id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e01',
     visitorId: '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d01',
     startedAt: '2026-10-02 01:00:00',
@@ -68,7 +58,7 @@ beforeEach(async () => {
       },
     ],
   })
-  await insertSession(client, {
+  await insertSession({
     id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e02',
     visitorId: '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d02',
     startedAt: '2026-10-03 10:00:00',
@@ -161,5 +151,30 @@ describe('getNotFound', () => {
     expect(rows).toEqual([
       { path: '/ko/old-link', views: 1, referrer: 'velog.io' },
     ])
+  })
+})
+
+describe('page titles', () => {
+  it('uses the latest title and never one from a not-found view', async () => {
+    await insertSession({
+      id: '0b6f4a0e-3d0c-4a43-9a51-7b0b3c2f8e09',
+      visitorId: '6a0c2d84-5b8e-4d4f-a1a3-2f9e7c5b1d09',
+      startedAt: '2026-10-04 01:00:00',
+      views: [
+        { path: '/ko/moved', at: '2026-10-04 01:00:00', title: 'Old' },
+        { path: '/ko/moved', at: '2026-10-04 01:01:00', title: 'New' },
+        {
+          path: '/ko/moved',
+          at: '2026-10-04 01:02:00',
+          title: 'Page not found',
+          isNotFound: true,
+        },
+      ],
+    })
+    const pages = await withAnalyticsTimeout((tx) => getPages(tx, range))
+    expect(pages.find((page) => page.path === '/ko/moved')).toMatchObject({
+      title: 'New',
+      views: 2,
+    })
   })
 })

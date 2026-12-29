@@ -1,25 +1,80 @@
-import { describe, expect, it } from 'vitest'
+import { env } from 'cloudflare:workers'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  createMemoryRateLimiter,
+  MAX_DAILY_BYTES,
+  MAX_DAILY_BYTES_PER_ADDRESS,
+} from '@/lib/server/analytics/collect/capacity'
+import {
+  collectLimits,
   rateLimitKey,
+  storageGauge,
 } from '@/lib/server/analytics/collect/rate-limit'
 
-describe('createMemoryRateLimiter', () => {
-  it('allows up to the limit per window and resets after it', () => {
-    let now = 0
-    const limiter = createMemoryRateLimiter({
-      limit: 120,
-      windowMs: 60_000,
-      now: () => now,
+vi.mock('@/db', () => ({
+  db: { run: async () => ({ meta: { size_after: 0 } }) },
+}))
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('collectLimits', () => {
+  it('lets one address send 120 events a minute', async () => {
+    vi.useFakeTimers({ now: new Date('2031-01-01T00:00:00Z') })
+    expect(await collectLimits.address('a', 120, 1)).toBe(true)
+    expect(await collectLimits.address('a', 1, 1)).toBe(false)
+    expect(await collectLimits.address('b', 1, 1)).toBe(true)
+    vi.advanceTimersByTime(60_000)
+    expect(await collectLimits.address('a', 1, 1)).toBe(true)
+  })
+
+  it('stops one address at its daily bytes', async () => {
+    vi.useFakeTimers({ now: new Date('2031-02-01T00:00:00Z') })
+    const send = () =>
+      collectLimits.address('bytes', 1, MAX_DAILY_BYTES_PER_ADDRESS)
+    expect(await send()).toBe(true)
+    vi.advanceTimersByTime(60_000)
+    expect(await send()).toBe(false)
+  })
+
+  it('stops the whole site per minute, per day and per byte', async () => {
+    vi.useFakeTimers({ now: new Date('2031-03-01T00:00:00Z') })
+    const nextDay = () => vi.advanceTimersByTime(24 * 60 * 60_000)
+
+    expect(await collectLimits.site(3_000, 1)).toBe(true)
+    expect(await collectLimits.site(1, 1)).toBe(false)
+
+    nextDay()
+    for (let minute = 0; minute < 100; minute += 1) {
+      expect(await collectLimits.site(3_000, 1)).toBe(true)
+      vi.advanceTimersByTime(60_000)
+    }
+    expect(await collectLimits.site(1, 1)).toBe(false)
+
+    nextDay()
+    expect(await collectLimits.site(1, MAX_DAILY_BYTES)).toBe(true)
+    expect(await collectLimits.site(1, 1)).toBe(false)
+  })
+
+  // 한도 때문에 버린 요청은 다른 isolate가 받았을 수도 있다.
+  it('tells the admin page for a day that the site-wide limit dropped events', async () => {
+    vi.useFakeTimers({ now: new Date('2031-04-01T00:00:00Z') })
+    expect(await storageGauge.notice(new Date())).toBeNull()
+    await collectLimits.site(3_001, 1)
+    expect(await storageGauge.notice(new Date())).toBe('dropped')
+    vi.advanceTimersByTime(24 * 60 * 60_000)
+    expect(await storageGauge.notice(new Date())).toBeNull()
+  })
+
+  // 셀 수 없을 때 받으면 누구나 DB를 채울 수 있다. 방문 기록은 잃어도 된다.
+  it('refuses while the shared limiter is down', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(env.RATE_LIMITER, 'get').mockImplementation(() => {
+      throw new Error('Durable Object is overloaded')
     })
-
-    expect(limiter.consume('1.2.3.4', 100)).toBe(true)
-    expect(limiter.consume('1.2.3.4', 20)).toBe(true)
-    expect(limiter.consume('1.2.3.4', 1)).toBe(false)
-    expect(limiter.consume('5.6.7.8', 1)).toBe(true)
-
-    now = 60_000
-    expect(limiter.consume('1.2.3.4', 1)).toBe(true)
+    expect(await collectLimits.address('down', 1, 1)).toBe(false)
+    expect(await collectLimits.site(1, 1)).toBe(false)
   })
 })
 
@@ -45,30 +100,5 @@ describe('rateLimitKey', () => {
   it('bounds the length of values that are not addresses', () => {
     expect(rateLimitKey('unknown')).toBe('unknown')
     expect(rateLimitKey('x'.repeat(5_000))).toHaveLength(64)
-  })
-})
-
-describe('createMemoryRateLimiter pruning', () => {
-  // 한 창 안에 키가 많이 쌓이면 지울 것이 없는데도 요청마다 전체를 훑었다.
-  it('scans for expired keys at most once per window', () => {
-    let now = 0
-    const limiter = createMemoryRateLimiter({
-      limit: 1,
-      windowMs: 60_000,
-      now: () => now,
-    })
-    for (let index = 0; index < 10_050; index += 1) {
-      limiter.consume(`key-${index}`, 1)
-    }
-
-    const started = performance.now()
-    for (let index = 0; index < 20_000; index += 1) {
-      limiter.consume('key-0', 1)
-    }
-    // 요청마다 훑으면 십 초 가까이 걸린다.
-    expect(performance.now() - started).toBeLessThan(2_000)
-
-    now = 60_000
-    expect(limiter.consume('key-0', 1)).toBe(true)
   })
 })

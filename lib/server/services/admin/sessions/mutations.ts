@@ -2,21 +2,18 @@ import 'server-only'
 
 import { eq } from 'drizzle-orm'
 import { db } from '@/db'
+import { guard, insertAll, isGuardFailure, runBatch } from '@/db/batch'
 import { parts } from '@/db/schema/parts'
 import { sessions } from '@/db/schema/sessions'
 import { userToSession } from '@/db/schema/user-to-session'
-import {
-  insertRowsIfAny,
-  replaceRelationRows,
-  stripHtmlCharacters,
-} from '@/lib/server/services/admin/shared'
+import { stripHtmlCharacters } from '@/lib/server/services/admin/shared'
 import { findReferencedImageKeys } from '@/lib/server/storage/image-references'
 import { deleteRemovedImages } from '@/lib/server/storage/r2'
 import {
   IMAGES_CHANGED,
   UNACCEPTABLE_IMAGE,
   findUnacceptableImages,
-  imagesChanged,
+  imagesUnchanged,
   storedImage,
 } from '@/lib/server/services/admin/images/shared'
 import { verifyUploadedImages } from '@/lib/server/services/admin/images/verify'
@@ -135,53 +132,39 @@ export async function createSession(
     if (!access.ok) return access
 
     // 세션 행과 참가자 목록은 함께 저장되거나 함께 실패해야 한다.
-    const createdSession = await db.transaction(async (tx) => {
-      const created = (
-        await tx
-          .insert(sessions)
-          .values({
-            name,
-            nameKo,
-            description: stripHtmlCharacters(description),
-            descriptionKo: stripHtmlCharacters(descriptionKo),
-            authorId: actor.userId,
-            images: contentImages,
-            // mainImage 는 nullable 이지만 컬럼은 NOT NULL 이므로,
-            // 값이 없으면 넘기지 않고 컬럼 기본값을 그대로 쓴다.
-            ...(mainImage ? { mainImage } : {}),
-            startAt,
-            endAt,
-            location,
-            locationKo,
-            maxCapacity,
-            internalOpen,
-            publicOpen,
-            partId: Number(partId),
-            displayOnWebsite,
-            type,
-            category,
-          })
-          .returning({ id: sessions.id })
-      )[0]
-      if (!created) {
-        throw new Error('Failed to create session')
-      }
+    const sessionId = crypto.randomUUID()
+    await runBatch([
+      db.insert(sessions).values({
+        id: sessionId,
+        name,
+        nameKo,
+        description: stripHtmlCharacters(description),
+        descriptionKo: stripHtmlCharacters(descriptionKo),
+        authorId: actor.userId,
+        images: contentImages,
+        // mainImage 는 nullable 이지만 컬럼은 NOT NULL 이므로,
+        // 값이 없으면 넘기지 않고 컬럼 기본값을 그대로 쓴다.
+        ...(mainImage ? { mainImage } : {}),
+        startAt,
+        endAt,
+        location,
+        locationKo,
+        maxCapacity,
+        internalOpen,
+        publicOpen,
+        partId: Number(partId),
+        displayOnWebsite,
+        type,
+        category,
+      }),
+      ...insertAll(
+        userToSession,
+        participantId.map((userId) => ({ userId, sessionId }))
+      ),
+    ])
 
-      await insertRowsIfAny(
-        participantId.map((id) => ({
-          userId: id,
-          sessionId: created.id,
-        })),
-        (rows) => tx.insert(userToSession).values(rows)
-      )
-      return created
-    })
-
-    invalidateSessionPublicCache({
-      sessionId: createdSession.id,
-      nextGenerationName,
-    })
-    return ok(createdSession.id)
+    invalidateSessionPublicCache({ sessionId, nextGenerationName })
+    return ok(sessionId)
   })
   if (!created.ok) return created
   const sessionId = created.data
@@ -307,59 +290,50 @@ export async function updateSession(
         )
       }
 
-      const denied = await db.transaction(async (tx) => {
-        const [current] = await tx
-          .select({ images: sessions.images, mainImage: sessions.mainImage })
-          .from(sessions)
-          .where(eq(sessions.id, sessionId))
-          .for('update')
-        if (!current) return fail('NOT_FOUND', NOT_FOUND)
-        if (imagesChanged(existingSession, current)) {
-          return fail('CONFLICT', IMAGES_CHANGED)
-        }
+      try {
+        await runBatch([
+          guard(imagesUnchanged(sessions, sessionId, existingSession)),
+          db
+            .update(sessions)
+            .set({
+              name,
+              nameKo,
+              description: stripHtmlCharacters(description),
+              descriptionKo: stripHtmlCharacters(descriptionKo),
+              images: contentImages,
+              // mainImage 는 nullable 이지만 컬럼은 NOT NULL 이므로,
+              // 값이 없으면 넘기지 않고 기존 값을 유지한다.
+              ...(mainImage ? { mainImage } : {}),
+              updatedAt: new Date(),
+              location,
+              locationKo,
+              maxCapacity,
+              internalOpen,
+              publicOpen,
+              partId: Number(partId),
+              startAt,
+              endAt,
+              type,
+              category,
+              displayOnWebsite,
+            })
+            .where(eq(sessions.id, sessionId)),
+          db
+            .delete(userToSession)
+            .where(eq(userToSession.sessionId, sessionId)),
+          ...insertAll(
+            userToSession,
+            participantId.map((userId) => ({ userId, sessionId }))
+          ),
+        ])
+      } catch (error) {
+        if (!isGuardFailure(error)) throw error
+        return (await db.$count(sessions, eq(sessions.id, sessionId))) > 0
+          ? fail('CONFLICT', IMAGES_CHANGED)
+          : fail('NOT_FOUND', NOT_FOUND)
+      }
 
-        await tx
-          .update(sessions)
-          .set({
-            name,
-            nameKo,
-            description: stripHtmlCharacters(description),
-            descriptionKo: stripHtmlCharacters(descriptionKo),
-            images: contentImages,
-            // mainImage 는 nullable 이지만 컬럼은 NOT NULL 이므로,
-            // 값이 없으면 넘기지 않고 기존 값을 유지한다.
-            ...(mainImage ? { mainImage } : {}),
-            updatedAt: new Date(),
-            location,
-            locationKo,
-            maxCapacity,
-            internalOpen,
-            publicOpen,
-            partId: Number(partId),
-            startAt,
-            endAt,
-            type,
-            category,
-            displayOnWebsite,
-          })
-          .where(eq(sessions.id, sessionId))
-
-        await replaceRelationRows({
-          deleteRows: () =>
-            tx
-              .delete(userToSession)
-              .where(eq(userToSession.sessionId, sessionId)),
-          rows: participantId.map((participant) => ({
-            userId: participant,
-            sessionId,
-          })),
-          insertRows: (rows) => tx.insert(userToSession).values(rows),
-        })
-        return null
-      })
-      if (denied) return denied
-
-      // R2는 트랜잭션에 묶을 수 없으므로 커밋이 끝난 뒤 지운다. 실패해도 쓰지 않는
+      // R2는 DB 쓰기와 묶을 수 없으므로 저장이 끝난 뒤 지운다. 실패해도 쓰지 않는
       // 이미지가 남을 뿐이라 수정은 성공으로 처리한다.
       await deleteRemovedImages({
         previousImages: existingSession.images,

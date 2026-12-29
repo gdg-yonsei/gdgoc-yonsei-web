@@ -3,20 +3,20 @@ import { render, screen, within } from '@testing-library/react'
 import Hero, { HeroMetaList } from '@/app/(home)/[lang]/_components/home/hero'
 
 describe('Hero', () => {
-  it('names the page after the chapter and links to sessions and projects', () => {
+  it('names the page after the chapter and leads to joining, then projects', () => {
     render(<Hero lang="en" />)
 
     expect(
       screen.getByRole('heading', { level: 1, name: 'GDGoC Yonsei' })
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /^See sessions/ })).toHaveAttribute(
-      'href',
-      '/en/session'
-    )
-    expect(screen.getByRole('link', { name: 'See projects' })).toHaveAttribute(
-      'href',
-      '/en/project'
-    )
+    expect(
+      screen
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href')])
+    ).toEqual([
+      ['How to join', '#join-title'],
+      ['See projects', '/en/project'],
+    ])
   })
 
   it('sets each word of the title apart, so the pair can part with the brackets', () => {
@@ -32,11 +32,17 @@ describe('Hero', () => {
   it('uses Korean copy and routes on /ko', () => {
     render(<Hero lang="ko" />)
 
-    expect(screen.getByRole('link', { name: /^세션 보기/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '함께하기' })).toHaveAttribute(
       'href',
-      '/ko/session'
+      '#join-title'
     )
-    expect(screen.getByText('T19 · 매주 화 19:00')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '프로젝트 보기' })).toHaveAttribute(
+      'href',
+      '/ko/project'
+    )
+    expect(
+      screen.getByText('매주 기술 발표 · 화 19:00 · 멤버 전용')
+    ).toBeInTheDocument()
   })
 
   it('keeps the bracket artwork out of the accessibility tree', () => {
@@ -71,8 +77,25 @@ describe('HeroMetaList', () => {
     ).toEqual([
       '23 sessions',
       '1 project',
-      '2 generations',
-      'T19 · Tue 19:00 KST',
+      '2 cohorts',
+      'Members-only tech talks · Tuesdays 19:00 KST',
+    ])
+  })
+
+  it('leaves the cohort count out while there is only one', () => {
+    render(
+      <HeroMetaList
+        lang="ko"
+        counts={{ sessions: 66, projects: 8, generations: 1 }}
+      />
+    )
+
+    expect(
+      screen.getAllByRole('listitem').map((item) => item.textContent)
+    ).toEqual([
+      '세션 66개',
+      '프로젝트 8개',
+      '매주 기술 발표 · 화 19:00 · 멤버 전용',
     ])
   })
 
@@ -81,7 +104,9 @@ describe('HeroMetaList', () => {
     const strip = screen.getByRole('list', { name: '한눈에 보기' })
 
     expect(within(strip).getAllByRole('listitem')).toHaveLength(1)
-    expect(within(strip).getByText('T19 · 매주 화 19:00')).toBeInTheDocument()
+    expect(
+      within(strip).getByText('매주 기술 발표 · 화 19:00 · 멤버 전용')
+    ).toBeInTheDocument()
     expect(strip.querySelectorAll('.hero-meta-skeleton')).toHaveLength(3)
   })
 })

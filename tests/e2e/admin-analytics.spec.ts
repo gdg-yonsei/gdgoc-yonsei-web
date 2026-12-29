@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test } from '@playwright/test'
-import postgres from 'postgres'
+import { expect, test } from './helpers/test'
+import { eq } from 'drizzle-orm'
+import {
+  analyticsPageViews,
+  analyticsSessions,
+} from '../../db/schema/analytics'
+import { e2eDatabase } from './helpers/database'
 import {
   MEMBER_STORAGE_STATE,
   UNVERIFIED_STORAGE_STATE,
@@ -10,20 +15,37 @@ test.describe('member', () => {
   test.use({ storageState: MEMBER_STORAGE_STATE })
 
   test('sees collected visits on every analytics tab', async ({ page }) => {
-    const sql = postgres(process.env.AUTH_DRIZZLE_URL!, { max: 1 })
     const sessionId = randomUUID()
     const visitorId = randomUUID()
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000)
     try {
-      await sql`
-        insert into analytics_sessions (id, "visitorId", "startedAt", "lastSeenAt", "isNewVisitor", "isInternal",
-          "landingPath", "referrerHost", channel, "deviceType", browser, os, country)
-        values (${sessionId}, ${visitorId}, now() at time zone 'utc' - interval '1 day', now() at time zone 'utc',
-          true, false, '/ko/e2e-analytics', 'google.com', 'Organic Search', 'mobile', 'Safari', 'iOS', 'KR')`
-      await sql`
-        insert into analytics_page_views (id, "sessionId", "visitorId", "occurredAt", sequence, path, locale, title,
-          "engagementMs", "maxScrollPercent")
-        values (${randomUUID()}, ${sessionId}, ${visitorId}, now() at time zone 'utc' - interval '1 day', 1,
-          '/ko/e2e-analytics', 'ko', 'E2E 분석 | GDGoC Yonsei', 30000, 80)`
+      await e2eDatabase.insert(analyticsSessions).values({
+        id: sessionId,
+        visitorId,
+        startedAt: yesterday,
+        lastSeenAt: new Date(),
+        isNewVisitor: true,
+        isInternal: false,
+        landingPath: '/ko/e2e-analytics',
+        referrerHost: 'google.com',
+        channel: 'Organic Search',
+        deviceType: 'mobile',
+        browser: 'Safari',
+        os: 'iOS',
+        country: 'KR',
+      })
+      await e2eDatabase.insert(analyticsPageViews).values({
+        id: randomUUID(),
+        sessionId,
+        visitorId,
+        occurredAt: yesterday,
+        sequence: 1,
+        path: '/ko/e2e-analytics',
+        locale: 'ko',
+        title: 'E2E 분석 | GDGoC Yonsei',
+        engagementMs: 30000,
+        maxScrollPercent: 80,
+      })
 
       await page.goto('/admin/analytics?range=7d')
       await expect(
@@ -57,8 +79,9 @@ test.describe('member', () => {
         'gdgoc-analytics-pages.csv'
       )
     } finally {
-      await sql`delete from analytics_sessions where id = ${sessionId}`
-      await sql.end()
+      await e2eDatabase
+        .delete(analyticsSessions)
+        .where(eq(analyticsSessions.id, sessionId))
     }
   })
 })

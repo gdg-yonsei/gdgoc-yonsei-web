@@ -4,7 +4,7 @@ import Manifesto from '@/app/(home)/[lang]/_components/home/manifesto'
 import { landingCopy } from '@/lib/contents/site-copy'
 
 describe('Manifesto', () => {
-  it('reads as one statement, with the introduction and the GDG aside', () => {
+  it('reads as one statement, with the GDG aside', () => {
     const { container } = render(<Manifesto lang="en" />)
     const section = screen.getByRole('region', {
       name: 'What is GDGoC Yonsei?',
@@ -23,34 +23,15 @@ describe('Manifesto', () => {
     ).toHaveAttribute('rel', 'noreferrer noopener')
   })
 
-  it('gives the tech glyph hidden outlines to morph between on hover', () => {
-    const { container } = render(<Manifesto lang="en" />)
-    const tech = container.querySelectorAll('.pillar-glyph')[1]!
-    const shape = (name: string) =>
-      tech.querySelector(`[data-morph="${name}"]`)?.getAttribute('d')
-
-    // Braces to morph into, and the chevrons' own outlines to morph back to.
-    expect(shape('brace-left')).toMatch(/^M/)
-    expect(shape('brace-right')).toMatch(/^M/)
-    expect(shape('chevron-left')).toBe(
-      tech.querySelector('.glyph-stroke-blue')?.getAttribute('d')
-    )
-    expect(shape('chevron-right')).toBe(
-      tech.querySelector('.glyph-stroke-green')?.getAttribute('d')
-    )
-  })
-
-  it('lists the three pillars with decorative glyphs', () => {
-    render(<Manifesto lang="ko" />)
+  it('backs the statement with three plain facts, without icon cards', () => {
+    const { container } = render(<Manifesto lang="ko" />)
     const items = screen.getAllByRole('listitem')
 
-    expect(
-      items.map(
-        (item) => within(item).getByRole('heading', { level: 3 }).textContent
-      )
-    ).toEqual(['커뮤니티', '기술', '지속 가능한 성장'])
-    for (const item of items) {
-      expect(item.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
-    }
+    expect(items.map((item) => item.firstChild?.textContent)).toEqual([
+      '매주 화요일 19:00',
+      '여섯 파트',
+      'Solution Challenge 2023',
+    ])
+    expect(container.querySelectorAll('.facts svg')).toHaveLength(0)
   })
 })

@@ -21,7 +21,7 @@ import {
 } from '@/lib/format/datetime'
 import { generationPath, localeHref, sessionPath } from '@/lib/site/routes'
 import { isPlaceholderImage } from '@/lib/site/images'
-import { categoryHue, categoryLabel, partHue } from '@/lib/site/labels'
+import { categoryHue, categoryLabel } from '@/lib/site/labels'
 import { sessionTitle, type LogSession } from '@/lib/site/session-log'
 
 export type SessionDetail = {
@@ -137,7 +137,7 @@ export default function SessionDetailView({
           <div>
             <dt>{copy.part}</dt>
             <dd>
-              <Chip hue={partHue(session.partName)}>{session.partName}</Chip>
+              <Chip hue="outline">{session.partName}</Chip>
             </dd>
           </div>
         )}

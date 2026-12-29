@@ -168,13 +168,14 @@
   }
 
   .hero-meta li {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+    text-align: center;
   }
 
   .hero-meta li::before {
     content: '';
+    display: inline-block;
+    margin-inline-end: 0.5rem;
+    vertical-align: middle;
     width: 0.375rem;
     height: 0.375rem;
     border-radius: 9999px;
@@ -200,6 +201,32 @@
     border-radius: 9999px;
     background-color: rgb(255 255 255 / 0.12);
     vertical-align: middle;
+  }
+
+  /* 헤더에서 유일하게 채운 버튼과, 모바일 메뉴 끝에 오는 같은 링크. */
+  .site-nav-cta,
+  .mobile-menu-cta {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background-color: var(--s-on-stage);
+    color: var(--s-stage);
+    font-weight: 600;
+  }
+
+  .site-nav-cta {
+    margin-inline: 0.25rem;
+    padding-inline: 1rem;
+    font-size: 0.9375rem;
+  }
+
+  .mobile-menu-cta {
+    margin-top: 2rem;
+    width: 100%;
+    min-height: 3.5rem;
+    font-size: 1.125rem;
   }
 
   .hero-cue {
@@ -311,5 +338,12 @@
   to {
     opacity: 0.35;
     transform: translateX(42vw);
+  }
+}
+
+@media (hover: hover) {
+  .site-nav-cta:hover,
+  .mobile-menu-cta:hover {
+    background-color: #ffffff;
   }
 }

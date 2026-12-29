@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from '../helpers/test'
 import { readSeededData } from '../helpers/read-seeded-data'
 import { ADMIN_STORAGE_STATE } from '../setup/constants'
 import { openDeleteModalAndConfirm, setHiddenInputValue } from './helpers'
@@ -33,7 +33,7 @@ test.describe('public generation pages after admin edits', () => {
     await expect(
       page.getByRole('heading', {
         level: 1,
-        name: `${seededData.secondGenerationName} Sessions`,
+        name: `${seededData.secondGenerationName} Cohort Sessions`,
       })
     ).toBeVisible()
     await expect(page.getByRole('heading', { name: sessionName })).toHaveCount(

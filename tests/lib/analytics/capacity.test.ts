@@ -1,13 +1,9 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const testDb = vi.hoisted((): { current: unknown } => ({ current: null }))
-vi.mock('@/db', () => ({
-  get db() {
-    return testDb.current
-  },
-}))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
-import { createAnalyticsTestDb } from '@/tests/helpers/analytics-test-db'
+import { getTestDb } from '@/tests/helpers/d1-test-db'
 import { createStorageGauge } from '@/lib/server/analytics/collect/capacity'
 
 const START = new Date('2026-10-14T05:00:00Z')
@@ -17,7 +13,8 @@ const minutesLater = (minutes: number) =>
 describe('createStorageGauge', () => {
   let bytes = 0
   const measure = vi.fn(async () => bytes)
-  const gauge = () => createStorageGauge({ limit: 1_000, measure })
+  const droppedAt = vi.fn<() => Promise<number | null>>(async () => null)
+  const gauge = () => createStorageGauge({ limit: 1_000, measure, droppedAt })
 
   beforeEach(() => {
     bytes = 0
@@ -25,14 +22,12 @@ describe('createStorageGauge', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
   })
 
-  it('measures the real tables by default', async () => {
-    const { db } = await createAnalyticsTestDb()
-    testDb.current = db
-    await expect(createStorageGauge({ limit: 1 }).isFull(START)).resolves.toBe(
-      true
-    )
+  it('measures the real database by default', async () => {
     await expect(
-      createStorageGauge({ limit: 1024 ** 3 }).isFull(START)
+      createStorageGauge({ limit: 1, droppedAt }).isFull(START)
+    ).resolves.toBe(true)
+    await expect(
+      createStorageGauge({ limit: 1024 ** 3, droppedAt }).isFull(START)
     ).resolves.toBe(false)
   })
 
@@ -56,7 +51,7 @@ describe('createStorageGauge', () => {
     bytes = 799
     await expect(storage.notice(START)).resolves.toBeNull()
 
-    storage.noteDropped(minutesLater(1))
+    droppedAt.mockResolvedValue(minutesLater(1).getTime())
     await expect(storage.notice(minutesLater(2))).resolves.toBe('dropped')
     await expect(storage.notice(minutesLater(24 * 60 + 2))).resolves.toBeNull()
 

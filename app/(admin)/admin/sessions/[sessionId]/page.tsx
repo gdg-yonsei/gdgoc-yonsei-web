@@ -1,5 +1,5 @@
 import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
-import Image from 'next/image'
+import SiteImage from '@/app/components/site-image'
 import Link from 'next/link'
 import { getAuthSession } from '@/auth'
 import { redirect } from 'next/navigation'
@@ -336,28 +336,24 @@ export default async function SessionPage({
       >
         <div className={'mx-auto flex w-full max-w-lg flex-col py-2'}>
           <div className={'admin-field-label'}>{t.mainImage}</div>
-          <Image
+          <SiteImage
             src={sessionData.mainImage}
             alt={sessionData.mainImage}
             width={600}
             height={400}
             className={'w-full'}
-            placeholder={'blur'}
-            blurDataURL={'/default-image.png'}
           />
         </div>
         <div className={'mx-auto flex w-full max-w-lg flex-col py-2'}>
           <div className={'admin-field-label'}>{t.contentImages}</div>
           {sessionData.images.map((image, index) => (
-            <Image
+            <SiteImage
               key={index}
               src={image}
               alt={image}
               width={600}
               height={400}
               className={'w-full'}
-              placeholder={'blur'}
-              blurDataURL={'/default-image.png'}
             />
           ))}
         </div>

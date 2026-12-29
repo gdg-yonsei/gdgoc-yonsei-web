@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/test'
 import { MEMBER_STORAGE_STATE } from './setup/constants'
 
 test.use({ storageState: MEMBER_STORAGE_STATE })

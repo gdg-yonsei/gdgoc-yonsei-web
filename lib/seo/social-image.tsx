@@ -1,10 +1,12 @@
-// sharp·satori는 이미지 요청 시에만 불러온다. 원본 버전으로 캐시 키를 바꾼다.
+// 1200×630 공유 카드를 그린다. 원본 버전으로 캐시 키를 바꾼다. SVG 배치와 PNG 변환은 next/og가, 사진 축소와
+// JPEG 인코딩은 Cloudflare Images 바인딩이 한다(Worker에서는 sharp가 돌지 않는다).
 import 'server-only'
 
-import { readFile } from 'node:fs/promises'
-import { extname, resolve, sep } from 'node:path'
+import { env } from 'cloudflare:workers'
 import { cacheLife } from 'next/cache'
-import sharp from 'sharp'
+import { ImageResponse } from 'next/og'
+// Satori가 woff2를 읽지 못해 Pretendard woff 서브셋을 보관한다(라이선스: lib/seo/fonts/LICENSE.txt).
+import pretendardBold from '@/lib/seo/fonts/Pretendard-Bold.subset.woff?inline'
 import { layoutSocialTitle } from '@/lib/seo/social-image-title'
 import {
   BRACKET_VIEWBOX,
@@ -21,8 +23,6 @@ import {
 } from '@/lib/seo/social-image-config'
 
 const MAX_SOURCE_IMAGE_BYTES = 10 * 1024 * 1024
-// 파일은 작아도 픽셀 수가 큰 이미지는 디코딩 메모리를 크게 쓴다. next.config의 imgOptMaxInputPixels와 같은 값이다.
-const MAX_SOURCE_IMAGE_PIXELS = 64_000_000
 const ALLOWED_SOURCE_IMAGE_TYPES = new Set([
   'image/avif',
   'image/gif',
@@ -35,76 +35,32 @@ const RESIZABLE_IMAGE_HOSTS = new Set([
   'dev.image.gdgyonsei.moveto.kr',
 ])
 const SOCIAL_IMAGE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+const JPEG = { format: 'image/jpeg', quality: 82 } as const
 
-// Satori가 woff2를 읽지 못해 Pretendard woff 서브셋을 보관한다(라이선스: lib/seo/fonts/LICENSE.txt).
-async function loadPretendardBold(): Promise<ArrayBuffer> {
-  const font = await readFile(
-    resolve(process.cwd(), 'lib/seo/fonts/Pretendard-Bold.subset.woff')
+/** `data:` 주소로 번들에 든 글꼴을 푼다. Worker에는 읽을 파일 시스템이 없다. */
+function loadPretendardBold(): ArrayBuffer {
+  const base64 = pretendardBold.slice(pretendardBold.indexOf(',') + 1)
+  return Uint8Array.from(Buffer.from(base64, 'base64')).buffer
+}
+
+type SourceImage = { bytes: Uint8Array<ArrayBuffer>; contentType: string }
+
+function toDataUrl({ bytes, contentType }: SourceImage): string {
+  return `data:${contentType};base64,${Buffer.from(bytes).toString('base64')}`
+}
+
+function toStream(bytes: Uint8Array<ArrayBuffer>): ReadableStream<Uint8Array> {
+  return new Blob([bytes]).stream()
+}
+
+function isResizable(source: URL): boolean {
+  return (
+    source.protocol === 'https:' &&
+    !source.username &&
+    !source.password &&
+    (!source.port || source.port === '443') &&
+    RESIZABLE_IMAGE_HOSTS.has(source.hostname)
   )
-  return font.buffer.slice(font.byteOffset, font.byteOffset + font.byteLength)
-}
-
-const LOCAL_IMAGE_CONTENT_TYPES: Record<string, string> = {
-  '.avif': 'image/avif',
-  '.gif': 'image/gif',
-  '.jpeg': 'image/jpeg',
-  '.jpg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-}
-
-function toDataUrl(
-  bytes: ArrayBuffer | Uint8Array,
-  contentType: string
-): string {
-  const byteView = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
-  return `data:${contentType};base64,${Buffer.from(byteView).toString('base64')}`
-}
-
-function cloudflareSocialImageUrl(source: URL): URL | null {
-  if (
-    source.protocol !== 'https:' ||
-    source.username ||
-    source.password ||
-    (source.port && source.port !== '443') ||
-    !RESIZABLE_IMAGE_HOSTS.has(source.hostname)
-  ) {
-    return null
-  }
-
-  if (source.pathname.startsWith('/cdn-cgi/image/')) {
-    return source
-  }
-
-  const transformed = new URL(source)
-  transformed.pathname =
-    '/cdn-cgi/image/width=1200,height=630,fit=cover,quality=82,format=jpeg' +
-    source.pathname
-  return transformed
-}
-
-async function readLocalImage(source: string): Promise<string | null> {
-  const pathname = decodeURIComponent(
-    new URL(source, 'https://local.invalid').pathname
-  )
-  const publicRoot = resolve(process.cwd(), 'public')
-  const filePath = resolve(publicRoot, pathname.replace(/^\/+/, ''))
-
-  if (!filePath.startsWith(`${publicRoot}${sep}`)) {
-    return null
-  }
-
-  const contentType = LOCAL_IMAGE_CONTENT_TYPES[extname(filePath).toLowerCase()]
-  if (!contentType) {
-    return null
-  }
-
-  const bytes = await readFile(filePath)
-  if (bytes.byteLength > MAX_SOURCE_IMAGE_BYTES) {
-    return null
-  }
-
-  return toDataUrl(bytes, contentType)
 }
 
 /**
@@ -114,7 +70,7 @@ async function readLocalImage(source: string): Promise<string | null> {
 async function readBodyWithinLimit(
   response: Response,
   maxBytes: number
-): Promise<Uint8Array | null> {
+): Promise<Uint8Array<ArrayBuffer> | null> {
   const reader = response.body?.getReader()
   if (!reader) {
     return null
@@ -125,7 +81,7 @@ async function readBodyWithinLimit(
   for (;;) {
     const { done, value } = await reader.read()
     if (done) {
-      return Buffer.concat(chunks, total)
+      return Uint8Array.from(Buffer.concat(chunks, total))
     }
 
     total += value.byteLength
@@ -137,65 +93,71 @@ async function readBodyWithinLimit(
   }
 }
 
+/** 허용한 형식과 크기의 이미지 응답만 메모리로 읽는다. */
+async function readImageResponse(
+  response: Response
+): Promise<SourceImage | null> {
+  const contentType = response.headers.get('content-type')?.split(';')[0]
+  const contentLength = Number(response.headers.get('content-length') || 0)
+  if (
+    !response.ok ||
+    !contentType ||
+    !ALLOWED_SOURCE_IMAGE_TYPES.has(contentType) ||
+    contentLength > MAX_SOURCE_IMAGE_BYTES
+  ) {
+    await response.body?.cancel()
+    return null
+  }
+
+  const bytes = await readBodyWithinLimit(response, MAX_SOURCE_IMAGE_BYTES)
+  return bytes && { bytes, contentType }
+}
+
+/** `public/`의 파일. 정적 자산 바인딩은 그 밖의 경로를 주지 않는다. */
+async function readLocalImage(source: string): Promise<string | null> {
+  const response = await env.ASSETS.fetch(
+    new URL(source, 'https://assets.local').href
+  )
+  const image = await readImageResponse(response)
+  return image && toDataUrl(image)
+}
+
 async function fetchRemoteImage(source: string): Promise<string | null> {
   const sourceUrl = new URL(source)
-  const transformedUrl = cloudflareSocialImageUrl(sourceUrl)
-  if (!transformedUrl) {
+  if (!isResizable(sourceUrl)) {
     return null
   }
 
-  const fetchImage = async (imageUrl: URL) => {
-    // 결과는 바깥의 'use cache: remote'가 캐시한다. force-cache를 쓰면 Next가 응답 전체를 따로 버퍼링해
-    // 저장하므로 아래 크기 상한이 메모리를 지켜 주지 못한다.
-    const response = await fetch(imageUrl, {
-      cache: 'no-store',
-      redirect: 'manual',
-      signal: AbortSignal.timeout(8_000),
-    })
+  // 결과는 바깥의 'use cache: remote'가 캐시한다. force-cache를 쓰면 응답 전체를 따로 버퍼링해 저장하므로
+  // 아래 크기 상한이 메모리를 지켜 주지 못한다.
+  const fetchImage = async (cf?: { image: Record<string, unknown> }) =>
+    readImageResponse(
+      await fetch(sourceUrl, {
+        cache: 'no-store',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(8_000),
+        ...(cf && { cf }),
+      })
+    )
 
-    const contentType = response.headers.get('content-type')?.split(';')[0]
-    const contentLength = Number(response.headers.get('content-length') || 0)
-    if (
-      !response.ok ||
-      !contentType ||
-      !ALLOWED_SOURCE_IMAGE_TYPES.has(contentType) ||
-      contentLength > MAX_SOURCE_IMAGE_BYTES
-    ) {
-      await response.body?.cancel()
-      return null
-    }
-
-    const bytes = await readBodyWithinLimit(response, MAX_SOURCE_IMAGE_BYTES)
-    return bytes && { bytes, contentType }
-  }
-
-  const transformedImage = await fetchImage(transformedUrl)
+  const transformedImage = await fetchImage({
+    image: { ...SOCIAL_IMAGE_SIZE, fit: 'cover', quality: 82, format: 'jpeg' },
+  })
   if (transformedImage) {
-    return toDataUrl(transformedImage.bytes, transformedImage.contentType)
+    return toDataUrl(transformedImage)
   }
 
-  // Image Resizing을 쓸 수 없으면 허용 목록 원본만 받아 로컬에서 축소해 Satori SVG 크기를 제한한다.
-  if (transformedUrl.href === sourceUrl.href) {
-    return null
-  }
-
-  const originalImage = await fetchImage(sourceUrl)
+  // 변환에 실패하면 원본을 받아 바인딩으로 축소해 Satori SVG 크기를 제한한다.
+  const originalImage = await fetchImage()
   if (!originalImage) {
     return null
   }
 
-  const resizedImage = await sharp(originalImage.bytes, {
-    limitInputPixels: MAX_SOURCE_IMAGE_PIXELS,
-  })
-    .resize(SOCIAL_IMAGE_SIZE.width, SOCIAL_IMAGE_SIZE.height, {
-      fit: 'cover',
-      position: 'centre',
-      withoutEnlargement: false,
-    })
-    .jpeg({ quality: 82, progressive: true, mozjpeg: true })
-    .toBuffer()
-
-  return toDataUrl(resizedImage, 'image/jpeg')
+  const resized = await env.IMAGES.input(toStream(originalImage.bytes))
+    .transform({ ...SOCIAL_IMAGE_SIZE, fit: 'cover' })
+    .output({ ...JPEG, anim: false })
+  const image = await readImageResponse(resized.response())
+  return image && toDataUrl(image)
 }
 
 async function loadRepresentativeImage(
@@ -306,8 +268,7 @@ function HalftoneBrackets() {
   )
 }
 
-// Cache Components 이미지 라우트의 비캐시 IO는 500을 내므로 파일·네트워크 작업을 이 캐시에 둔다.
-// JPEG 내용 캐시의 version은 원본 행이 바뀔 때 갱신된다.
+// 파일·네트워크 작업과 그리기를 모두 이 캐시에 둔다. JPEG 내용 캐시의 version은 원본 행이 바뀔 때 갱신된다.
 async function renderSocialImageJpeg(
   content: SocialImageContent
 ): Promise<Uint8Array> {
@@ -315,15 +276,12 @@ async function renderSocialImageJpeg(
 
   cacheLife(publicCachePolicy.projectDetail)
 
-  const [representativeImage, font] = await Promise.all([
-    loadRepresentativeImage(content.representativeImage),
-    loadPretendardBold(),
-  ])
+  const representativeImage = await loadRepresentativeImage(
+    content.representativeImage
+  )
   const title = layoutSocialTitle(content.title, content.locale)
 
-  // Satori 초기 import의 레이아웃 엔진 IO도 캐시 안에서 실행해야 이미지 요청의 500을 피한다.
-  const { default: satori } = await import('satori')
-  const svg = await satori(
+  const png = new ImageResponse(
     <div
       lang={content.locale}
       style={{
@@ -456,7 +414,7 @@ async function renderSocialImageJpeg(
       fonts: [
         {
           name: 'Pretendard',
-          data: font,
+          data: loadPretendardBold(),
           weight: 700,
           style: 'normal',
         },
@@ -464,11 +422,8 @@ async function renderSocialImageJpeg(
     }
   )
 
-  const jpeg = await sharp(Buffer.from(svg))
-    .jpeg({ quality: 82, progressive: true, mozjpeg: true })
-    .toBuffer()
-
-  return new Uint8Array(jpeg)
+  const jpeg = await env.IMAGES.input(png.body!).output(JPEG)
+  return new Uint8Array(await jpeg.response().arrayBuffer())
 }
 
 // 버전이 든 URL이라 1년 캐시한다. 없는 항목은 라우트가 404로 답해 여기까지 오지 않는다.

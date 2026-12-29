@@ -31,12 +31,23 @@ function FooterColumn({
   )
 }
 
-const External = () => (
-  <ArrowUpRightIcon
-    aria-hidden="true"
-    className="text-on-stage-muted size-3.5"
-  />
-)
+/** 화살표를 마지막 단어와 묶어, 링크가 두 줄이 되어도 글 바로 뒤에 붙인다. */
+function ExternalLabel({ children }: { children: string }) {
+  const lastWord = children.lastIndexOf(' ') + 1
+
+  return (
+    <span>
+      {children.slice(0, lastWord)}
+      <span className="whitespace-nowrap">
+        {children.slice(lastWord)}
+        <ArrowUpRightIcon
+          aria-hidden="true"
+          className="text-on-stage-muted ml-1.5 inline size-3.5 align-[-0.125em]"
+        />
+      </span>
+    </span>
+  )
+}
 
 /** 화면 아래 푸터 링크는 prefetch하지 않아 불필요한 요청을 줄인다. */
 export default function Footer({ lang }: { lang: Locale }) {
@@ -103,7 +114,7 @@ export default function Footer({ lang }: { lang: Locale }) {
                 aria-label="GDGoC Yonsei Instagram"
                 className="site-footer-link"
               >
-                Instagram <External />
+                <ExternalLabel>Instagram</ExternalLabel>
               </a>
             </li>
             <li>
@@ -114,7 +125,7 @@ export default function Footer({ lang }: { lang: Locale }) {
                 aria-label="GDGoC Yonsei LinkedIn"
                 className="site-footer-link"
               >
-                LinkedIn <External />
+                <ExternalLabel>LinkedIn</ExternalLabel>
               </a>
             </li>
             <li>
@@ -134,7 +145,7 @@ export default function Footer({ lang }: { lang: Locale }) {
                 rel="noreferrer noopener"
                 className="site-footer-link"
               >
-                {copy.chapterPage} <External />
+                <ExternalLabel>{copy.chapterPage}</ExternalLabel>
               </a>
             </li>
           </FooterColumn>
@@ -164,7 +175,7 @@ export default function Footer({ lang }: { lang: Locale }) {
                 rel="noreferrer noopener"
                 className="site-footer-link"
               >
-                {copy.source} <External />
+                <ExternalLabel>{copy.source}</ExternalLabel>
               </a>
             </li>
             <li>
@@ -182,7 +193,7 @@ export default function Footer({ lang }: { lang: Locale }) {
           GDGoC Yonsei
         </p>
         <div className="font-code text-on-stage-muted flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-white/10 pt-6 text-xs">
-          <p>© {COPYRIGHT_YEAR} GDG on Campus Yonsei. All rights reserved.</p>
+          <p>© {COPYRIGHT_YEAR} GDGoC Yonsei. All rights reserved.</p>
           <SeoulClock label={copy.clockLabel} />
           <Suspense
             fallback={

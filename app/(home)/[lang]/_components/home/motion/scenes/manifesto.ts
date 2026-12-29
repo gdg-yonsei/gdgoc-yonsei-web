@@ -1,19 +1,7 @@
-import {
-  animate,
-  createAnimatable,
-  onScroll,
-  splitText,
-  spring,
-  stagger,
-  steps,
-  svg,
-  utils,
-} from 'animejs'
+import { animate, createAnimatable, onScroll, stagger } from 'animejs'
 import { bandFrame, wordIndexAt } from '@/lib/motion/cursor'
-import { SPRINGS } from '@/lib/motion/springs'
 import { arrival } from '../arrival'
 import type { Scene } from '../scene'
-import { sceneTimeline } from '../timeline'
 
 const HUES = ['blue', 'red', 'yellow', 'green'] as const
 
@@ -32,8 +20,8 @@ function measureWords(statement: HTMLElement, words: HTMLElement[]) {
   })
 }
 
-/** 단어마다 `< >` 띠를 옮기며, 기술 기둥의 꺾쇠·중괄호 변형은 숨은 윤곽선을 쓴다. */
-const manifesto: Scene = ({ root, scope, matches, belowFold }) => {
+/** 단어마다 `< >` 띠를 옮기고, 그 아래 블록은 조용히 올라온다. */
+const manifesto: Scene = ({ root, belowFold }) => {
   const cleanups: Array<() => void> = []
   const statement = root.querySelector<HTMLElement>('.manifesto-statement')
   const words = [...root.querySelectorAll<HTMLElement>('.manifesto-word')]
@@ -109,117 +97,27 @@ const manifesto: Scene = ({ root, scope, matches, belowFold }) => {
   }
 
   // 장면이 준비될 때 아직 화면 아래에 있던 블록에만 등장 연출을 준다.
-  {
-    const lede = root.querySelector<HTMLElement>('.manifesto-lede')
-    if (lede && belowFold(lede)) {
-      const split = splitText(lede, { lines: { wrap: 'clip' } })
-      // anime.js는 split의 줄 목록을 any[]로 둔다. 실제로는 줄마다 감싼 요소다.
-      split.addEffect(({ lines }: { lines: HTMLElement[] }) =>
-        animate(lines, {
-          y: ['100%', '0%'],
-          duration: 900,
-          ease: 'out(4)',
-          delay: stagger(70),
-          autoplay: arrival(lede, '88% top'),
-        }).init()
-      )
-      cleanups.push(() => split.revert())
-    }
-
-    const aside = root.querySelector<HTMLElement>('.manifesto-aside')
-    if (aside && belowFold(aside)) {
-      animate(aside, {
-        y: [40, 0],
-        opacity: [0, 1],
-        duration: 900,
-        delay: 150,
-        ease: 'out(3)',
-        autoplay: arrival(aside, '88% top'),
-      })
-    }
-
-    const pillars = root.querySelector<HTMLElement>('.pillars')
-    if (pillars && belowFold(pillars)) {
-      const cards = [...pillars.querySelectorAll<HTMLElement>('.pillar')]
-      const circles = pillars.querySelectorAll('.pillar-glyph circle')
-      const chevrons = svg.createDrawable(
-        pillars.querySelectorAll('.glyph-stroke-blue, .glyph-stroke-green')
-      )
-      const bars = pillars.querySelectorAll<SVGElement>('.glyph-bar')
-      utils.set(bars, { transformOrigin: '50% 100%' })
-
-      sceneTimeline({
-        autoplay: arrival(pillars, '85% top'),
-      })
-        .add(
-          cards,
-          {
-            y: [56, 0],
-            opacity: [0, 1],
-            rotate: { from: stagger([-2, 2]), to: 0 },
-            duration: 900,
-            ease: 'out(3)',
-            delay: stagger(110),
-          },
-          0
-        )
-        .add(
-          circles,
-          { scale: [0, 1], ease: spring(SPRINGS.snap), delay: stagger(80) },
-          260
-        )
-        .add(
-          chevrons,
-          {
-            draw: ['0 0', '0 1'],
-            duration: 700,
-            ease: 'inOut(3)',
-            delay: stagger(120),
-          },
-          360
-        )
-        .add(
-          '.glyph-caret',
-          { opacity: [0, 1, 0, 1], duration: 900, ease: steps(1) },
-          720
-        )
-        .add(
-          bars,
-          { scaleY: [0.1, 1], ease: spring(SPRINGS.snap), delay: stagger(90) },
-          460
-        )
-        .init()
-    }
+  const aside = root.querySelector<HTMLElement>('.manifesto-aside')
+  if (aside && belowFold(aside)) {
+    animate(aside, {
+      y: [40, 0],
+      opacity: [0, 1],
+      duration: 900,
+      delay: 150,
+      ease: 'out(3)',
+      autoplay: arrival(aside, '88% top'),
+    })
   }
 
-  const tech = root
-    .querySelector('.pillar-glyph .glyph-stroke-blue')
-    ?.closest('.pillar')
-  if (matches.fine && tech) {
-    const strokes = [
-      [tech.querySelector('.glyph-stroke-blue'), 'left'],
-      [tech.querySelector('.glyph-stroke-green'), 'right'],
-    ] as const
-    scope.add('braces', (open: boolean) => {
-      for (const [stroke, side] of strokes) {
-        const target = tech.querySelector(
-          `[data-morph="${open ? 'brace' : 'chevron'}-${side}"]`
-        )
-        if (!stroke || !target) continue
-        animate(stroke, {
-          d: svg.morphTo(target),
-          duration: 460,
-          ease: 'out(3)',
-        })
-      }
-    })
-    const open = () => void scope.methods.braces?.(true)
-    const close = () => void scope.methods.braces?.(false)
-    tech.addEventListener('pointerenter', open)
-    tech.addEventListener('pointerleave', close)
-    cleanups.push(() => {
-      tech.removeEventListener('pointerenter', open)
-      tech.removeEventListener('pointerleave', close)
+  const facts = root.querySelector<HTMLElement>('.facts')
+  if (facts && belowFold(facts)) {
+    animate(facts.querySelectorAll('.fact'), {
+      y: [40, 0],
+      opacity: [0, 1],
+      duration: 900,
+      delay: stagger(110),
+      ease: 'out(3)',
+      autoplay: arrival(facts, '88% top'),
     })
   }
 

@@ -17,7 +17,7 @@ import {
   type QueryPageRow,
   type SearchMetrics,
 } from '@/lib/analytics/seo'
-import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
+import { createRateLimiter } from '@/lib/server/rate-limit'
 import { aggregateSessions } from '@/lib/server/analytics/queries/sessions'
 import {
   AnalyticsBusyError,
@@ -81,7 +81,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
  */
 export const SEARCH_READS_PER_MINUTE = 30
 
-const searchReadLimiter = createMemoryRateLimiter({
+const searchReadLimiter = createRateLimiter('search-console', {
   limit: SEARCH_READS_PER_MINUTE,
   windowMs: 60_000,
 })
@@ -170,7 +170,7 @@ async function runSearchRead<T>(
   const authorization = authorize(actor, 'get', 'analyticsPage')
   if (!authorization.ok) return authorization
   if (!getSearchConsoleEnv()) return ok({ configured: false })
-  if (!searchReadLimiter.consume(actor.userId, 1)) {
+  if (!(await searchReadLimiter.consume(actor.userId, 1))) {
     return fail(
       'RATE_LIMITED',
       'Too many Search Console requests. Try again in a minute.'

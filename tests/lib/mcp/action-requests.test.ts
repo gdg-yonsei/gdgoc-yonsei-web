@@ -1,4 +1,5 @@
-/** MCP의 승인·역할 변경·삭제가 요청으로만 남고, 웹에서 확정해야 한 번 실행되는지 메모리 Postgres로 확인한다. */
+// @vitest-environment node
+/** MCP의 승인·역할 변경·삭제가 요청으로만 남고, 웹에서 확정해야 한 번 실행되는지 메모리 D1로 확인한다. */
 import { and, eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -10,9 +11,13 @@ import { parts } from '@/db/schema/parts'
 import { sessions } from '@/db/schema/sessions'
 import { users, type Role } from '@/db/schema/users'
 import { usersToParts } from '@/db/schema/users-to-parts'
-import { getGymsTestDb } from '@/tests/helpers/gyms-test-db'
+import {
+  getTestDb,
+  interleave,
+  takePendingInterleave,
+} from '@/tests/helpers/d1-test-db'
 
-vi.mock('@/db', async () => ({ db: (await getGymsTestDb()).db }))
+vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 // 캐시 무효화는 Next 요청 안에서만 돈다. 여기서는 DB 결과만 본다.
 vi.mock('next/cache', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/cache')>()),
@@ -42,7 +47,7 @@ const tool = (name: string) =>
   ALL_TOOLS.find((candidate) => candidate.name === name)!
 
 async function addUser(role: Role, name = 'Test user') {
-  const { db } = await getGymsTestDb()
+  const { db } = await getTestDb()
   const [user] = await db
     .insert(users)
     .values({ name, email: `${crypto.randomUUID()}@example.com`, role })
@@ -51,7 +56,7 @@ async function addUser(role: Role, name = 'Test user') {
 }
 
 async function roleOf(userId: string) {
-  const { db } = await getGymsTestDb()
+  const { db } = await getTestDb()
   const [user] = await db
     .select({ role: users.role })
     .from(users)
@@ -123,7 +128,7 @@ async function callTool(actor: Actor, name: string, args: object) {
 }
 
 async function requestsOf(userId: string) {
-  const { db } = await getGymsTestDb()
+  const { db } = await getTestDb()
   return db
     .select()
     .from(mcpActionRequest)
@@ -131,7 +136,7 @@ async function requestsOf(userId: string) {
 }
 
 async function auditOf(userId: string) {
-  const { db } = await getGymsTestDb()
+  const { db } = await getTestDb()
   return db
     .select()
     .from(mcpAuditLog)
@@ -171,7 +176,7 @@ async function confirm(actor: Actor, requestId: string) {
 }
 
 beforeAll(async () => {
-  const { db } = await getGymsTestDb()
+  const { db } = await getTestDb()
   await db.insert(oauthClient).values({
     clientId: CLIENT_ID,
     name: 'Claude',
@@ -180,8 +185,9 @@ beforeAll(async () => {
 }, 60_000)
 
 beforeEach(async () => {
-  const { client } = await getGymsTestDb()
-  await client.exec('TRUNCATE mcp_action_request, mcp_audit_log')
+  const { db } = await getTestDb()
+  await db.delete(mcpActionRequest)
+  await db.delete(mcpAuditLog)
 })
 
 describe('calling an approval, role or delete tool through MCP', () => {
@@ -236,7 +242,7 @@ describe('calling an approval, role or delete tool through MCP', () => {
   })
 
   it('does not delete through MCP either', async () => {
-    const { db } = await getGymsTestDb()
+    const { db } = await getTestDb()
     const lead = await addUser('LEAD')
     const [generation] = await db
       .insert(generations)
@@ -351,8 +357,23 @@ describe('calling an approval, role or delete tool through MCP', () => {
     ).resolves.toMatchObject({ ok: true })
   })
 
+  it('returns the request that the same call stored just before this one', async () => {
+    const lead = await addUser('LEAD')
+    const pending = await addUser('UNVERIFIED')
+    let competing = ''
+    interleave(/insert into "mcp_action_request"/, async () => {
+      competing = await requestApproval(lead, pending)
+    })
+
+    const mine = await requestApproval(lead, pending)
+
+    expect(takePendingInterleave()).toBe(false)
+    expect(mine).toBe(competing)
+    expect(await requestsOf(lead.id)).toHaveLength(1)
+  })
+
   it('deletes requests older than 30 days when a new one is made', async () => {
-    const { db } = await getGymsTestDb()
+    const { db } = await getTestDb()
     const lead = await addUser('LEAD')
     const pending = await addUser('UNVERIFIED')
     const day = 24 * HOUR_MS
@@ -413,7 +434,7 @@ describe('confirming a request on the website', () => {
   })
 
   it("does not confirm another member's, an expired, a rejected or an unknown request", async () => {
-    const { db } = await getGymsTestDb()
+    const { db } = await getTestDb()
     const lead = await addUser('LEAD')
     const otherLead = await addUser('LEAD')
     const pending = await addUser('UNVERIFIED')
@@ -455,7 +476,7 @@ describe('confirming a request on the website', () => {
   })
 
   it('fails when the member lost the permission after asking', async () => {
-    const { db } = await getGymsTestDb()
+    const { db } = await getTestDb()
     const lead = await addUser('LEAD')
     const pending = await addUser('UNVERIFIED')
     const requestId = await requestApproval(lead, pending)
@@ -493,7 +514,7 @@ describe('confirming a request on the website', () => {
   })
 
   it('checks the stored input against the tool schema again', async () => {
-    const { db } = await getGymsTestDb()
+    const { db } = await getTestDb()
     const lead = await addUser('LEAD')
     const pending = await addUser('UNVERIFIED')
     const [request] = await db
@@ -515,7 +536,7 @@ describe('confirming a request on the website', () => {
 
 describe('the list of requests on the website', () => {
   it("shows the target's current database values, not what the request stored", async () => {
-    const { db } = await getGymsTestDb()
+    const { db } = await getTestDb()
     const lead = await addUser('LEAD')
     const otherLead = await addUser('LEAD')
     const pending = await addUser('UNVERIFIED', 'Name when asked')
@@ -566,7 +587,7 @@ describe('the list of requests on the website', () => {
 
   // 심어 둔 글을 따르는 AI가 삭제를 요청한 뒤, 확정 없이 되는 update_part로 이름을 무해하게 바꿀 수 있다.
   it('says that an AI tool edited the target and still shows what it is', async () => {
-    const { db } = await getGymsTestDb()
+    const { db } = await getTestDb()
     const lead = await addUser('LEAD')
     const [generation] = await db
       .insert(generations)
@@ -615,7 +636,7 @@ describe('the list of requests on the website', () => {
   })
 
   it('shows what tells two sessions with the same name apart', async () => {
-    const { db } = await getGymsTestDb()
+    const { db } = await getTestDb()
     const lead = await addUser('LEAD', 'Session author')
     const [generation] = await db
       .insert(generations)
@@ -660,7 +681,7 @@ describe('the list of requests on the website', () => {
   })
 
   it('does not delete a generation that got more parts after the page was opened', async () => {
-    const { db } = await getGymsTestDb()
+    const { db } = await getTestDb()
     const lead = await addUser('LEAD')
     const [generation] = await db
       .insert(generations)
@@ -688,7 +709,7 @@ describe('the list of requests on the website', () => {
 
   // 가입 대기자의 삭제를 확인하는 사이에 다른 LEAD가 그 사람을 승인했다.
   it('does not run when the target changed after the page was opened, and keeps the request', async () => {
-    const { db } = await getGymsTestDb()
+    const { db } = await getTestDb()
     const lead = await addUser('LEAD')
     const pending = await addUser('UNVERIFIED')
     const requested = await requestConfirmation(
@@ -719,7 +740,7 @@ describe('the list of requests on the website', () => {
   })
 
   it('marks a request whose target is gone and leaves out expired or decided ones', async () => {
-    const { db } = await getGymsTestDb()
+    const { db } = await getTestDb()
     const lead = await addUser('LEAD')
     const pending = await addUser('UNVERIFIED')
     const gone = await addUser('UNVERIFIED')
@@ -742,7 +763,7 @@ describe('the list of requests on the website', () => {
 
 describe('disconnecting an MCP client', () => {
   it('rejects the live requests that connection made', async () => {
-    const { db } = await getGymsTestDb()
+    const { db } = await getTestDb()
     const lead = await addUser('LEAD')
     const pending = await addUser('UNVERIFIED')
     const now = new Date()

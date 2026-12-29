@@ -3,8 +3,6 @@ import { cleanup } from '@testing-library/react'
 import React from 'react'
 import { afterEach, vi } from 'vitest'
 
-process.env.AUTH_DRIZZLE_URL ??=
-  'postgres://postgres:postgres@localhost:5432/test'
 process.env.BETTER_AUTH_SECRET ??= 'test-secret-at-least-32-characters-long'
 process.env.GITHUB_CLIENT_ID ??= 'test-github-client-id'
 process.env.GITHUB_CLIENT_SECRET ??= 'test-github-client-secret'
@@ -20,11 +18,9 @@ process.env.R2_SECRET_KEY ??= 'test-secret-key'
 process.env.R2_BUCKET_NAME ??= 'test-bucket'
 process.env.RESEND_API_KEY ??= 'test-resend-key'
 
-type NextImageMockProps = React.ImgHTMLAttributes<HTMLImageElement> & {
-  src: string | { src?: string }
-  blurDataURL?: string
+type SiteImageMockProps = React.ImgHTMLAttributes<HTMLImageElement> & {
   fill?: boolean
-  placeholder?: 'blur' | 'empty'
+  preload?: boolean
 }
 
 // after는 요청 밖에서 예외를 던지므로 테스트에서는 예약 작업을 즉시 실행한다.
@@ -35,23 +31,12 @@ vi.mock('next/server', async (importOriginal) => ({
   },
 }))
 
-vi.mock('next/image', () => ({
-  default: ({
-    src,
-    alt,
-    blurDataURL,
-    fill,
-    placeholder,
-    ...props
-  }: NextImageMockProps) => {
-    void blurDataURL
+// 화면 테스트는 어떤 이미지를 그렸는지만 본다. 변환 주소와 srcset은 site-image.test.tsx가 진짜로 검사한다.
+vi.mock('@/app/components/site-image', () => ({
+  default: ({ alt, fill, preload, ...props }: SiteImageMockProps) => {
     void fill
-    void placeholder
-    return React.createElement('img', {
-      src: typeof src === 'string' ? src : src?.src,
-      alt,
-      ...props,
-    })
+    void preload
+    return React.createElement('img', { alt, ...props })
   },
 }))
 
@@ -169,28 +154,32 @@ Object.defineProperty(globalThis, 'IntersectionObserver', {
   value: IntersectionObserverMock,
 })
 
-Object.defineProperty(globalThis.HTMLElement.prototype, 'scrollTo', {
-  writable: true,
-  value: vi.fn(),
-})
-
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
 })
 
-// jsdom lacks modal dialogs; mirror the browser's open attribute and close event.
-const dialogPrototype = (globalThis.HTMLDialogElement ?? globalThis.HTMLElement)
-  .prototype
+// DB 테스트는 node 환경에서 돌아 DOM이 없다(tests/helpers/d1-test-db.ts).
+if (globalThis.HTMLElement) {
+  Object.defineProperty(globalThis.HTMLElement.prototype, 'scrollTo', {
+    writable: true,
+    value: vi.fn(),
+  })
 
-if (typeof dialogPrototype.showModal !== 'function') {
-  dialogPrototype.showModal = function showModal(this: HTMLDialogElement) {
-    this.setAttribute('open', '')
-  }
-  dialogPrototype.show = dialogPrototype.showModal
-  dialogPrototype.close = function close(this: HTMLDialogElement) {
-    if (!this.hasAttribute('open')) return
-    this.removeAttribute('open')
-    this.dispatchEvent(new Event('close'))
+  // jsdom lacks modal dialogs; mirror the browser's open attribute and close event.
+  const dialogPrototype = (
+    globalThis.HTMLDialogElement ?? globalThis.HTMLElement
+  ).prototype
+
+  if (typeof dialogPrototype.showModal !== 'function') {
+    dialogPrototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    }
+    dialogPrototype.show = dialogPrototype.showModal
+    dialogPrototype.close = function close(this: HTMLDialogElement) {
+      if (!this.hasAttribute('open')) return
+      this.removeAttribute('open')
+      this.dispatchEvent(new Event('close'))
+    }
   }
 }

@@ -1,12 +1,12 @@
-// 동시 신청이 정원을 넘지 않도록 세션 행을 잠그는 트랜잭션에서 등록한다.
+// 동시 신청이 정원을 넘지 않도록 정원 확인과 등록을 한 문장으로 실행한다.
 import 'server-only'
 
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, gt, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { sessions } from '@/db/schema/sessions'
 import { userToSession } from '@/db/schema/user-to-session'
 import { runAfterResponse } from '@/lib/server/after-response'
-import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
+import { createRateLimiter } from '@/lib/server/rate-limit'
 import { logger } from '@/lib/server/logger'
 import { isUuid } from '@/lib/server/queries/public/uuid'
 import {
@@ -25,12 +25,9 @@ import { sessionWallClockNow } from '@/lib/format/datetime'
 import { sendNewParticipantEmail } from '@/lib/server/services/admin/sessions/notifications'
 import { NOT_FOUND } from '@/lib/server/services/admin/sessions/shared'
 
-class SessionFullError extends Error {}
-
 // 신청을 취소하면 곧바로 다시 신청할 수 있다. 같은 사람이 같은 세션에 신청과 취소를 되풀이해
 // 작성자 메일함을 채우지 못하도록, 작성자 알림은 사용자·세션 조합마다 하루에 한 번만 보낸다.
-// 운영이 단일 인스턴스라 메모리로 충분하다.
-const authorNotices = createMemoryRateLimiter({
+const authorNotices = createRateLimiter('author-notices', {
   limit: 1,
   windowMs: 24 * 60 * 60 * 1000,
 })
@@ -74,35 +71,30 @@ export async function registerForSession(
     return fail('CONFLICT', 'Already registered')
   }
 
-  // 세션 행을 잠가 동시 등록이 maxCapacity 를 초과하지 않도록 한다.
+  // 정원 확인과 등록이 한 문장이라 동시 등록이 maxCapacity를 넘기지 못한다.
   try {
-    await db.transaction(async (tx) => {
-      const locked = await tx
-        .select({ maxCapacity: sessions.maxCapacity })
-        .from(sessions)
-        .where(eq(sessions.id, sessionId))
-        .for('update')
-
-      const countRows = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(userToSession)
-        .where(eq(userToSession.sessionId, sessionId))
-
-      const maxCapacity = locked[0]?.maxCapacity ?? 0
-      const count = countRows[0]?.count ?? 0
-      if (maxCapacity <= count) {
-        throw new SessionFullError()
-      }
-
-      await tx.insert(userToSession).values({
-        userId: actor.userId,
-        sessionId: sessionId,
-      })
-    })
+    const registered = await db
+      .insert(userToSession)
+      .select(
+        db
+          .select({
+            userId: sql<string>`${actor.userId}`.as('user_id'),
+            sessionId: sessions.id,
+          })
+          .from(sessions)
+          .where(
+            and(
+              eq(sessions.id, sessionId),
+              gt(
+                sessions.maxCapacity,
+                sql`(select count(*) from ${userToSession} where ${userToSession.sessionId} = ${sessions.id})`
+              )
+            )
+          )
+      )
+      .returning({ userId: userToSession.userId })
+    if (registered.length === 0) return fail('CONFLICT', 'Session is full')
   } catch (e) {
-    if (e instanceof SessionFullError) {
-      return fail('CONFLICT', 'Session is full')
-    }
     logger.error('admin.sessions.register', e, {
       sessionId,
       userId: actor.userId,
@@ -110,11 +102,13 @@ export async function registerForSession(
     return fail('INTERNAL', 'Registration failed')
   }
 
-  // 알림 메일은 트랜잭션 커밋 뒤, 응답을 보낸 다음에 보낸다. 트랜잭션 안에서 외부
-  // API를 호출하면 메일 지연이 잠금을 붙잡고, 실패 시 등록까지 롤백되기 때문이다.
+  // 알림 메일은 등록을 저장하고 응답을 보낸 다음에 보낸다. 메일이 늦거나 실패해도 등록은 그대로다.
   // 받는 사람(작성자의 주소와 현재 역할)은 보내기 직전에 알림 쪽에서 다시 읽는다.
   const authorId = sessionData.authorId
-  if (authorId && authorNotices.consume(`${actor.userId}:${sessionId}`, 1)) {
+  if (
+    authorId &&
+    (await authorNotices.consume(`${actor.userId}:${sessionId}`, 1))
+  ) {
     runAfterResponse(
       'admin.sessions.register.email',
       () =>

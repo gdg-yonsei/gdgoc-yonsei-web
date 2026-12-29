@@ -8,6 +8,7 @@ import Join from '@/app/(home)/[lang]/_components/home/join'
 import LatestLog from '@/app/(home)/[lang]/_components/home/latest-log'
 import Manifesto from '@/app/(home)/[lang]/_components/home/manifesto'
 import Parts from '@/app/(home)/[lang]/_components/home/parts'
+import People from '@/app/(home)/[lang]/_components/home/people'
 import Programs from '@/app/(home)/[lang]/_components/home/programs'
 import type { Metadata } from 'next'
 import JsonLd from '@/app/components/json-ld'
@@ -64,10 +65,11 @@ export default async function HomePage() {
       />
       <div className="home-sheet">
         <Manifesto lang={lang} />
+        <FeaturedReleases lang={lang} />
         <Programs lang={lang} />
         <Parts lang={lang} />
         <LatestLog lang={lang} />
-        <FeaturedReleases lang={lang} />
+        <People lang={lang} />
       </div>
       <Join lang={lang} />
       <HomeMotion />

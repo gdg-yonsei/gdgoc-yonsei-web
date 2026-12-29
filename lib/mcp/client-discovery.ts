@@ -5,7 +5,7 @@ import type { ClientDiscovery } from '@better-auth/oauth-provider'
 import { eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { oauthConsent } from '@/db/schema/oauth'
-import { createMemoryRateLimiter } from '@/lib/server/analytics/collect/rate-limit'
+import { createRateLimiter } from '@/lib/server/rate-limit'
 import { getClientAddress } from '@/lib/server/client-address'
 
 const MINUTE_MS = 60_000
@@ -54,7 +54,7 @@ export function separateClientDiscovery(
   const approved = createDiscovery()
   const registered = createDiscovery()
   const unknown = createDiscovery()
-  const unknownPerAddress = createMemoryRateLimiter({
+  const unknownPerAddress = createRateLimiter('unknown-clients', {
     limit: UNKNOWN_PER_ADDRESS,
     windowMs: MINUTE_MS,
   })
@@ -65,7 +65,7 @@ export function separateClientDiscovery(
       if (!existing) {
         const headers = ctx.headers ?? ctx.request?.headers
         const address = (headers && getClientAddress(headers)) ?? 'unknown'
-        if (!unknownPerAddress.consume(address, 1)) {
+        if (!(await unknownPerAddress.consume(address, 1))) {
           throw new APIError('TOO_MANY_REQUESTS', {
             error: 'temporarily_unavailable',
             error_description: 'Too many new clients. Try again in a minute.',

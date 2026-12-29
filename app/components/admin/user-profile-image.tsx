@@ -1,4 +1,4 @@
-import Image from 'next/image'
+import SiteImage from '@/app/components/site-image'
 import { allowedUserImage, toPublicImageUrl } from '@/lib/image-url'
 
 const DEFAULT_PROFILE_IMAGE = '/default-user-profile.png'
@@ -24,14 +24,12 @@ export default function UserProfileImage({
       : toPublicImageUrl(src)
 
   return (
-    <Image
+    <SiteImage
       src={imageUrl}
       alt={alt}
       width={width}
       height={height}
       className={`${className} object-cover`}
-      placeholder={'blur'}
-      blurDataURL={DEFAULT_PROFILE_IMAGE}
     />
   )
 }

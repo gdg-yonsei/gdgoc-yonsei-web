@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/test'
 import { setAdminGenerationScope } from './admin-crud/helpers'
 import { readSeededData } from './helpers/read-seeded-data'
 import { ADMIN_STORAGE_STATE } from './setup/constants'

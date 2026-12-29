@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/test'
 import { UNVERIFIED_STORAGE_STATE } from './setup/constants'
 
 test.use({ storageState: UNVERIFIED_STORAGE_STATE })

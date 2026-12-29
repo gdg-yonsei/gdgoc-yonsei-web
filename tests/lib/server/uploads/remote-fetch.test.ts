@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  createPinnedLookup,
   fetchPublicImage,
   isPublicAddress,
 } from '@/lib/server/uploads/remote-fetch'
@@ -42,42 +41,6 @@ describe('isPublicAddress', () => {
     expect(isPublicAddress('93.184.216.34')).toBe(true)
     expect(isPublicAddress('2606:2800:220:1:248:1893:25c8:1946')).toBe(true)
     expect(isPublicAddress('2001:4860:4860::8888')).toBe(true)
-  })
-})
-
-describe('createPinnedLookup', () => {
-  const lookupWith = (
-    resolved: { address: string; family: 4 | 6 }[],
-    options: { all?: boolean; family?: number } = {}
-  ) =>
-    new Promise<unknown[]>((resolve) =>
-      createPinnedLookup(async () => resolved)(
-        'host.test',
-        options,
-        (...result: unknown[]) => resolve(result)
-      )
-    )
-
-  it('refuses to connect when any resolved address is not public', async () => {
-    const [error] = await lookupWith([
-      { address: '93.184.216.34', family: 4 },
-      { address: '10.0.0.5', family: 4 },
-    ])
-    expect(error).toMatchObject({ code: 'BLOCKED_URL' })
-  })
-
-  it('hands every public address to a connection that asks for all', async () => {
-    const resolved = [
-      { address: '93.184.216.34', family: 4 as const },
-      { address: '2606:2800:220:1:248:1893:25c8:1946', family: 6 as const },
-    ]
-    expect(await lookupWith(resolved, { all: true })).toEqual([null, resolved])
-    expect(await lookupWith(resolved)).toEqual([null, '93.184.216.34', 4])
-    expect(await lookupWith(resolved, { family: 6 })).toEqual([
-      null,
-      '2606:2800:220:1:248:1893:25c8:1946',
-      6,
-    ])
   })
 })
 

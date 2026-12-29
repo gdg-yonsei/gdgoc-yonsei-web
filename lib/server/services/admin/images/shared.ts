@@ -1,5 +1,8 @@
 import 'server-only'
 
+import { eq, sql, type SQL } from 'drizzle-orm'
+import type { projects } from '@/db/schema/projects'
+import type { sessions } from '@/db/schema/sessions'
 import { authorize, authorizeRole } from '@/lib/server/services/admin/authorize'
 import type { Actor, ServiceResult } from '@/lib/server/services/admin/types'
 import { isUploadedImageUrl } from '@/lib/server/storage/object-key'
@@ -104,13 +107,20 @@ type ImageColumns = {
 }
 
 /**
- * 저장을 준비하는 사이(새 이미지를 확인하고 복사한다) 행의 이미지가 바뀌었는지. 바뀌었으면 그대로 두려던
- * 이미지가 다른 사람의 저장으로 이미 지워졌을 수 있어, 저장하면 없는 이미지를 가리키게 된다.
+ * 행이 아직 있고 이미지가 읽었을 때 그대로인지 묻는 조건. 저장을 준비하는 사이(새 이미지를 확인하고 복사한다) 바뀌었으면
+ * 그대로 두려던 이미지가 다른 사람의 저장으로 이미 지워졌을 수 있어, 저장하면 없는 이미지를 가리키게 된다.
  */
-export function imagesChanged(read: ImageColumns, now: ImageColumns): boolean {
-  const list = ({ mainImage, images }: ImageColumns) =>
-    JSON.stringify([mainImage, images ?? []])
-  return list(read) !== list(now)
+export function imagesUnchanged(
+  table: typeof projects | typeof sessions,
+  id: string,
+  read: ImageColumns
+): SQL {
+  return sql`exists (
+    select 1 from ${table}
+    where ${eq(table.id, id)}
+      and ${table.mainImage} is ${read.mainImage ?? null}
+      and json(coalesce(${table.images}, '[]')) = json(${JSON.stringify(read.images ?? [])})
+  )`
 }
 
 export const IMAGES_CHANGED =

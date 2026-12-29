@@ -38,6 +38,7 @@ vi.mock('@/lib/server/uploads/remote-fetch', async (importOriginal) => ({
   fetchPublicImage: remote.fetchPublicImage,
 }))
 vi.mock('@/lib/server/env', () => ({
+  getR2BucketEnv: () => ({ R2_BUCKET_NAME: 'test-bucket' }),
   getImageEnv: () => ({ NEXT_PUBLIC_IMAGE_URL: 'https://cdn.example/' }),
 }))
 vi.mock('@/lib/server/env-core', async (importOriginal) => ({
