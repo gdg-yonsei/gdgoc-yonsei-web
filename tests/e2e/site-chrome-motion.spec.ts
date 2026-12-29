@@ -226,9 +226,17 @@ test.describe('chrome motion', () => {
 
     await page.getByRole('link', { name: 'GDGoC Yonsei home' }).first().click()
     await expect(page.locator('#hero-title')).toBeVisible()
-    await page.locator('#parts-title').scrollIntoViewIfNeeded()
-    await korean.hover()
-    await expect(korean).toHaveAttribute('href', '/ko#parts-title')
+    // Sections take their real height as they come near, which can move the title after one scroll.
+    await expect(async () => {
+      await page
+        .locator('#parts-title')
+        .evaluate((title) => title.scrollIntoView({ behavior: 'instant' }))
+      await page.mouse.move(0, 0)
+      await korean.hover()
+      await expect(korean).toHaveAttribute('href', '/ko#parts-title', {
+        timeout: 500,
+      })
+    }).toPass({ timeout: 10_000 })
   })
 
   test('lets the mobile menu leave instead of vanishing', async ({ page }) => {

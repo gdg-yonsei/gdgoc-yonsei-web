@@ -12,7 +12,7 @@ function currentSectionHash(): string {
     return height > 0 && top <= innerHeight / 2
   })
   if (!section || section.dataset.scene === 'hero') return ''
-  return `#${section.getAttribute('aria-labelledby')}`
+  return `#${encodeURIComponent(section.getAttribute('aria-labelledby') ?? '')}`
 }
 
 // 언어 전환 직전 현재 쿼리와 읽던 섹션을 옮겨, 다른 언어에서도 필터와 위치를 유지한다.
