@@ -143,7 +143,7 @@ export const en = {
   viewPublishedEn: 'View Published (EN)',
   notification: 'Notification',
   profilePrivacyNotice:
-    'Please leave the fields blank for any information you do not wish to disclose.',
+    'Your name, email, major, student ID, and phone number are required. Social accounts are shown publicly, so leave them blank if you prefer.',
   profilePrivacyNoticeStrong:
     'Your major, student ID, and phone number are private and will not be disclosed to the public.',
   emailChangeSent:

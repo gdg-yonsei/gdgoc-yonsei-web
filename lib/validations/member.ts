@@ -2,7 +2,8 @@
 import { z } from 'zod'
 import { MAX_TITLE_LENGTH, MAX_URL_LENGTH } from '@/lib/validations/limits'
 
-// 개인정보 안내대로 전공·학번·전화번호는 비울 수 있어야 한다. 빈 문자열은 null로 저장한다.
+// 전공·학번·전화번호는 본인 프로필 화면에서 필수다. 아직 입력하지 않은 멤버를 운영진이나 MCP가 수정할 수
+// 있도록 여기서는 빈 값도 받는다. 빈 문자열은 null로 저장한다.
 const nullableTrimmed = (max = MAX_TITLE_LENGTH) =>
   z
     .string()
