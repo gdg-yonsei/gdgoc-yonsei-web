@@ -358,6 +358,47 @@ describe('changing the passkeys of a super admin', () => {
     expect(await passkeysOf(userId)).toHaveLength(1)
   })
 
+  it('keeps one when two are deleted at the same time', async () => {
+    const { userId, sessionId } = await signIn('SUPER_ADMIN')
+    await verifySession(sessionId)
+    await registerPasskey(userId)
+    await registerPasskey(userId)
+    const [first, second] = await passkeysOf(userId)
+    const remove = async (id: string) => {
+      await saveGrant(sessionId, purposes.deletePasskey(id))
+      return call('/passkey/delete-passkey', post({ id }))
+    }
+
+    // 첫 삭제가 확인을 모두 통과하고 지우기 직전에 다른 탭의 삭제가 먼저 끝난다.
+    let other: Response | undefined
+    interleave(/delete from "authenticator"/, async () => {
+      other = await remove(second!.id)
+    })
+    const response = await remove(first!.id)
+    expect(takePendingInterleave()).toBe(false)
+    expect(other?.status).toBe(200)
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ code: 'LAST_SECOND_FACTOR' })
+    expect(await passkeysOf(userId)).toEqual([first])
+  })
+
+  it('cannot delete a passkey that is gone or belongs to someone else', async () => {
+    const other = await signIn('LEAD')
+    await registerPasskey(other.userId)
+    const [theirs] = await passkeysOf(other.userId)
+    const { userId, sessionId } = await signIn('SUPER_ADMIN')
+    await verifySession(sessionId)
+    await registerPasskey(userId)
+
+    for (const id of [theirs!.id, 'gone']) {
+      await saveGrant(sessionId, purposes.deletePasskey(id))
+      const response = await call('/passkey/delete-passkey', post({ id }))
+      expect(response.status).toBe(404)
+    }
+    expect(await passkeysOf(other.userId)).toEqual([theirs])
+    expect(await passkeysOf(userId)).toHaveLength(1)
+  })
+
   it('refuses when the session cannot be read', async () => {
     const { userId } = await signIn('SUPER_ADMIN')
     await registerPasskey(userId)

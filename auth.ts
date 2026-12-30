@@ -38,8 +38,9 @@ import { nextCookies } from '@/lib/server/next-cookies'
 import { authRateLimitStorage } from '@/lib/server/rate-limit/auth-storage'
 import {
   awaitsSecondFactor,
+  deleteSuperAdminPasskey,
   guardConsent,
-  guardPasskeyChange,
+  guardPasskeyAddition,
   recordPasskeyRegistration,
   recordPasskeySignIn,
 } from '@/lib/server/second-factor/auth-hooks'
@@ -168,13 +169,11 @@ function createAuth() {
           return guardConsent(await getSessionFromCtx(ctx))
         }
         if (ctx.path === '/passkey/verify-registration') {
-          return guardPasskeyChange(await getSessionFromCtx(ctx), {})
+          return guardPasskeyAddition(await getSessionFromCtx(ctx))
         }
         if (ctx.path === '/passkey/delete-passkey') {
           const { id } = (ctx.body ?? {}) as { id?: unknown }
-          return guardPasskeyChange(await getSessionFromCtx(ctx), {
-            deleteId: id,
-          })
+          return deleteSuperAdminPasskey(await getSessionFromCtx(ctx), id)
         }
         if (ctx.path !== '/oauth2/register') return
         const rejection = registrationRejection(ctx.body)

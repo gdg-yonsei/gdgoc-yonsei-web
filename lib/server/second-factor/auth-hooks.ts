@@ -8,6 +8,7 @@ import { passkeys } from '@/db/schema/authenticators'
 import { readUserRole } from '@/lib/server/fetcher/admin/read-user-role'
 import {
   hasSecondFactor,
+  holdsSecondFactor,
   isSessionVerified,
   recordSecondFactor,
 } from '@/lib/server/second-factor'
@@ -50,33 +51,64 @@ export async function guardConsent(session: SessionInfo): Promise<void> {
 
 /**
  * 최고관리자가 패스키를 더하거나 지울 때는 그 동작을 2차 인증으로 확인받아야 한다. 확인하지 않으면 소셜 로그인만
- * 훔친 사람이 자기 패스키를 등록해 2차 인증을 통과한다. 마지막 남은 수단은 지울 수 없다.
+ * 훔친 사람이 자기 패스키를 등록해 2차 인증을 통과한다.
  */
-export async function guardPasskeyChange(
-  found: SessionInfo,
-  change: { deleteId?: unknown }
+async function requireConfirmed(
+  session: NonNullable<SessionInfo>,
+  purpose: string
 ): Promise<void> {
-  const session = requireSession(found)
-  if ((await readUserRole(session.user.id)) !== 'SUPER_ADMIN') return
-  const deleting = 'deleteId' in change
-  if (deleting) {
-    const passkeyId = String(change.deleteId)
-    if (!(await hasSecondFactor(session.user.id, { passkeyId }))) {
-      throw new APIError('CONFLICT', {
-        code: 'LAST_SECOND_FACTOR',
-        message: 'A super admin must keep at least one second factor.',
-      })
-    }
-  }
-  const purpose = deleting
-    ? purposes.deletePasskey(String(change.deleteId))
-    : purposes.addPasskey()
   if (
     !(await isSessionVerified(session.session.id)) ||
     !(await takeGrant(session.session.id, purpose))
   ) {
     throw new APIError('FORBIDDEN', REQUIRED)
   }
+}
+
+export async function guardPasskeyAddition(found: SessionInfo): Promise<void> {
+  const session = requireSession(found)
+  if ((await readUserRole(session.user.id)) !== 'SUPER_ADMIN') return
+  await requireConfirmed(session, purposes.addPasskey())
+}
+
+async function requireOtherFactor(
+  userId: string,
+  passkeyId: string
+): Promise<void> {
+  if (await hasSecondFactor(userId, { passkeyId })) return
+  throw new APIError('CONFLICT', {
+    code: 'LAST_SECOND_FACTOR',
+    message: 'A super admin must keep at least one second factor.',
+  })
+}
+
+/**
+ * 최고관리자의 패스키는 여기서 지우고 응답까지 정한다. 다른 수단이 남는지 보는 일과 지우는 일이 한 문장이어야, 두 탭에서
+ * 동시에 지워도 하나는 남는다. 훅이 끝난 뒤 Better Auth가 지우면 그 사이가 빈다. 나머지 사람은 Better Auth가 지운다.
+ */
+export async function deleteSuperAdminPasskey(
+  found: SessionInfo,
+  id: unknown
+): Promise<{ status: true } | undefined> {
+  const session = requireSession(found)
+  const userId = session.user.id
+  if ((await readUserRole(userId)) !== 'SUPER_ADMIN') return
+  const passkeyId = String(id)
+  await requireOtherFactor(userId, passkeyId)
+  await requireConfirmed(session, purposes.deletePasskey(passkeyId))
+  const [deleted] = await db
+    .delete(passkeys)
+    .where(
+      and(
+        eq(passkeys.id, passkeyId),
+        eq(passkeys.userId, userId),
+        holdsSecondFactor(userId, { passkeyId })
+      )
+    )
+    .returning({ id: passkeys.id })
+  if (deleted) return { status: true }
+  await requireOtherFactor(userId, passkeyId)
+  throw new APIError('NOT_FOUND')
 }
 
 /** authenticatorData의 flags 바이트(32번째)에서 UV(본인 확인) 비트. */

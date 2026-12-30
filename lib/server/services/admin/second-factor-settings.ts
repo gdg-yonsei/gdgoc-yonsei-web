@@ -1,4 +1,4 @@
-// 프로필에서 자기 인증 앱을 등록하고 해제한다. 패스키는 Better Auth가 등록하고 지우며 규칙은 auth-hooks.ts에 있다.
+// 프로필에서 자기 인증 앱을 등록하고 해제한다. 패스키는 Better Auth 경로로 등록하고 지우며 규칙은 auth-hooks.ts에 있다.
 import 'server-only'
 
 import { eq } from 'drizzle-orm'
