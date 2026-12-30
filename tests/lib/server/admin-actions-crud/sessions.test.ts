@@ -12,7 +12,7 @@ const mockUpdate = vi.fn()
 const mockDelete = vi.fn()
 const mockSelect = vi.fn()
 const mockR2Send = vi.fn()
-const mockResendSend = vi.fn()
+const mockSendEmails = vi.fn()
 const mockDeleteR2Images = vi.fn()
 
 const mockUpdateWhere = vi.fn()
@@ -71,7 +71,6 @@ vi.mock('@/lib/server/admin-generation-scope', () => ({
 
 vi.mock('@/lib/server/env', () => ({
   getR2BucketEnv: () => ({ R2_BUCKET_NAME: 'test-bucket' }),
-  getResendEnv: () => ({ RESEND_API_KEY: 'test-key' }),
   getSiteEnv: () => ({ NEXT_PUBLIC_SITE_URL: 'https://gdgoc.test' }),
   getImageEnv: () => ({ NEXT_PUBLIC_IMAGE_URL: 'https://cdn.example/' }),
 }))
@@ -112,13 +111,7 @@ vi.mock('@/lib/server/storage/r2', async (importOriginal) => ({
   deleteImages: mockDeleteR2Images,
 }))
 
-vi.mock('resend', () => ({
-  Resend: vi.fn(() => ({
-    emails: {
-      send: mockResendSend,
-    },
-  })),
-}))
+vi.mock('@/lib/server/email', () => ({ sendEmails: mockSendEmails }))
 
 function createFormData(entries: Record<string, string>) {
   const formData = new FormData()
@@ -282,7 +275,7 @@ describe('sessions CRUD server actions', () => {
       sessionId,
       nextGenerationName: 'seed-gen',
     })
-    expect(mockResendSend).not.toHaveBeenCalled()
+    expect(mockSendEmails).not.toHaveBeenCalled()
     expect(mockRedirect).toHaveBeenCalledWith('/admin/sessions')
   })
 

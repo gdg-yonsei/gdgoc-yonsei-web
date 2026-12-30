@@ -11,7 +11,7 @@ import { createSession } from './admin-crud/helpers'
 import { e2eDatabase as db } from './helpers/database'
 import { sessionCookie } from './helpers/session-cookie'
 import { expect, test } from './helpers/test'
-import { receivedMail } from './setup/fake-resend'
+import { receivedMail } from './helpers/received-mail'
 import { E2E_BASE_URL } from './setup/worker-env'
 
 const run = randomUUID().slice(0, 8)
@@ -128,6 +128,9 @@ test('a new session is announced to the members of its generation', async ({
     })
   )
   expect(mail.html).toContain('새로운 세션이 생성되었습니다')
+  expect(mail.text).toContain('세션 참가하기')
+  expect(mail.text).not.toContain('<')
+  expect(mail.from).toContain('gdgoc.yonsei@moveto.kr')
 })
 
 test('a registration is reported to the author of the session', async ({

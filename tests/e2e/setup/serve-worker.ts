@@ -5,13 +5,11 @@
 import { spawn } from 'node:child_process'
 import { createWriteStream } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
-import { startFakeResend } from './fake-resend'
 import { E2E_PORT, E2E_STATE_DIR, E2E_WORKER_ENV } from './worker-env'
 import { WORKER_LOG } from './worker-log'
 
 await rm(E2E_STATE_DIR, { recursive: true, force: true })
 await mkdir(E2E_STATE_DIR, { recursive: true })
-startFakeResend()
 
 const server = spawn(
   process.execPath,

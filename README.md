@@ -25,7 +25,7 @@
 | 데이터     | Cloudflare D1(SQLite) + Drizzle ORM                                                            |
 | 인증       | Better Auth (GitHub·Google 로그인, 패스키, MCP용 OAuth 2.1 인가 서버)                          |
 | 저장소     | Cloudflare R2 (presigned URL 직접 업로드)                                                      |
-| 메일       | Resend + React Email                                                                           |
+| 메일       | Cloudflare Email Service + React Email                                                         |
 | UI         | Tailwind CSS 4, Jotai(관리자 전역 UI 상태), anime.js·WebGL(홈 연출), motion(관리자 애니메이션) |
 | 검증       | Zod                                                                                            |
 | 테스트     | Vitest, Testing Library, Playwright                                                            |

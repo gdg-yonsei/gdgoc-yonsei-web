@@ -1,63 +1,59 @@
+import { env } from 'cloudflare:workers'
 import { createElement } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { send, error, site, render } = vi.hoisted(() => ({
-  send: vi.fn(),
-  render: vi.fn(async () => '<p>rendered</p>'),
+const { error, render } = vi.hoisted(() => ({
+  render: vi.fn(async () => ({ html: '<p>rendered</p>', text: 'rendered' })),
   error: vi.fn(),
-  site: { url: 'https://gdgoc.yonsei.ac.kr' },
 }))
 
-vi.mock('resend', () => ({
-  Resend: class {
-    emails = { send }
-  },
-}))
-vi.mock('@/lib/server/env', () => ({
-  getResendEnv: () => ({ RESEND_API_KEY: 'test' }),
-  getSiteEnv: () => ({ NEXT_PUBLIC_SITE_URL: site.url }),
-}))
 // 렌더링은 Worker의 다른 환경에서 돈다. 진짜 결과는 tests/e2e/mails.spec.ts가 확인한다.
-vi.mock('@/lib/server/mail-html', () => ({ renderMailHtml: render }))
+vi.mock('@/lib/server/mail-html', () => ({ renderMail: render }))
 vi.mock('@/lib/server/logger', () => ({ logger: { error, info: vi.fn() } }))
 
-import { EMAIL_SENDER, sendEmails } from '@/lib/server/email'
+import { EMAIL_SENDER } from '@/lib/deployment-targets'
+import { sendEmails } from '@/lib/server/email'
 
+const send = vi.fn()
 const message = {
   to: 'member@example.com',
   subject: 'Subject',
   react: createElement('p'),
 }
+/** Cloudflare의 오류. 메시지에 받는 주소가 들어 있을 수 있다. */
+const refused = (code: string) =>
+  Object.assign(new Error('member@example.com was refused'), { code })
 
 describe('sendEmails', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.useFakeTimers()
+    render.mockResolvedValue({ html: '<p>rendered</p>', text: 'rendered' })
+    send.mockResolvedValue({ messageId: '1' })
+    Object.assign(env, { EMAIL: { send } })
+  })
+  afterEach(() => vi.useRealTimers())
 
-  // Resend는 실패를 던지지 않고 돌려준다. 보지 않으면 메일이 끊겨도 아무도 모른다.
+  // 실패는 화면에 보이지 않는다. 기록하지 않으면 메일이 끊겨도 아무도 모른다.
   it('logs a refused message without the recipient, and still sends the others', async () => {
-    send
-      .mockResolvedValueOnce({
-        data: null,
-        error: {
-          name: 'rate_limit_exceeded',
-          message: 'member@example.com was refused',
-          statusCode: 429,
-        },
-      })
-      .mockResolvedValueOnce({ data: { id: '1' }, error: null })
+    send.mockRejectedValueOnce(refused('E_RECIPIENT_SUPPRESSED'))
 
     await sendEmails([message, { ...message, to: 'other@example.com' }])
 
-    expect(send).toHaveBeenCalledTimes(2)
-    expect(send).toHaveBeenCalledWith({
-      from: EMAIL_SENDER,
-      to: 'member@example.com',
-      subject: 'Subject',
-      html: '<p>rendered</p>',
-    })
+    expect(send.mock.calls).toEqual(
+      ['member@example.com', 'other@example.com'].map((to) => [
+        {
+          from: EMAIL_SENDER,
+          to,
+          subject: 'Subject',
+          html: '<p>rendered</p>',
+          text: 'rendered',
+        },
+      ])
+    )
     expect(error).toHaveBeenCalledExactlyOnceWith(
       'email.send',
-      expect.objectContaining({ message: 'rate_limit_exceeded' }),
-      { statusCode: 429 }
+      expect.objectContaining({ message: 'E_RECIPIENT_SUPPRESSED' })
     )
     expect(JSON.stringify(error.mock.calls)).not.toContain('example.com')
   })
@@ -68,15 +64,15 @@ describe('sendEmails', () => {
     let finish = () => {}
     send.mockRejectedValueOnce(new Error('network')).mockReturnValueOnce(
       new Promise((resolve) => {
-        finish = () => resolve({ data: { id: '1' }, error: null })
+        finish = () => resolve({ messageId: '1' })
       })
     )
     let done = false
     const sending = sendEmails([message, message, message]).then(() => {
       done = true
     })
-    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(send).toHaveBeenCalledTimes(2)
     expect(done).toBe(false)
     finish()
     await sending
@@ -86,13 +82,48 @@ describe('sendEmails', () => {
     ])
   })
 
-  it('sends nothing from the preview deployment, even with a working key', async () => {
-    site.url = 'https://gdgoc-preview.moveto.kr'
-    try {
-      await sendEmails([message])
-    } finally {
-      site.url = 'https://gdgoc.yonsei.ac.kr'
-    }
-    expect(send).not.toHaveBeenCalled()
+  it('tries again when Cloudflare says the messages come too fast', async () => {
+    send
+      .mockRejectedValueOnce(refused('E_RATE_LIMIT_EXCEEDED'))
+      .mockRejectedValueOnce(refused('E_RATE_LIMIT_EXCEEDED'))
+    const sending = sendEmails([message])
+    await vi.advanceTimersByTimeAsync(10_000)
+    await sending
+    expect(send).toHaveBeenCalledTimes(3)
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it('gives up after a few tries and logs it once', async () => {
+    send.mockRejectedValue(refused('E_RATE_LIMIT_EXCEEDED'))
+    const sending = sendEmails([message])
+    await vi.advanceTimersByTimeAsync(30_000)
+    await sending
+    expect(send).toHaveBeenCalledTimes(3)
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      'email.send',
+      expect.objectContaining({ message: 'E_RATE_LIMIT_EXCEEDED' })
+    )
+  })
+
+  it('does not send every message of a large group at once', async () => {
+    let open = 0
+    let most = 0
+    send.mockImplementation(async () => {
+      most = Math.max(most, ++open)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      open -= 1
+    })
+    const sending = sendEmails(Array.from({ length: 60 }, () => message))
+    await vi.advanceTimersByTimeAsync(10_000)
+    await sending
+    expect(send).toHaveBeenCalledTimes(60)
+    expect(most).toBeLessThanOrEqual(10)
+  })
+
+  it('sends nothing from a deployment without the mail binding', async () => {
+    Object.assign(env, { EMAIL: undefined })
+    await sendEmails([message])
+    expect(render).not.toHaveBeenCalled()
+    expect(error).not.toHaveBeenCalled()
   })
 })

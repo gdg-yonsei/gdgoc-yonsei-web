@@ -32,7 +32,6 @@ const baseServerEnvSchema = z.object({
   R2_SECRET_KEY: z.string().min(1).optional(),
   CLOUDFLARE_ACCOUNT_ID: z.string().min(1).optional(),
   R2_BUCKET_NAME: z.string().min(1).optional(),
-  RESEND_API_KEY: z.string().min(1).optional(),
   GSC_CLIENT_EMAIL: z.string().email().optional(),
   GSC_PRIVATE_KEY: z.string().min(1).optional(),
   GSC_SITE_URL: z.string().min(1).optional(),
@@ -69,10 +68,6 @@ const r2ClientEnvSchema = z.object({
 
 const r2BucketEnvSchema = z.object({
   R2_BUCKET_NAME: requiredStringEnv('R2_BUCKET_NAME'),
-})
-
-const resendEnvSchema = z.object({
-  RESEND_API_KEY: requiredStringEnv('RESEND_API_KEY'),
 })
 
 type BaseServerEnv = z.infer<typeof baseServerEnvSchema>
@@ -119,10 +114,6 @@ export function getR2ClientEnv() {
 
 export function getR2BucketEnv() {
   return r2BucketEnvSchema.parse(getBaseServerEnv())
-}
-
-export function getResendEnv() {
-  return resendEnvSchema.parse(getBaseServerEnv())
 }
 
 export type SearchConsoleEnv = {

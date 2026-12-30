@@ -144,8 +144,18 @@ export default async function PrivacyPolicyPage() {
                     <h3>수집 항목</h3>
                     <ul>
                       <li>
-                        <strong>필수 항목:</strong> 이름, 학번, 학과, 이메일
-                        주소
+                        <strong>필수 항목:</strong> 이름(한글, 영문), 이메일
+                        주소, 학번, 학과, 전화번호
+                      </li>
+                      <li>
+                        <strong>선택 항목:</strong> 프로필 사진, SNS
+                        계정(GitHub, Instagram, LinkedIn), 외국인 여부
+                      </li>
+                      <li>
+                        <strong>이용 과정에서 저장되는 항목:</strong> 연동한
+                        Google·GitHub 계정 정보, 등록한 패스키, 로그인할 때의 IP
+                        주소와 브라우저 정보, 소속 기수와 파트, 세션과 프로젝트
+                        참여 내역, 외부 앱 연결(MCP) 사용 기록
                       </li>
                     </ul>
                   </div>
@@ -154,8 +164,9 @@ export default async function PrivacyPolicyPage() {
                     <p>
                       이용자가 회원가입 시{' '}
                       <strong>Google 또는 GitHub 계정</strong>을 통해 제공하는
-                      정보를 수집합니다. 이용자는 동의 후 개인정보를 제공하게
-                      됩니다.
+                      이름, 이메일 주소, 프로필 사진을 수집합니다. 나머지는
+                      이용자가 프로필에 직접 입력하거나 웹사이트를 이용할 때
+                      저장합니다. 이용자는 동의 후 개인정보를 제공하게 됩니다.
                     </p>
                   </div>
                 </section>
@@ -201,13 +212,11 @@ export default async function PrivacyPolicyPage() {
                       </li>
                       <li>
                         업무 내용(이용 목적): 웹사이트 서버와 데이터베이스 운영,
-                        파일 저장, 백업
+                        파일 저장, 백업, 알림 메일 발송
                       </li>
                       <li>
-                        이전 항목: 회원이 입력한 정보(이름, 학번, 학과, 이메일
-                        주소, 전화번호, 프로필 사진, SNS 계정), 활동 기록,
-                        로그인 정보(연동 계정, IP 주소, 브라우저 정보), 8번
-                        항목의 방문 기록
+                        이전 항목: 2번 항목의 모든 수집 항목과 8번 항목의 방문
+                        기록
                       </li>
                       <li>
                         이전 국가: 일본 등 아시아·태평양 지역(저장), 미국 등
@@ -447,18 +456,33 @@ export default async function PrivacyPolicyPage() {
                     <h3>Collected Items</h3>
                     <ul>
                       <li>
-                        <strong>Required Items:</strong> Name, student ID,
-                        major, email address.
+                        <strong>Required Items:</strong> Name (Korean and
+                        English), email address, student ID, major, phone
+                        number.
+                      </li>
+                      <li>
+                        <strong>Optional Items:</strong> Profile photo, social
+                        media accounts (GitHub, Instagram, LinkedIn), whether
+                        you are an international member.
+                      </li>
+                      <li>
+                        <strong>Items Stored During Use:</strong> Linked Google
+                        or GitHub account information, registered passkeys, IP
+                        address and browser information at sign-in, your
+                        generation and part, session and project participation,
+                        and records of connected apps (MCP).
                       </li>
                     </ul>
                   </div>
                   <div>
                     <h3>Collection Method</h3>
                     <p>
-                      We collect information provided by the user through their{' '}
+                      We collect the name, email address, and profile photo
+                      provided by the user through their{' '}
                       <strong>Google or GitHub account</strong> during
-                      registration. The user provides personal information after
-                      giving consent.
+                      registration. The rest is entered by the user in their
+                      profile or stored when they use the website. The user
+                      provides personal information after giving consent.
                     </p>
                   </div>
                 </section>
@@ -518,14 +542,12 @@ export default async function PrivacyPolicyPage() {
                       </li>
                       <li>
                         Scope of Work (Purpose of Use): Operation of the website
-                        servers and database, file storage, and backups.
+                        servers and database, file storage, backups, and sending
+                        notification emails.
                       </li>
                       <li>
-                        Items Transferred: Information entered by members (name,
-                        student ID, major, email address, phone number, profile
-                        photo, social media accounts), activity records, sign-in
-                        information (linked account, IP address, browser
-                        information), and the visit records in Section 8.
+                        Items Transferred: All items collected in Section 2 and
+                        the visit records in Section 8.
                       </li>
                       <li>
                         Countries: Japan and other countries in the Asia-Pacific
