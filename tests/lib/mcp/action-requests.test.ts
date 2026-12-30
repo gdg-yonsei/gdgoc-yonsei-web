@@ -271,6 +271,8 @@ describe('calling an approval, role or delete tool through MCP', () => {
 
   it('refuses at once what could not run, without storing a request', async () => {
     const lead = await addUser('LEAD')
+    const otherLead = await addUser('LEAD')
+    const superAdmin = await addUser('SUPER_ADMIN')
     const core = await addUser('CORE')
     const pending = await addUser('UNVERIFIED')
     const member = await addUser('MEMBER')
@@ -303,10 +305,15 @@ describe('calling an approval, role or delete tool through MCP', () => {
     ).resolves.toMatchObject({ ok: false, code: 'CONFLICT' })
     await expect(
       requestConfirmation(mcpActor(lead.id), tool('update_member_role'), {
-        userId: lead.id,
+        userId: otherLead.id,
         role: 'MEMBER',
       })
-    ).resolves.toMatchObject({ ok: false, code: 'CONFLICT' })
+    ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
+    await expect(
+      requestConfirmation(mcpActor(lead.id), tool('delete_member'), {
+        userId: superAdmin.id,
+      })
+    ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
 
     expect(await requestsOf(lead.id)).toHaveLength(0)
     expect(await requestsOf(core.id)).toHaveLength(0)

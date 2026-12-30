@@ -94,11 +94,15 @@ export async function updateMyProfile(
       profileImage: [UNACCEPTABLE_IMAGE],
     })
   }
-  const emailChange = resolveEmailChange(actor, actor.userId, {
-    stored: current.email,
-    submitted: email,
-    rendered: renderedEmail,
-  })
+  const emailChange = resolveEmailChange(
+    actor,
+    { id: actor.userId, role: actor.role },
+    {
+      stored: current.email,
+      submitted: email,
+      rendered: renderedEmail,
+    }
+  )
   if (!emailChange.ok) return emailChange
   const stored = await verifyUploadedImages(
     [parsed.data.profileImage],

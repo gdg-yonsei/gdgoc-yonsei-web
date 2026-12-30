@@ -33,6 +33,7 @@ import {
 } from '@/lib/server/services/admin/profile'
 import { ok } from '@/lib/server/services/admin/types'
 
+// 최고관리자는 웹에서 2차 인증을 거쳐서만 임명한다.
 const ROLES = ['MEMBER', 'CORE', 'LEAD', 'ALUMNUS', 'UNVERIFIED'] as const
 
 // 프로필 필드는 모두 선택이며 보낸 필드만 바뀐다.
@@ -68,7 +69,7 @@ export const memberTools = [
     gate: [{ action: 'get', resource: 'membersPage' }],
     input: z.object({
       ...listArgs,
-      role: z.enum(ROLES).optional(),
+      role: z.enum([...ROLES, 'SUPER_ADMIN']).optional(),
       query: z.string().optional().describe('Name fragment to search for.'),
     }),
     run: (actor, input) =>
@@ -143,7 +144,8 @@ export const memberTools = [
   defineTool({
     name: 'update_member_role',
     title: 'Change member role',
-    description: "Changes a member's role. You cannot change your own role.",
+    description:
+      "Changes a member's role. A LEAD can appoint another LEAD and lower their own role, but at least one LEAD must remain. The role of another LEAD is changed by a super admin on the website.",
     scope: 'gyms:admin',
     gate: [{ action: 'put', resource: 'membersRole' }],
     input: z.object({ userId: z.string(), role: z.enum(ROLES) }),
@@ -158,7 +160,7 @@ export const memberTools = [
     name: 'delete_member',
     title: 'Delete member',
     description:
-      'Deletes a user account and its memberships. This cannot be undone. You cannot delete yourself.',
+      'Deletes a user account and its memberships. Sessions and projects they wrote stay and move to you. This cannot be undone. You cannot delete yourself, a LEAD or a super admin.',
     scope: 'gyms:admin',
     gate: [{ action: 'put', resource: 'membersRole' }],
     input: z.object({ userId: z.string() }),

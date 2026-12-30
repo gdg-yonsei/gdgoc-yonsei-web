@@ -44,7 +44,7 @@ export default async function EditMemberPage({
     if (editable.code === 'NOT_FOUND') notFound()
     forbidden()
   }
-  const emailReadOnly = !canChangeMemberEmail(actor, memberId)
+  const emailReadOnly = !canChangeMemberEmail(actor, editable.data)
   const memberData = await getMember(memberId)
   if (!memberData) {
     notFound()
