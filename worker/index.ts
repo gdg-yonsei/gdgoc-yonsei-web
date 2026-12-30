@@ -49,7 +49,11 @@ function aliasRedirect(request: Request, env: WorkerEnv): Response | null {
     return null
   }
   url.hostname = CANONICAL_HOST
-  return Response.redirect(url.href, 301)
+  // 기한이 없으면 브라우저가 301을 계속 기억해, 끈 뒤에도 이미 온 방문자를 되돌릴 수 없다.
+  return new Response(null, {
+    status: 301,
+    headers: { Location: url.href, 'Cache-Control': 'max-age=3600' },
+  })
 }
 
 /**

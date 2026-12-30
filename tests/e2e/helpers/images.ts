@@ -7,8 +7,11 @@ import {
 import sharp from 'sharp'
 import { E2E_WORKER_ENV, localR2Endpoint } from '../setup/worker-env'
 
-/** `origin`에서 도는 Worker의 이미지 버킷. 앱과 같은 S3 요청으로 읽고 쓴다. */
-export function imagesAt(origin: string) {
+/** `origin`에서 도는 Worker의 이미지 버킷. 앱과 같은 S3 요청으로 읽고 쓴다. 이름을 주면 다른 로컬 버킷을 연다. */
+export function imagesAt(
+  origin: string,
+  Bucket = E2E_WORKER_ENV.R2_BUCKET_NAME
+) {
   const client = new S3Client({
     region: 'auto',
     endpoint: localR2Endpoint(origin),
@@ -18,7 +21,6 @@ export function imagesAt(origin: string) {
       secretAccessKey: E2E_WORKER_ENV.R2_SECRET_KEY,
     },
   })
-  const Bucket = E2E_WORKER_ENV.R2_BUCKET_NAME
   return {
     put: (Key: string, Body: Buffer) =>
       client.send(

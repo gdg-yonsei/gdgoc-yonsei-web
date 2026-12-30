@@ -21,6 +21,11 @@ interface ImageTransformer {
 
 interface WorkerBindings {
   DB: D1Database
+  BACKUPS: {
+    put: (key: string, file: ArrayBuffer) => Promise<unknown>
+    list: () => Promise<{ objects: { key: string }[] }>
+    delete: (keys: string[]) => Promise<void>
+  }
   RATE_LIMITER: {
     idFromName: (name: string) => DurableObjectId
     idFromString: (id: string) => DurableObjectId

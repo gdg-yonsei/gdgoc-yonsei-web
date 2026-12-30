@@ -6,6 +6,7 @@ import 'server-only'
 
 import { pruneUnusedOauthClients } from '@/lib/mcp/client-registry'
 import { pruneExpiredAnalytics } from '@/lib/server/analytics/collect/retention'
+import { backUpDatabase } from '@/lib/server/backup'
 import { logger } from '@/lib/server/logger'
 import { cleanUpAllAbandonedUploads } from '@/lib/server/services/admin/images/lifecycle'
 import { runStoredImageMaintenance } from '@/lib/server/services/admin/images/maintenance'
@@ -19,8 +20,13 @@ const TASKS: Array<[scope: string, run: (now: Date) => Promise<unknown>]> = [
   ['maintenance.images', runStoredImageMaintenance],
 ]
 
-/** 운영은 마지막 데이터 복사가 확인될 때까지 아무것도 하지 않는다(removal-gate.ts). 그 전의 D1은 곧 바뀔 복사본이다. */
+/** 지우기 전의 데이터를 먼저 백업한다. 운영은 마지막 데이터 복사가 확인될 때까지 아무것도 지우지 않는다(removal-gate.ts). */
 export async function runDailyMaintenance(now: Date): Promise<void> {
+  try {
+    await backUpDatabase(now)
+  } catch (error) {
+    logger.error('maintenance.backup', error)
+  }
   if (!(await mayRemoveImages())) {
     logger.warn('maintenance', 'Skipped: the data copy is not marked complete')
     return
