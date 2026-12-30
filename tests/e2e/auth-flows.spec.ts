@@ -118,6 +118,8 @@ test.describe('Better Auth passkey lifecycle', () => {
     ).toBe('The passkey has been registered.')
     expect(credentials).toHaveLength(1)
 
+    // 목록을 새로 그리는 동안 로그아웃하면 이동이 무시될 수 있어, 새 목록이 보인 뒤에 누른다.
+    await expect(page.getByText(/^Unnamed passkey/)).toBeVisible()
     await page.getByRole('button', { name: 'Sign Out' }).click()
     await expect(page).toHaveURL(/\/auth\/sign-in$/)
 
