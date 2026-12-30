@@ -523,6 +523,7 @@ describe(STRIP_METADATA_TASK, () => {
     expect(await exifOf('projects/c.jpg')).not.toContain('SecretPhone')
     // 실패한 키는 로그에 남는다.
     expect(console.error).toHaveBeenCalledWith(
+      '[images.maintenance]',
       expect.stringContaining('"key":"projects/a.jpg"'),
       expect.anything()
     )

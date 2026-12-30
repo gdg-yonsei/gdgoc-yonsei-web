@@ -73,8 +73,10 @@ export const logger = {
   error(scope: string, error: unknown, metadata?: LogMetadata) {
     const normalizedError = printable(toError(error))
 
+    // 콘솔은 첫 인자의 `%s` 자리에 다음 인자를 끼워 넣는다. 외부 입력일 수 있는 글자는 첫 인자에 두지 않는다.
     console.error(
-      `[${scope}] ${normalizedError.message}${formatMetadata(metadata)}`,
+      `[${scope}]`,
+      `${normalizedError.message}${formatMetadata(metadata)}`,
       normalizedError
     )
   },

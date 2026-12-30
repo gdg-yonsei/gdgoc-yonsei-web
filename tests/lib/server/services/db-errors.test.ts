@@ -28,7 +28,8 @@ describe('withDbErrors', () => {
 
     expect(result).toEqual(fail('INTERNAL', 'DB Delete Error'))
     expect(consoleError).toHaveBeenCalledWith(
-      '[admin.test] connection lost {"id":7}',
+      '[admin.test]',
+      'connection lost {"id":7}',
       expect.any(Error)
     )
   })
