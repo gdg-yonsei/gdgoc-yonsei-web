@@ -9,7 +9,7 @@ import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
 import { oauthClient, oauthConsent } from '@/db/schema/oauth'
 import { parts } from '@/db/schema/parts'
 import { sessions } from '@/db/schema/sessions'
-import { users, type Role } from '@/db/schema/users'
+import { storedRole, users, type Role } from '@/db/schema/users'
 import { usersToParts } from '@/db/schema/users-to-parts'
 import {
   getTestDb,
@@ -50,7 +50,11 @@ async function addUser(role: Role, name = 'Test user') {
   const { db } = await getTestDb()
   const [user] = await db
     .insert(users)
-    .values({ name, email: `${crypto.randomUUID()}@example.com`, role })
+    .values({
+      name,
+      email: `${crypto.randomUUID()}@example.com`,
+      ...storedRole(role),
+    })
     .returning({ id: users.id, email: users.email })
   return user!
 }

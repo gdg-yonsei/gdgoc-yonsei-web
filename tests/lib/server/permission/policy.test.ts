@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   isAllowed,
   isEverAllowed,
+  isLeadOrAbove,
   PERMISSION_POLICY,
   ruleFor,
 } from '@/lib/server/permission/policy'
@@ -51,6 +52,17 @@ describe('permission policy', () => {
         inGeneration: false,
       })
     ).toBe(false)
+  })
+
+  it('gives the super admin everything a lead can do', () => {
+    expect(PERMISSION_POLICY.SUPER_ADMIN).toEqual(PERMISSION_POLICY.LEAD)
+  })
+
+  it('treats only leads and super admins as managing every generation', () => {
+    const roles = Object.keys(
+      PERMISSION_POLICY
+    ) as (keyof typeof PERMISSION_POLICY)[]
+    expect(roles.filter(isLeadOrAbove).sort()).toEqual(['LEAD', 'SUPER_ADMIN'])
   })
 
   it('never scopes lead to a generation', () => {

@@ -2,7 +2,7 @@
 import 'server-only'
 import { cache } from 'react'
 import { db } from '@/db'
-import { users } from '@/db/schema/users'
+import { effectiveRole, users } from '@/db/schema/users'
 import { desc, eq, sql } from 'drizzle-orm'
 import { usersToParts } from '@/db/schema/users-to-parts'
 import { parts } from '@/db/schema/parts'
@@ -22,7 +22,7 @@ export const getMember = cache(
         firstNameKo: users.firstNameKo,
         lastName: users.lastName,
         lastNameKo: users.lastNameKo,
-        role: users.role,
+        role: effectiveRole,
         image: users.image,
         part: parts.name,
         email: users.email,

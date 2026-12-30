@@ -39,6 +39,7 @@ import {
 } from '@/lib/server/services/admin/mcp-connections'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
 import { requirePermission } from '@/lib/server/permission/require-permission'
+import { isLeadOrAbove } from '@/lib/server/permission/policy'
 
 export const metadata: Metadata = {
   title: 'Connected AI tools',
@@ -57,7 +58,7 @@ export default async function McpConnectionsPage({
   const t = getAdminMessages(locale)
   if (!actor) forbidden()
 
-  const showAll = query.audit === 'all' && actor.role === 'LEAD'
+  const showAll = query.audit === 'all' && isLeadOrAbove(actor.role)
   const [connections, audit, waitingRequests] = await Promise.all([
     listMcpConnections(actor),
     listMcpAuditLog(actor, { allUsers: showAll }),
@@ -104,7 +105,7 @@ export default async function McpConnectionsPage({
           <h2 id={'mcp-audit-title'} className={'type-heading-3 text-ink'}>
             {t.mcpAuditLog}
           </h2>
-          {actor.role === 'LEAD' && (
+          {isLeadOrAbove(actor.role) && (
             <nav className={'flex gap-1'} aria-label={t.mcpAuditLog}>
               {[
                 { all: false, label: t.mcpAuditLogMine },

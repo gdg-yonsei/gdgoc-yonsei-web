@@ -12,6 +12,7 @@ import {
   type Actor,
   type ServiceResult,
 } from '@/lib/server/services/admin/types'
+import { isLeadOrAbove } from '@/lib/server/permission/policy'
 
 // all은 LEAD 전용이다. 값이 없거나 권한 밖이면 접근 가능한 최신 기수로 대체한다.
 export async function resolveGenerationScope(
@@ -21,7 +22,7 @@ export async function resolveGenerationScope(
   const options = await loadAccessibleGenerations(actor)
   return resolveScopeFromOptions(
     options,
-    actor.role === 'LEAD',
+    isLeadOrAbove(actor.role),
     requested === undefined ? undefined : String(requested)
   )
 }
@@ -31,7 +32,7 @@ export async function resolveRequestedGenerationScope(
   actor: Pick<Actor, 'userId' | 'role'>,
   requested?: number | 'all'
 ): Promise<ServiceResult<AdminGenerationScope | null>> {
-  if (requested === 'all' && actor.role !== 'LEAD') {
+  if (requested === 'all' && !isLeadOrAbove(actor.role)) {
     return fail('FORBIDDEN', 'Only a LEAD can list every generation.')
   }
   const accessible = await loadAccessibleGenerations(actor)
@@ -46,7 +47,7 @@ export async function resolveRequestedGenerationScope(
   return ok(
     resolveScopeFromOptions(
       accessible,
-      actor.role === 'LEAD',
+      isLeadOrAbove(actor.role),
       requested === undefined ? undefined : String(requested)
     )
   )

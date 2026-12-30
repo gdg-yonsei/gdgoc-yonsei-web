@@ -10,7 +10,7 @@ import { parts } from '@/db/schema/parts'
 import { projects } from '@/db/schema/projects'
 import { sessions } from '@/db/schema/sessions'
 import { userToSession } from '@/db/schema/user-to-session'
-import { users } from '@/db/schema/users'
+import { effectiveRole, users } from '@/db/schema/users'
 import { usersToParts } from '@/db/schema/users-to-parts'
 import { usersToProjects } from '@/db/schema/users-to-projects'
 import type { ConfirmationTarget } from '@/lib/mcp/registry'
@@ -49,7 +49,7 @@ async function memberTarget(
       id: users.id,
       name: users.name,
       email: users.email,
-      role: users.role,
+      role: effectiveRole,
       createdAt: users.createdAt,
     })
     .from(users)

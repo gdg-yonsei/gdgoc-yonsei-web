@@ -45,6 +45,7 @@ import {
 } from '@/lib/server/services/admin/cache-context'
 import { saveWithProjectTags } from '@/lib/server/services/admin/project-tags'
 import { projectValidation } from '@/lib/validations/project'
+import { isLeadOrAbove } from '@/lib/server/permission/policy'
 
 export type ProjectInput = z.input<typeof projectValidation>
 
@@ -62,7 +63,8 @@ const projectWrites = createRateLimiter('project-writes', {
 
 // LEAD는 여러 프로젝트를 한꺼번에 정리할 수 있어야 하므로 제한하지 않는다.
 async function projectWriteLimit(actor: Actor): Promise<ServiceResult<void>> {
-  return actor.role === 'LEAD' || (await projectWrites.consume(actor.userId, 1))
+  return isLeadOrAbove(actor.role) ||
+    (await projectWrites.consume(actor.userId, 1))
     ? ok(undefined)
     : fail(
         'RATE_LIMITED',

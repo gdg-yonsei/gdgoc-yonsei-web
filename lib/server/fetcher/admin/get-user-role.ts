@@ -4,21 +4,22 @@ import 'server-only'
 import { cache } from 'react'
 import { eq } from 'drizzle-orm'
 import { db } from '@/db'
-import { users, type Role } from '@/db/schema/users'
+import { effectiveRole, users, type Role } from '@/db/schema/users'
+
+/** DB의 역할. 사용자가 없으면 최저 권한 UNVERIFIED다. 웹에서는 `getUserRole`을 쓴다. */
+export async function readUserRole(userId: string): Promise<Role> {
+  const [user] = await db
+    .select({ role: effectiveRole })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1)
+
+  return user?.role ?? 'UNVERIFIED'
+}
 
 // 로그인하지 않았거나 사용자가 없으면 최저 권한 UNVERIFIED로 처리한다.
 export const getUserRole = cache(async function getUserRole(
   userId: string | undefined
 ): Promise<Role> {
-  if (!userId) {
-    return 'UNVERIFIED'
-  }
-
-  const result = await db
-    .select({ role: users.role })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1)
-
-  return result[0]?.role ?? 'UNVERIFIED'
+  return userId ? readUserRole(userId) : 'UNVERIFIED'
 })

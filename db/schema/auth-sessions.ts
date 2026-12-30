@@ -17,6 +17,8 @@ export const authSessions = sqliteTable(
     expiresAt: timestamp('expires').notNull(),
     ipAddress: text('ipAddress'),
     userAgent: text('userAgent'),
+    // 이 로그인에서 2차 인증을 마친 시각. 최고관리자는 이 값이 없으면 권한이 없다.
+    secondFactorAt: timestamp('secondFactorAt'),
     createdAt: timestamp('createdAt').default(NOW).notNull(),
     updatedAt: timestamp('updatedAt').default(NOW).notNull(),
   },

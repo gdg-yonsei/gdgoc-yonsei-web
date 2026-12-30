@@ -3,7 +3,7 @@ import 'server-only'
 import { eq } from 'drizzle-orm'
 import type { z } from 'zod'
 import { db } from '@/db'
-import { users } from '@/db/schema/users'
+import { storedRole, users } from '@/db/schema/users'
 import { invalidateMemberPublicCache } from '@/lib/server/cache'
 import { getMember } from '@/lib/server/fetcher/admin/get-member'
 import {
@@ -344,7 +344,7 @@ export async function updateMember(
           telephone: telephone
             ? telephone.replaceAll('-', '').replaceAll(' ', '')
             : null,
-          ...(canChangeRole && role ? { role } : {}),
+          ...(canChangeRole && role ? storedRole(role) : {}),
           updatedAt: new Date(),
           isForeigner,
           image: profileImage,
@@ -435,7 +435,7 @@ async function setRole(
     async () => {
       const generationNames = await getGenerationNamesForUserId(userId)
 
-      await db.update(users).set({ role }).where(eq(users.id, userId))
+      await db.update(users).set(storedRole(role)).where(eq(users.id, userId))
 
       invalidateMemberPublicCache({
         memberId: userId,

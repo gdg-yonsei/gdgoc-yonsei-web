@@ -13,6 +13,7 @@ import {
   type AccessContext,
   type ActionType,
   type ResourceType,
+  isLeadOrAbove,
 } from '@/lib/server/permission/policy'
 import {
   fail,
@@ -106,7 +107,7 @@ export function authorizeRole(
 export async function loadAccessibleGenerations(
   actor: Pick<Actor, 'userId' | 'role'>
 ): Promise<{ id: number; name: string }[]> {
-  if (actor.role === 'LEAD') {
+  if (isLeadOrAbove(actor.role)) {
     return db
       .select({ id: generations.id, name: generations.name })
       .from(generations)
@@ -127,7 +128,7 @@ export async function canAccessGeneration(
   actor: Pick<Actor, 'userId' | 'role'>,
   generationId: number | null | undefined
 ): Promise<boolean> {
-  if (actor.role === 'LEAD') return true
+  if (isLeadOrAbove(actor.role)) return true
   if (!generationId) return false
   const accessible = await loadAccessibleGenerations(actor)
   return accessible.some((generation) => generation.id === generationId)
@@ -154,7 +155,7 @@ export function canEditMember(
   target: { id: string; role: Role }
 ): boolean {
   if (target.id === actor.userId) return true
-  if (actor.role === 'LEAD') return true
+  if (isLeadOrAbove(actor.role)) return true
   return actor.role === 'CORE' && CORE_EDITABLE_ROLES.has(target.role)
 }
 
@@ -165,7 +166,7 @@ export function canChangeMemberEmail(
   targetId: string
 ): boolean {
   if (actor.via !== 'web') return false
-  return targetId === actor.userId || actor.role === 'LEAD'
+  return targetId === actor.userId || isLeadOrAbove(actor.role)
 }
 
 /**
@@ -177,7 +178,7 @@ export function canChangeMemberEmail(
 export function mayChangeEmailWithoutConfirmation(
   actor: Pick<Actor, 'role' | 'via'>
 ): boolean {
-  return actor.via === 'web' && actor.role === 'LEAD'
+  return actor.via === 'web' && isLeadOrAbove(actor.role)
 }
 
 /** 판정된 이메일 변경. `confirm`이면 `users.email`을 쓰지 않고 확인 메일을 보낸다(`email-change.ts`). */
@@ -248,7 +249,7 @@ export async function sharesGenerationWith(
   actor: Pick<Actor, 'userId' | 'role'>,
   memberId: string
 ): Promise<boolean> {
-  if (memberId === actor.userId || actor.role === 'LEAD') return true
+  if (memberId === actor.userId || isLeadOrAbove(actor.role)) return true
   const [mine, theirs] = await Promise.all([
     loadAccessibleGenerations(actor),
     // 역할과 무관하게 소속 파트의 기수만 본다.

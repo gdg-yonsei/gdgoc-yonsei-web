@@ -20,6 +20,7 @@ export {
   type AdminGenerationOption,
   type AdminGenerationScope,
 } from '@/lib/admin/generation-scope'
+import { isLeadOrAbove } from '@/lib/server/permission/policy'
 
 export const ADMIN_GENERATION_SCOPE_COOKIE = 'admin-generation-scope'
 // 기수 선택지는 최신순이며 canAccessAll은 LEAD에게만 true다.
@@ -35,7 +36,7 @@ export const resolveAdminGenerationScope = cache(async function (
   userId: string
 ): Promise<ResolvedAdminGenerationScope> {
   const role = await getUserRole(userId)
-  const canAccessAll = role === 'LEAD'
+  const canAccessAll = isLeadOrAbove(role)
   const options = await loadAccessibleGenerations({ userId, role })
 
   const cookieStore = await cookies()
@@ -61,7 +62,7 @@ export async function normalizeAdminGenerationScopeValueForUser(
   const options = await loadAccessibleGenerations({ userId, role })
   const scope = resolveScopeFromOptions(
     options,
-    role === 'LEAD',
+    isLeadOrAbove(role),
     requestedValue
   )
 

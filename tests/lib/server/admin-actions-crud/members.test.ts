@@ -275,7 +275,10 @@ describe('members CRUD server actions', () => {
 
     await acceptMemberAction({ error: '' }, formData)
 
-    expect(mockUpdateSet).toHaveBeenCalledWith({ role: 'CORE' })
+    expect(mockUpdateSet).toHaveBeenCalledWith({
+      role: 'CORE',
+      isSuperAdmin: false,
+    })
     expect(mockInvalidateMemberPublicCache).toHaveBeenCalledWith({
       memberId: 'pending-1',
       generationNames: ['5th'],

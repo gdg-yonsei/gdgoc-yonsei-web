@@ -38,6 +38,7 @@ export function privateForbidden(): NextResponse {
 const SERVICE_ERROR_STATUS: Record<ServiceErrorCode, number> = {
   UNAUTHORIZED: 401,
   FORBIDDEN: 403,
+  SECOND_FACTOR_REQUIRED: 403,
   NOT_FOUND: 404,
   VALIDATION: 400,
   CONFLICT: 409,

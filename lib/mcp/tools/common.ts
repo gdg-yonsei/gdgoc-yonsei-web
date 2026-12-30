@@ -9,6 +9,7 @@ import {
   type Actor,
   type ServiceResult,
 } from '@/lib/server/services/admin/types'
+import { isLeadOrAbove } from '@/lib/server/permission/policy'
 
 export const listArgs = {
   generationId: z
@@ -50,7 +51,7 @@ export function generationArg(
   actor: Actor,
   generationId?: number
 ): number | 'all' | undefined {
-  return generationId ?? (actor.role === 'LEAD' ? 'all' : undefined)
+  return generationId ?? (isLeadOrAbove(actor.role) ? 'all' : undefined)
 }
 
 export async function listPage<T>(
