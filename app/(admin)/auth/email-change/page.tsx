@@ -8,6 +8,7 @@ import {
   emailChangeSignInPath,
   isRecentSignIn,
 } from '@/lib/server/services/admin/email-change'
+import { requireSecondFactor } from '@/lib/server/second-factor/web-session'
 import { signInAgainAction } from '@/app/(admin)/auth/email-change/actions'
 import { EMAIL_CHANGE_MESSAGES } from '@/app/(admin)/auth/email-change/messages'
 
@@ -30,9 +31,13 @@ export default async function EmailChangePage({
     return redirect(emailChangeSignInPath(token))
   }
 
+  const tokenText = typeof token === 'string' ? token : ''
+  await requireSecondFactor(
+    `/auth/email-change?${new URLSearchParams({ token: tokenText })}`
+  )
+
   const locale = await getAdminLocale()
   const t = EMAIL_CHANGE_MESSAGES[locale]
-  const tokenText = typeof token === 'string' ? token : ''
 
   return (
     <div

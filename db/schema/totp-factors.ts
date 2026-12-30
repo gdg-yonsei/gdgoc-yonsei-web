@@ -10,8 +10,8 @@ export const totpFactors = sqliteTable('totp_factor', {
   secret: text('secret').notNull(),
   /** SHA-256 hex 배열의 JSON 문자열. 쓴 코드는 뺀다. */
   recoveryCodes: text('recoveryCodes').notNull().default('[]'),
-  /** 첫 코드를 확인한 시각. `null`이면 설정 중이라 인증 수단으로 세지 않는다. */
-  confirmedAt: timestamp('confirmedAt'),
+  /** 첫 코드를 확인하고 등록을 마친 시각. 설정 중인 비밀키는 여기가 아니라 `verification`에 둔다. */
+  confirmedAt: timestamp('confirmedAt').notNull(),
   /** 마지막으로 받아들인 코드의 시간 칸. 같은 코드를 두 번 받지 않는다. */
   lastStep: integer('lastStep').notNull().default(0),
   failedCount: integer('failedCount').notNull().default(0),

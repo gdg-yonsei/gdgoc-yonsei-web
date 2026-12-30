@@ -22,20 +22,35 @@ vi.mock('@/lib/server/services/admin/deleted-resource-cleanup', () => ({
   cleanupDeletedResource: vi.fn(async () => undefined),
 }))
 
+import { registerPasskey } from '@/tests/lib/server/second-factor/fixtures'
 import { memberValidation } from '@/lib/validations/member'
 import {
   deleteMember,
   updateMember,
   updateMemberRole,
 } from '@/lib/server/services/admin/members'
-import type { Actor } from '@/lib/server/services/admin/types'
+import { purposes } from '@/lib/server/second-factor/purpose'
+import { saveGrant } from '@/lib/server/second-factor/store'
+import type { Actor, ServiceResult } from '@/lib/server/services/admin/types'
 
 const web = (userId: string, role: Role): Actor => ({
   userId,
   role,
   scopes: 'session',
   via: 'web',
+  sessionId: `${userId}-login`,
 })
+
+/** 화면처럼, 확인을 요구받으면 바로 그 동작을 확인하고 같은 요청을 다시 보낸다. */
+async function confirming<T>(
+  actor: Actor,
+  run: () => Promise<ServiceResult<T>>
+): Promise<ServiceResult<T>> {
+  const first = await run()
+  if (first.ok || !first.purpose) return first
+  await saveGrant(actor.sessionId!, first.purpose)
+  return run()
+}
 
 async function add(id: string, role: Role) {
   const { db } = await getTestDb()
@@ -80,12 +95,12 @@ describe.each([
   [
     'the member form',
     (actor: Actor, userId: string, role: Role) =>
-      updateMember(actor, userId, form(role)),
+      confirming(actor, () => updateMember(actor, userId, form(role))),
   ],
   [
     'the role tool',
     (actor: Actor, userId: string, role: Role) =>
-      updateMemberRole(actor, { userId, role }),
+      confirming(actor, () => updateMemberRole(actor, { userId, role })),
   ],
 ])('changing roles through %s', (_name, change) => {
   it('lets a LEAD appoint another LEAD', async () => {
@@ -202,7 +217,34 @@ describe.each([
   })
 })
 
+describe('appointing a super admin', () => {
+  it('needs a registered second factor', async () => {
+    await add('super', 'SUPER_ADMIN')
+    const actor = web('super', 'SUPER_ADMIN')
+    const appoint = () =>
+      confirming(actor, () => updateMember(actor, 'lead', form('SUPER_ADMIN')))
+
+    expect(await appoint()).toMatchObject({ ok: false, code: 'CONFLICT' })
+    expect(await roles()).toMatchObject({ lead: 'LEAD' })
+
+    await registerPasskey('lead')
+    expect((await appoint()).ok).toBe(true)
+    expect(await roles()).toMatchObject({ lead: 'SUPER_ADMIN' })
+  })
+})
+
 describe('editing members', () => {
+  it('asks again only when the role or the email changes', async () => {
+    await add('super', 'SUPER_ADMIN')
+    const actor = web('super', 'SUPER_ADMIN')
+    expect((await updateMember(actor, 'lead', form('LEAD'))).ok).toBe(true)
+    expect(await updateMember(actor, 'lead2', form('CORE'))).toMatchObject({
+      code: 'SECOND_FACTOR_REQUIRED',
+      purpose: purposes.updateMember('lead2', { role: 'CORE' }),
+    })
+    expect(await roles()).toMatchObject({ lead2: 'LEAD' })
+  })
+
   it('does not let a LEAD edit a super admin', async () => {
     await add('super', 'SUPER_ADMIN')
     expect(
@@ -224,9 +266,17 @@ describe('editing members', () => {
     ).toMatchObject({ ok: false, code: 'FORBIDDEN' })
 
     await add('super', 'SUPER_ADMIN')
+    const actor = web('super', 'SUPER_ADMIN')
+    expect(await updateMember(actor, 'lead2', input, options)).toMatchObject({
+      ok: false,
+      code: 'SECOND_FACTOR_REQUIRED',
+    })
     expect(
-      (await updateMember(web('super', 'SUPER_ADMIN'), 'lead2', input, options))
-        .ok
+      (
+        await confirming(actor, () =>
+          updateMember(actor, 'lead2', input, options)
+        )
+      ).ok
     ).toBe(true)
   })
 
@@ -257,7 +307,17 @@ describe('deleting members', () => {
   it('lets a super admin delete a LEAD, but not the last one or themselves', async () => {
     await add('super', 'SUPER_ADMIN')
     const actor = web('super', 'SUPER_ADMIN')
-    expect((await deleteMember(actor, 'lead2')).ok).toBe(true)
+    // 확인은 동작마다 새로 받는다. 다른 사람의 삭제를 확인한 것으로는 지울 수 없다.
+    await saveGrant(actor.sessionId!, purposes.deleteMember('member'))
+    expect(await deleteMember(actor, 'lead2')).toMatchObject({
+      ok: false,
+      code: 'SECOND_FACTOR_REQUIRED',
+      purpose: purposes.deleteMember('lead2'),
+    })
+    expect(await roles()).toMatchObject({ lead2: 'LEAD' })
+    expect(
+      (await confirming(actor, () => deleteMember(actor, 'lead2'))).ok
+    ).toBe(true)
     for (const id of ['lead', 'super']) {
       expect(await deleteMember(actor, id)).toMatchObject({
         ok: false,

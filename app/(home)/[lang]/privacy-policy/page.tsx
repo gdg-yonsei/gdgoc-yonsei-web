@@ -153,10 +153,11 @@ export default async function PrivacyPolicyPage() {
                       </li>
                       <li>
                         <strong>이용 과정에서 저장되는 항목:</strong> 연동한
-                        Google·GitHub 계정 정보, 등록한 패스키, 로그인할 때의 IP
-                        주소와 브라우저 정보, 회원 역할, 소속 기수와 파트,
-                        세션과 프로젝트 참여 내역, 알림 설정과 공지 확인 기록,
-                        외부 앱 연결(MCP) 사용 기록
+                        Google·GitHub 계정 정보, 등록한 패스키와 인증 앱의
+                        비밀키(암호화해 보관), 로그인할 때의 IP 주소와 브라우저
+                        정보, 회원 역할, 소속 기수와 파트, 세션과 프로젝트 참여
+                        내역, 알림 설정과 공지 확인 기록, 외부 앱 연결(MCP) 사용
+                        기록
                       </li>
                     </ul>
                   </div>
@@ -470,7 +471,8 @@ export default async function PrivacyPolicyPage() {
                       </li>
                       <li>
                         <strong>Items Stored During Use:</strong> Linked Google
-                        or GitHub account information, registered passkeys, IP
+                        or GitHub account information, registered passkeys and
+                        the encrypted secret of your authenticator app, IP
                         address and browser information at sign-in, your member
                         role, generation and part, session and project
                         participation, notification settings and read notices,

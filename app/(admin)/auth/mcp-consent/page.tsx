@@ -10,6 +10,7 @@ import { db } from '@/db'
 import { oauthClient } from '@/db/schema/oauth'
 import { getAdminLocale } from '@/lib/admin-i18n/server'
 import { getUserRole } from '@/lib/server/fetcher/admin/get-user-role'
+import { requireSecondFactor } from '@/lib/server/second-factor/web-session'
 import {
   canConnectMcp,
   displayName,
@@ -77,6 +78,7 @@ export default async function McpConsentPage({
     return redirect(`/auth/sign-in?${query}`)
   }
 
+  await requireSecondFactor(`/auth/mcp-consent?${query}`)
   const role = await getUserRole(session.user.id)
   if (!canConnectMcp(role)) {
     return <ConsentError title={t.errorTitle} message={t.notApproved} />

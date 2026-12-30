@@ -125,7 +125,10 @@ describe('sessions CRUD server actions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
 
-    mockAuth.mockResolvedValue({ user: { id: 'lead-user-id' } })
+    mockAuth.mockResolvedValue({
+      user: { id: 'lead-user-id' },
+      session: { id: 'login-session' },
+    })
     mockHandlePermission.mockResolvedValue(true)
     mockGetUserRole.mockResolvedValue('LEAD')
 

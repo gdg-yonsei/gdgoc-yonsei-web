@@ -41,6 +41,12 @@ export type ServiceFailure = {
   purpose?: string
 }
 
+/** 폼이 보일 실패. `secondFactor`가 있으면 폼이 확인 창을 띄우고, 확인되면 같은 내용을 다시 제출한다. */
+export type ActionError = {
+  error: string
+  secondFactor?: { purpose: string }
+}
+
 export type ServiceResult<T> = { ok: true; data: T } | ServiceFailure
 
 export function ok<T>(data: T): { ok: true; data: T } {

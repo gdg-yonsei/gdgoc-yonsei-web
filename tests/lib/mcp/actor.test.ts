@@ -4,7 +4,7 @@ const { readUserRole, consentRows } = vi.hoisted(() => ({
   readUserRole: vi.fn(),
   consentRows: vi.fn(),
 }))
-vi.mock('@/lib/server/fetcher/admin/get-user-role', () => ({
+vi.mock('@/lib/server/fetcher/admin/read-user-role', () => ({
   readUserRole,
 }))
 vi.mock('@/db', () => ({

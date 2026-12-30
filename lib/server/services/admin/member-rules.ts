@@ -9,6 +9,7 @@ import { db } from '@/db'
 import { guard, type Statement } from '@/db/batch'
 import { storedRole, users } from '@/db/schema/users'
 import { isLeadOrAbove } from '@/lib/server/permission/policy'
+import { hasSecondFactor } from '@/lib/server/second-factor'
 import { authorize } from '@/lib/server/services/admin/authorize'
 import {
   fail,
@@ -61,6 +62,19 @@ export function refuseRoleChange(
       : null
   }
   return refuseManaging(actor, target)
+}
+
+/** 최고관리자는 2차 인증 없이는 로그인할 수 없으므로, 수단을 하나 이상 등록한 사람만 임명한다. */
+export async function refuseAppointment(
+  target: MemberTarget,
+  next: Role
+): Promise<ServiceFailure | null> {
+  return next !== 'SUPER_ADMIN' || (await hasSecondFactor(target.id))
+    ? null
+    : fail(
+        'CONFLICT',
+        'This member must register a passkey or an authenticator app before becoming a super admin.'
+      )
 }
 
 /** 계정을 지울 수 없는 이유. 지울 수 있으면 `null`이다. */

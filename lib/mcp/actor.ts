@@ -4,7 +4,7 @@ import { and, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { oauthConsent } from '@/db/schema/oauth'
 import type { Role, StoredRole } from '@/db/schema/users'
-import { readUserRole } from '@/lib/server/fetcher/admin/get-user-role'
+import { readUserRole } from '@/lib/server/fetcher/admin/read-user-role'
 import {
   SCOPES,
   type Actor,

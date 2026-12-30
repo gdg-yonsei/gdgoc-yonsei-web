@@ -2,7 +2,7 @@ CREATE TABLE `totp_factor` (
 	`userId` text PRIMARY KEY NOT NULL,
 	`secret` text NOT NULL,
 	`recoveryCodes` text DEFAULT '[]' NOT NULL,
-	`confirmedAt` integer,
+	`confirmedAt` integer NOT NULL,
 	`lastStep` integer DEFAULT 0 NOT NULL,
 	`failedCount` integer DEFAULT 0 NOT NULL,
 	`lockedUntil` integer,

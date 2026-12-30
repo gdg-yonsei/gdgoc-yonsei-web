@@ -14,6 +14,8 @@ import {
   type AdminMemberListItem,
 } from '@/lib/server/fetcher/admin/get-members'
 import { logger } from '@/lib/server/logger'
+import { requireStepUp } from '@/lib/server/second-factor'
+import { purposes } from '@/lib/server/second-factor/purpose'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
 import { cleanupDeletedResource } from '@/lib/server/services/admin/deleted-resource-cleanup'
 import {
@@ -29,6 +31,7 @@ import {
 } from '@/lib/server/services/admin/authorize'
 import {
   MEMBER_CHANGED,
+  refuseAppointment,
   refuseLastOne,
   refuseMemberDelete,
   refuseRoleChange,
@@ -335,6 +338,7 @@ export async function updateMember(
   if (nextRole) {
     const refused =
       refuseRoleChange(actor, target, nextRole) ??
+      (await refuseAppointment(target, nextRole)) ??
       (await refuseLastOne(target, nextRole))
     if (refused) return refused
   }
@@ -352,6 +356,21 @@ export async function updateMember(
     return fail('VALIDATION', UNACCEPTABLE_IMAGE, {
       profileImage: [UNACCEPTABLE_IMAGE],
     })
+  }
+  // 남의 역할이나 로그인 이메일을 바꾸는 저장만 확인받는다. 사진을 새 키로 복사하기 전에 확인해야 다시 제출할 수 있다.
+  const newEmail =
+    emailChange.data?.kind === 'write'
+      ? emailChange.data.values.email
+      : undefined
+  if (memberId !== actor.userId && (nextRole || newEmail)) {
+    const confirmed = await requireStepUp(
+      actor,
+      purposes.updateMember(memberId, {
+        ...(nextRole ? { role: nextRole } : {}),
+        ...(newEmail ? { email: newEmail } : {}),
+      })
+    )
+    if (!confirmed.ok) return confirmed
   }
   const stored = await verifyUploadedImages(
     [parsed.data.profileImage],
@@ -567,8 +586,15 @@ export async function updateMemberRole(
   const target = await findMemberTarget(userId)
   if (!target) return fail('NOT_FOUND', NOT_FOUND)
   const refused =
-    refuseRoleChange(actor, target, role) ?? (await refuseLastOne(target, role))
+    refuseRoleChange(actor, target, role) ??
+    (await refuseAppointment(target, role)) ??
+    (await refuseLastOne(target, role))
   if (refused) return refused
+  const confirmed = await requireStepUp(
+    actor,
+    purposes.changeRole(userId, role)
+  )
+  if (!confirmed.ok) return confirmed
 
   return setRole(target, role, 'admin.members.role')
 }
@@ -590,6 +616,8 @@ export async function deleteMember(
   const refused =
     refuseMemberDelete(actor, target) ?? (await refuseLastOne(target, null))
   if (refused) return refused
+  const confirmed = await requireStepUp(actor, purposes.deleteMember(userId))
+  if (!confirmed.ok) return confirmed
 
   return withDbErrors(
     'admin.members.delete',

@@ -5,11 +5,11 @@ import { ChevronLeftIcon } from '@heroicons/react/24/outline'
 import { getMember } from '@/lib/server/fetcher/admin/get-member'
 import { formatUserName } from '@/lib/format/user-name'
 import { updateMemberAction } from '@/app/(admin)/admin/members/[memberId]/edit/actions'
-import { hasPermission } from '@/lib/server/permission/has-permission'
 import { requirePermission } from '@/lib/server/permission/require-permission'
 import { forbidden, notFound } from 'next/navigation'
 import { authorizeMemberEdit } from '@/lib/server/services/admin/members'
 import { canChangeMemberEmail } from '@/lib/server/services/admin/authorize'
+import { refuseRoleChange } from '@/lib/server/services/admin/member-rules'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
 import ImageUpload from '@/app/(admin)/admin/members/[memberId]/edit/image-upload'
 import SubmitButton from '@/app/components/admin/submit-button'
@@ -21,6 +21,16 @@ import { savedVersionKey } from '@/lib/admin/form-version'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 import BilingualPanel from '@/app/components/admin/bilingual-panel'
 import { connection } from 'next/server'
+import type { Role } from '@/db/schema/users'
+
+const ROLES: Role[] = [
+  'UNVERIFIED',
+  'MEMBER',
+  'CORE',
+  'LEAD',
+  'ALUMNUS',
+  'SUPER_ADMIN',
+]
 
 export const metadata: Metadata = {
   title: 'Edit Member',
@@ -35,7 +45,7 @@ export default async function EditMemberPage({
   const t = getAdminMessages(locale)
   const { memberId } = await params
 
-  const session = await requirePermission('put', 'members', memberId)
+  await requirePermission('put', 'members', memberId)
 
   const actor = await getWebActor()
   const editable = actor ? await authorizeMemberEdit(actor, memberId) : null
@@ -49,6 +59,11 @@ export default async function EditMemberPage({
   if (!memberData) {
     notFound()
   }
+  // 고를 수 있는 역할만 보인다. 바꿀 수 있는 역할이 없으면 역할 칸을 두지 않는다.
+  const selectableRoles = ROLES.filter(
+    (role) =>
+      role === memberData.role || !refuseRoleChange(actor, editable.data, role)
+  )
   const updateMemberActionWithMemberId = updateMemberAction.bind(null, memberId)
 
   return (
@@ -185,8 +200,11 @@ export default async function EditMemberPage({
             isChecked={memberData.isForeigner}
           />
 
-          {(await hasPermission(session?.user?.id, 'put', 'membersRole')) && (
-            <MemberRoleManager userRole={memberData.role} />
+          {selectableRoles.length > 1 && (
+            <MemberRoleManager
+              userRole={memberData.role}
+              roles={selectableRoles}
+            />
           )}
           <SubmitButton />
         </DataForm>

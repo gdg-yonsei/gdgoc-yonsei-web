@@ -50,7 +50,7 @@ totpFactors: {
   ;(userId /* PK, FK cascade */,
     secret,
     recoveryCodes /* JSON 문자열, SHA-256 hex 배열 */,
-    confirmedAt /* null이면 설정 중 */,
+    confirmedAt /* not null. 설정 중인 비밀키는 verification에 둔다 */,
     lastStep /* default 0 */,
     failedCount /* default 0 */,
     lockedUntil,

@@ -1,13 +1,20 @@
 'use client'
 
 /** 요청 하나의 확정·거절 버튼. 처리에 실패한 요청은 다시 쓸 수 없으므로 이유만 남기고 버튼을 치운다. */
-import { useActionState, useSyncExternalStore } from 'react'
+import {
+  useActionState,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react'
 import { useFormStatus } from 'react-dom'
 import {
   decideMcpRequestAction,
   type McpRequestDecisionState,
 } from '@/app/(admin)/admin/mcp/requests/actions'
 import { useAdminI18n } from '@/app/components/admin/admin-i18n-provider'
+import SecondFactorDialog from '@/app/components/admin/second-factor-dialog'
 import { cn } from '@/lib/cn'
 import { useArmed } from '@/lib/hooks/use-armed'
 
@@ -26,10 +33,12 @@ function useHydrated(): boolean {
 
 function DecisionButtons({
   canConfirm,
+  confirmRef,
   destructive,
   label,
 }: {
   canConfirm: boolean
+  confirmRef: RefObject<HTMLButtonElement | null>
   destructive: boolean
   label: string
 }) {
@@ -43,6 +52,7 @@ function DecisionButtons({
     <div className={'flex flex-wrap items-center gap-2'}>
       {canConfirm && (
         <button
+          ref={confirmRef}
           type={'submit'}
           name={'decision'}
           value={'confirm'}
@@ -91,22 +101,40 @@ export default function DecisionForm({
     decideMcpRequestAction,
     initialState
   )
+  const confirmRef = useRef<HTMLButtonElement>(null)
+  // 닫거나 마친 확인 요청. 같은 요청으로 창을 다시 열지 않는다.
+  const [handled, setHandled] = useState<McpRequestDecisionState | null>(null)
+  const secondFactor = handled === state ? undefined : state.secondFactor
 
   return (
-    <form action={formAction} className={'flex flex-col gap-2'}>
-      <input type={'hidden'} name={'requestId'} value={requestId} />
-      {shown && <input type={'hidden'} name={'shown'} value={shown} />}
-      {state.error ? (
-        <p role={'alert'} className={'text-danger type-body-sm'}>
-          {state.error}
-        </p>
-      ) : (
-        <DecisionButtons
-          canConfirm={shown !== null}
-          destructive={destructive}
-          label={label}
+    <>
+      <form action={formAction} className={'flex flex-col gap-2'}>
+        <input type={'hidden'} name={'requestId'} value={requestId} />
+        {shown && <input type={'hidden'} name={'shown'} value={shown} />}
+        {state.error ? (
+          <p role={'alert'} className={'text-danger type-body-sm'}>
+            {state.error}
+          </p>
+        ) : (
+          <DecisionButtons
+            canConfirm={shown !== null}
+            confirmRef={confirmRef}
+            destructive={destructive}
+            label={label}
+          />
+        )}
+      </form>
+      {secondFactor && (
+        <SecondFactorDialog
+          purpose={secondFactor.purpose}
+          onClose={() => setHandled(state)}
+          onVerified={() => {
+            setHandled(state)
+            // 어느 버튼으로 제출했는지도 값이므로 확정 버튼으로 다시 제출한다.
+            confirmRef.current?.form?.requestSubmit(confirmRef.current)
+          }}
         />
       )}
-    </form>
+    </>
   )
 }

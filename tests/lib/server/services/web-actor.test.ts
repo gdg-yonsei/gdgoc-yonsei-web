@@ -30,13 +30,17 @@ describe('getWebActor', () => {
   })
 
   it('builds a session-scoped actor with the stored role', async () => {
-    mockGetAuthSession.mockResolvedValue({ user: { id: 'u1' } })
+    mockGetAuthSession.mockResolvedValue({
+      user: { id: 'u1' },
+      session: { id: 'login-session' },
+    })
     mockGetUserRole.mockResolvedValue('CORE')
     await expect(getWebActor()).resolves.toEqual({
       userId: 'u1',
       role: 'CORE',
       scopes: 'session',
       via: 'web',
+      sessionId: 'login-session',
     })
   })
 })

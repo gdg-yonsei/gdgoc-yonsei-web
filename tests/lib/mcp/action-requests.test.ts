@@ -36,6 +36,8 @@ import {
 import { defineTool } from '@/lib/mcp/registry'
 import { createGymsMcpHandler } from '@/lib/mcp/server'
 import { ALL_TOOLS } from '@/lib/mcp/tools'
+import { purposes } from '@/lib/server/second-factor/purpose'
+import { saveGrant } from '@/lib/server/second-factor/store'
 import { revokeMcpConnection } from '@/lib/server/services/admin/mcp-connections'
 import { ok, type Actor } from '@/lib/server/services/admin/types'
 
@@ -317,6 +319,41 @@ describe('calling an approval, role or delete tool through MCP', () => {
 
     expect(await requestsOf(lead.id)).toHaveLength(0)
     expect(await requestsOf(core.id)).toHaveLength(0)
+  })
+
+  // AI 도구는 최고관리자의 요청도 LEAD로 받는다. 웹에서 확정할 때 최고관리자 권한으로 바뀌면 안 된다.
+  it('runs the request of a super admin as a LEAD, after a second factor', async () => {
+    const superAdmin = await addUser('SUPER_ADMIN')
+    const lead = await addUser('LEAD')
+    const pending = await addUser('UNVERIFIED')
+    const actor = {
+      ...webActor(superAdmin.id, 'SUPER_ADMIN'),
+      sessionId: 'super-login',
+    }
+    const requested = await requestConfirmation(
+      mcpActor(superAdmin.id),
+      tool('approve_member'),
+      { userId: pending.id, role: 'member' }
+    )
+    expect(requested.ok).toBe(true)
+    const [request] = await requestsOf(superAdmin.id)
+
+    // 확인을 요구해도 요청은 그대로 남아 다시 확정할 수 있다.
+    expect(await confirm(actor, request!.id)).toMatchObject({
+      ok: false,
+      code: 'SECOND_FACTOR_REQUIRED',
+      purpose: purposes.confirmMcpRequest(request!.id),
+    })
+    expect(await roleOf(pending.id)).toBe('UNVERIFIED')
+    await saveGrant('super-login', purposes.confirmMcpRequest(request!.id))
+    expect((await confirm(actor, request!.id)).ok).toBe(true)
+    expect(await roleOf(pending.id)).toBe('MEMBER')
+
+    await expect(
+      requestConfirmation(mcpActor(superAdmin.id), tool('delete_member'), {
+        userId: lead.id,
+      })
+    ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
   })
 
   it('returns the live request when the same call is repeated', async () => {

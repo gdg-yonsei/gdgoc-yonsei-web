@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b9b41157-d027-4a3b-a651-a55c2ce83e3f",
+  "id": "ecfa35ba-7cb9-40da-9990-d0c413260392",
   "prevId": "05dac7f7-1480-4e53-a1dd-7352b8ed1b63",
   "tables": {
     "account": {
@@ -3201,7 +3201,7 @@
           "name": "confirmedAt",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "lastStep": {

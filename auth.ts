@@ -37,6 +37,13 @@ import { getAuthEnv } from '@/lib/server/env-core'
 import { nextCookies } from '@/lib/server/next-cookies'
 import { authRateLimitStorage } from '@/lib/server/rate-limit/auth-storage'
 import {
+  awaitsSecondFactor,
+  guardConsent,
+  guardPasskeyChange,
+  recordPasskeySignIn,
+} from '@/lib/server/second-factor/auth-hooks'
+import { secondFactorPath } from '@/lib/server/second-factor/return-path'
+import {
   hasApprovedClient,
   leavesSite,
   ownErrorPage,
@@ -155,6 +162,18 @@ function createAuth() {
           const context = await authorizeWithConsentPrompt(ctx)
           return context ? { context } : undefined
         }
+        if (ctx.path === '/oauth2/consent') {
+          return guardConsent(await getSessionFromCtx(ctx))
+        }
+        if (ctx.path === '/passkey/verify-registration') {
+          return guardPasskeyChange(await getSessionFromCtx(ctx), {})
+        }
+        if (ctx.path === '/passkey/delete-passkey') {
+          const { id } = (ctx.body ?? {}) as { id?: unknown }
+          return guardPasskeyChange(await getSessionFromCtx(ctx), {
+            deleteId: id,
+          })
+        }
         if (ctx.path !== '/oauth2/register') return
         const rejection = registrationRejection(ctx.body)
         if (rejection) {
@@ -189,6 +208,10 @@ function createAuth() {
       // 밖으로 가는 이동이면, 요청한 사람이 그 클라이언트를 승인한 적이 있을 때만 그대로 둔다(authorize-redirect.ts).
       // 동의 화면에서 거절했을 때의 access_denied는 /oauth2/consent가 만들므로 여기를 지나지 않는다.
       after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === '/passkey/verify-authentication') {
+          const { response } = (ctx.body ?? {}) as { response?: unknown }
+          return recordPasskeySignIn(ctx.context.newSession?.session, response)
+        }
         if (ctx.path !== '/oauth2/authorize') return
         const redirect = pendingRedirect(
           ctx.context.returned,
@@ -196,17 +219,27 @@ function createAuth() {
         )
         if (!redirect || !leavesSite(redirect.url, authOrigin)) return
 
-        const clientId = authorizationParams(ctx)?.params.client_id
+        const params = authorizationParams(ctx)?.params ?? {}
+        const clientId = params.client_id
         const session = await getSessionFromCtx(ctx)
-        if (
+        const approved =
           session &&
           typeof clientId === 'string' &&
           (await hasApprovedClient(session.user.id, clientId))
-        ) {
-          return
-        }
+        // 승인한 클라이언트에는 동의 화면 없이 코드가 나간다. 최고관리자는 2차 인증을 마친 뒤 이 요청을 다시 한다.
+        const pending = approved && (await awaitsSecondFactor(session))
+        if (approved && !pending) return
 
-        const url = ownErrorPage(`${ctx.context.baseURL}/error`, redirect.url)
+        const url = pending
+          ? secondFactorPath(
+              `/api/auth/oauth2/authorize?${new URLSearchParams(
+                Object.entries(params).filter(
+                  (entry): entry is [string, string] =>
+                    typeof entry[1] === 'string'
+                )
+              )}`
+            )
+          : ownErrorPage(`${ctx.context.baseURL}/error`, redirect.url)
         if (redirect.json) return ctx.json({ redirect: true, url })
         throw ctx.redirect(url)
       }),
