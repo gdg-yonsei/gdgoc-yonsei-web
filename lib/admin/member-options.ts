@@ -7,7 +7,7 @@ export type MemberMembership = {
   partId?: number | null
 }
 
-/** getMembers는 (멤버, 기수)마다 한 행을 돌려주므로, 멤버별로 소속 기수·파트를 모은다. */
+/** 소속마다 한 행인 목록을 멤버별로 묶는다. 멤버와 소속의 순서는 처음 나온 순서다. */
 export function groupMemberships<T extends { id: string } & MemberMembership>(
   rows: readonly T[]
 ): Array<
