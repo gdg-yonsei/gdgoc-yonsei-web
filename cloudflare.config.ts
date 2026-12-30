@@ -79,6 +79,10 @@ export default defineConfig(async ({ mode }) => {
         // 공유 카드의 사진 축소와 JPEG 인코딩(lib/seo/social-image.tsx).
         IMAGES: bindings.images(),
         DB: bindings.d1(target?.database ?? D1_DATABASE),
+        // 매일 만드는 DB 백업(lib/server/backup.ts). 회원 정보가 들어 있으므로 공개 주소를 붙이지 않는다.
+        BACKUPS: bindings.r2({
+          name: target?.backupBucket ?? 'gdgoc-yonsei-db-backup',
+        }),
         // 모든 isolate가 함께 세는 호출 제한(lib/server/rate-limit).
         RATE_LIMITER: bindings.durableObject({
           worker,
@@ -103,8 +107,8 @@ export default defineConfig(async ({ mode }) => {
               CLOUDFLARE_ACCOUNT_ID: text('CLOUDFLARE_ACCOUNT_ID'),
               R2_BUCKET_NAME: text('R2_BUCKET_NAME'),
             }),
-        // 학교 도메인이 이 Worker를 가리킨 뒤에 'on'으로 바꾼다(worker/index.ts). 그 전에는 옛 사이트로 보내게 된다.
-        ALIAS_REDIRECT: bindings.text('off'),
+        // gdgoc.moveto.kr로 온 방문을 대표 주소로 보낸다(worker/index.ts). 학교 도메인이 이 Worker를 가리킬 때만 켠다.
+        ALIAS_REDIRECT: bindings.text('on'),
         BETTER_AUTH_SECRET: bindings.secret(),
         GITHUB_CLIENT_ID: bindings.secret(),
         GITHUB_CLIENT_SECRET: bindings.secret(),

@@ -21,6 +21,7 @@ export type DeploymentTarget = {
   worker: string
   database: { name: string; id?: string }
   responseBucket: string
+  backupBucket: string
   imageBucket: string
   imageUrl: string
   siteUrl: string
@@ -30,6 +31,7 @@ const PRODUCTION: DeploymentTarget = {
   worker: 'gdgoc-yonsei-web',
   database: D1_DATABASE,
   responseBucket: 'gdgoc-yonsei-response-store',
+  backupBucket: 'gdgoc-yonsei-db-backup',
   imageBucket: PRODUCTION_IMAGE_BUCKET,
   imageUrl: 'https://image.gdgyonsei.moveto.kr',
   siteUrl: `https://${CANONICAL_HOST}`,
@@ -42,6 +44,7 @@ const PREVIEW: DeploymentTarget = {
   worker: 'gdgoc-yonsei-web-preview',
   database: { name: 'gdgoc-yonsei-db-preview' },
   responseBucket: 'gdgoc-yonsei-preview-response-store',
+  backupBucket: 'gdgoc-yonsei-preview-db-backup',
   imageBucket: 'gdgoc-yonsei-dev',
   imageUrl: 'https://dev.image.gdgyonsei.moveto.kr',
   siteUrl: `https://${PREVIEW_HOST}`,

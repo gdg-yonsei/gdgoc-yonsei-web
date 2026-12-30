@@ -56,7 +56,9 @@ describe('production', () => {
       NEXT_PUBLIC_SITE_URL: 'https://gdgoc.yonsei.ac.kr',
       NEXT_PUBLIC_IMAGE_URL: 'https://image.gdgyonsei.moveto.kr',
       R2_BUCKET_NAME: 'gdgoc-yonsei',
+      ALIAS_REDIRECT: 'on',
     })
+    expect(config.env.BACKUPS).toMatchObject({ name: 'gdgoc-yonsei-db-backup' })
     expect(JSON.stringify(config)).not.toMatch(/preview|dev\.image|-dev"/)
   })
 })

@@ -10,6 +10,7 @@
 | D1             | `gdgoc-yonsei-db-preview`                | `gdgoc-yonsei-db`                       |
 | 캐시 버킷      | `gdgoc-yonsei-preview-response-store`    | `gdgoc-yonsei-response-store`           |
 | 이미지 버킷    | `gdgoc-yonsei-dev`                       | `gdgoc-yonsei`                          |
+| 백업 버킷      | `gdgoc-yonsei-preview-db-backup`         | `gdgoc-yonsei-db-backup`                |
 | 메일           | 보내지 않는다(키가 있어도 코드가 막는다) | 보낸다                                  |
 | Search Console | 연결하지 않는다                          | 연결한다                                |
 | 검색 노출      | 모든 응답에 noindex                      | `gdgoc.yonsei.ac.kr`만 노출             |
@@ -22,6 +23,7 @@
 ```bash
 npx wrangler d1 create gdgoc-yonsei-db-preview --location apac
 npx wrangler r2 bucket create gdgoc-yonsei-preview-response-store
+npx wrangler r2 bucket create gdgoc-yonsei-preview-db-backup
 npx cf d1 migrations apply <새 D1의 ID> --dir drizzle
 ```
 

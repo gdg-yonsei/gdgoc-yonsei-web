@@ -195,6 +195,8 @@ describe('the CNAME target of the school domain', () => {
       expect(response.headers.get('Location')).toBe(
         'https://gdgoc.yonsei.ac.kr/ko/project?q=a%20b'
       )
+      // 브라우저가 301을 끝없이 기억하면, 끈 뒤에도 이미 온 방문자를 되돌릴 수 없다.
+      expect(response.headers.get('Cache-Control')).toBe('max-age=3600')
     }
     expect(vinextFetch).not.toHaveBeenCalled()
   })
