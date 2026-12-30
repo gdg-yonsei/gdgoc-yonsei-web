@@ -150,7 +150,7 @@ export async function requireStepUp(actor: Actor, purpose: string): Promise<Serv
 
 ### Task 6: 문서, e2e, 마무리
 
-- [ ] `docs/architecture/auth-and-permissions.md`, `mcp.md`, `docs/development.md`, `scripts/seed-dev.ts`(개발용 최고관리자 1명). 첫 최고관리자 지정과 잠김 복구 SQL을 문서에 둔다.
+- [ ] `docs/architecture/auth-and-permissions.md`, `mcp.md`, `docs/development.md`, `scripts/seed-dev.ts`는 바꾸지 않는다(시드 계정은 로그인할 수 없어 최고관리자를 넣어도 쓸 수 없다). 첫 최고관리자 지정과 잠김 복구 SQL을 문서에 둔다.
 - [ ] e2e `tests/e2e/super-admin.spec.ts`: 가상 인증기로 로그인 확인 → LEAD 삭제 → 확인 창 → 삭제됨, 인증 앱 코드로 같은 흐름, 확인 전 `/admin/members` 접근은 확인 화면으로 이동.
 - [ ] 단위 테스트, 타입, 린트, 빌드, e2e, `node scripts/ci/check-migrations.mjs origin/main` 통과.
 - [ ] 다른 작업자에게 브랜치 전체 리뷰(보안 중심)를 맡기고 지적을 처리한다.
