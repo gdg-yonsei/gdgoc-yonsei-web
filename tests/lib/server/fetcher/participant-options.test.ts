@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { getMembers } = vi.hoisted(() => ({ getMembers: vi.fn() }))
 vi.mock('@/lib/server/fetcher/admin/get-members', () => ({ getMembers }))
 
-import { getSessionMemberOptions } from '@/app/(admin)/admin/sessions/_lib/session-member-options'
+import { getParticipantOptions } from '@/lib/server/fetcher/admin/get-participant-options'
 
 const row = (id: string, generationId: number, part: string) => ({
   id,
@@ -24,10 +24,10 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
-describe('getSessionMemberOptions', () => {
+describe('getParticipantOptions', () => {
   it('reads members of every generation explicitly', async () => {
     getMembers.mockResolvedValue([])
-    await getSessionMemberOptions()
+    await getParticipantOptions()
     // 범위 없이 부르면 "접근할 기수 없음"으로 보고 빈 목록이 된다.
     expect(getMembers).toHaveBeenCalledWith({ kind: 'all' })
   })
@@ -39,7 +39,7 @@ describe('getSessionMemberOptions', () => {
       row('b', 2, 'Web'),
     ])
 
-    const options = await getSessionMemberOptions()
+    const options = await getParticipantOptions()
 
     expect(options).toEqual([
       {

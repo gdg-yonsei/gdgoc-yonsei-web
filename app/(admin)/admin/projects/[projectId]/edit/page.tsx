@@ -1,12 +1,9 @@
 import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
 import { getProject } from '@/lib/server/fetcher/admin/get-project'
 import { notFound } from 'next/navigation'
-import AdminNavigationButton from '@/app/components/admin/admin-navigation-button'
-import { ChevronLeftIcon } from '@heroicons/react/24/outline'
+import AdminPageHeader from '@/app/components/admin/page-header'
 import { updateProjectAction } from '@/app/(admin)/admin/projects/[projectId]/edit/actions'
-import DataForm from '@/app/components/admin/data-form'
-import SubmitButton from '@/app/components/admin/submit-button'
-import { getProjectMemberOptions } from '@/lib/server/fetcher/admin/get-project-member-options'
+import { getParticipantOptions } from '@/lib/server/fetcher/admin/get-participant-options'
 import { getTagNames } from '@/lib/server/services/admin/project-tags'
 import { Metadata } from 'next'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
@@ -17,7 +14,8 @@ import {
 } from '@/lib/server/admin-generation-scope'
 import AdminGenerationScopeMismatchNotice from '@/app/components/admin/admin-generation-scope-mismatch-notice'
 import { savedVersionKey } from '@/lib/admin/form-version'
-import ProjectFormFields from '@/app/(admin)/admin/projects/_components/project-form-fields'
+import ProjectForm from '@/app/(admin)/admin/projects/_components/project-form'
+import { toProjectFormValues } from '@/app/(admin)/admin/projects/_lib/project-form-values'
 import { connection } from 'next/server'
 
 export const metadata: Metadata = {
@@ -53,7 +51,7 @@ export default async function EditProjectPage({
     session?.user?.id
       ? resolveAdminGenerationScope(session.user.id)
       : Promise.resolve(null),
-    getProjectMemberOptions(),
+    getParticipantOptions(),
     getTagNames(),
   ])
   const actualGeneration = projectData.generation
@@ -73,33 +71,25 @@ export default async function EditProjectPage({
           locale={locale}
         />
       )}
-      <AdminNavigationButton href={`/admin/projects/${projectId}`}>
-        <ChevronLeftIcon className={'size-8'} />
-        <p className={'text-lg'}>
-          {projectData.name} {t.project}
-        </p>
-      </AdminNavigationButton>
-      <div className={'admin-title py-4'}>
-        {t.edit} {projectData.name} {t.project}
-      </div>
+      <AdminPageHeader
+        title={[t.editProject, actualGeneration?.name]
+          .filter(Boolean)
+          .join(' · ')}
+        backHref={`/admin/projects/${projectId}`}
+        backLabel={(locale === 'ko' && projectData.nameKo) || projectData.name}
+      />
       {/* 저장된 버전마다 key를 바꿔, 저장 후 돌아왔을 때 이전 편집 내용 대신 저장된 값을 보여 준다. */}
-      <DataForm
+      <ProjectForm
         key={savedVersionKey(projectData.updatedAt)}
         action={updateProjectActionWithProjectId}
-        className={'admin-form-grid w-full gap-4'}
-      >
-        <ProjectFormFields
-          t={t}
-          generation={{
-            id: actualGeneration?.id ?? projectData.generationId,
-            name: actualGeneration?.name,
-          }}
-          members={membersList}
-          tagNames={tagNames}
-          project={projectData}
-        />
-        <SubmitButton />
-      </DataForm>
+        generation={{
+          id: actualGeneration?.id ?? projectData.generationId,
+          name: actualGeneration?.name,
+        }}
+        members={membersList}
+        tagNames={tagNames}
+        project={toProjectFormValues(projectData)}
+      />
     </AdminDefaultLayout>
   )
 }

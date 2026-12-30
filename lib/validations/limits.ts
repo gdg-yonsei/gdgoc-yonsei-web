@@ -14,3 +14,8 @@ export const MAX_ID_LENGTH = 128
 export const MAX_IMAGES = 100
 /** 한 항목의 참가자·구성원 수. */
 export const MAX_PEOPLE = 1_000
+/** 세션 정원. */
+export const MAX_CAPACITY = 100_000
+/** 세션 시각의 허용 범위(서울 기준 2000~2100년). */
+export const MIN_SESSION_INSTANT = new Date('2000-01-01T00:00:00+09:00')
+export const MAX_SESSION_INSTANT = new Date('2101-01-01T00:00:00+09:00')

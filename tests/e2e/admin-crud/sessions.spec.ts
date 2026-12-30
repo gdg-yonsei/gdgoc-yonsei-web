@@ -53,7 +53,7 @@ test.describe('sessions CRUD', () => {
       await page
         .getByRole('textbox', { name: 'Name (English)' })
         .fill(updatedSessionName)
-      await page.getByRole('button', { name: 'Submit' }).click()
+      await page.getByRole('button', { name: 'Save' }).click()
 
       await expect(
         page.getByText(updatedSessionName, { exact: true }).first()

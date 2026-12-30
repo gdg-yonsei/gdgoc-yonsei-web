@@ -10,11 +10,7 @@ import {
   readTrimmedOrNull,
   readWallClockDate,
 } from '@/lib/server/form-data/fields'
-import {
-  ACTIVITY_CATEGORIES,
-  type ActivityCategory,
-  type SessionType,
-} from '@/lib/validations/session'
+import type { SessionType } from '@/lib/validations/session'
 
 export function parseAcceptMemberForm(formData: FormData) {
   return {
@@ -108,18 +104,13 @@ export function parseProjectForm(formData: FormData) {
   }
 }
 
-// 조작된 요청의 알 수 없는 세션 종류는 파트 세션, 활동 분류는 tech_talk로 바꾼다.
+// 조작된 요청의 알 수 없는 세션 종류는 파트 세션으로 바꾼다. 활동 분류는 폼에서 직접 고르는 필수 항목이라
+// 고르지 않은 값을 다른 분류로 바꾸지 않고 그대로 넘겨 스키마가 거절하게 한다.
 export function parseSessionForm(formData: FormData) {
   const type: SessionType =
     formData.get('type') === 'General Session'
       ? 'General Session'
       : 'Part Session'
-  const rawCategory = formData.get('category')
-  const category: ActivityCategory = ACTIVITY_CATEGORIES.includes(
-    rawCategory as ActivityCategory
-  )
-    ? (rawCategory as ActivityCategory)
-    : 'tech_talk'
 
   return {
     name: readString(formData, 'name'),
@@ -146,7 +137,7 @@ export function parseSessionForm(formData: FormData) {
       'form-data.session'
     ),
     type,
-    category,
+    category: readString(formData, 'category'),
     displayOnWebsite: readBoolean(formData, 'displayOnWebsite'),
   }
 }

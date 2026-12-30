@@ -4,11 +4,15 @@
 import { useId, useState, type KeyboardEvent } from 'react'
 import XMarkIcon from '@heroicons/react/24/outline/XMarkIcon'
 import { useAdminI18n } from '@/app/components/admin/admin-i18n-provider'
+import HiddenValue from '@/app/components/admin/record-form/hidden-value'
 import {
   MAX_PROJECT_TAGS,
   MAX_TAG_LENGTH,
   dedupeTags,
 } from '@/lib/validations/project-tags'
+
+// 서버는 태그 안의 쉼표와 파이프를 거절한다(공개 목록의 필터 구분자).
+const SEPARATOR = /[,|]/
 
 /** Enter·쉼표로 추가하고 빈 입력에서 Backspace로 마지막 태그를 지운다. tags 필드는 JSON 배열이다. */
 export default function TagsInput({
@@ -30,7 +34,7 @@ export default function TagsInput({
   function add(raw: string) {
     setDraft('')
     const incoming = raw
-      .split(',')
+      .split(SEPARATOR)
       .map((part) => part.trim().slice(0, MAX_TAG_LENGTH))
       .filter(Boolean)
     if (incoming.length === 0) return
@@ -40,7 +44,7 @@ export default function TagsInput({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Enter' || event.key === ',') {
+    if (event.key === 'Enter' || SEPARATOR.test(event.key)) {
       event.preventDefault()
       add(draft)
     } else if (event.key === 'Backspace' && draft === '' && tags.length > 0) {
@@ -49,11 +53,11 @@ export default function TagsInput({
   }
 
   return (
-    <div className={'admin-form-grid-full flex flex-col gap-2'}>
+    <div className={'col-span-full flex flex-col gap-2'}>
       <label htmlFor={id} className={'admin-field-label'}>
         {t('tags')}
       </label>
-      <input hidden readOnly name={'tags'} value={JSON.stringify(tags)} />
+      <HiddenValue name={'tags'} value={JSON.stringify(tags)} />
       {tags.length > 0 && (
         <ul aria-label={t('tagsSelected')} className={'flex flex-wrap gap-2'}>
           {tags.map((tag) => (
@@ -91,7 +95,7 @@ export default function TagsInput({
         aria-describedby={`${id}-hint`}
         onChange={(event) => {
           const { value } = event.target
-          if (value.includes(',')) add(value)
+          if (SEPARATOR.test(value)) add(value)
           else setDraft(value)
         }}
         onKeyDown={onKeyDown}

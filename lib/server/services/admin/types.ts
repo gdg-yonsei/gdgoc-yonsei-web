@@ -44,6 +44,8 @@ export type ServiceFailure = {
 /** 폼이 보일 실패. `secondFactor`가 있으면 폼이 확인 창을 띄우고, 확인되면 같은 내용을 다시 제출한다. */
 export type ActionError = {
   error: string
+  /** 폼 필드 이름마다 그 칸 옆에 보일 문구. 세션·프로젝트 폼(RecordForm)만 쓴다. */
+  fieldErrors?: Record<string, string>
   secondFactor?: { purpose: string }
 }
 

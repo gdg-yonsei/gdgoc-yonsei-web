@@ -1,13 +1,20 @@
 'use client'
 
 /** 선택 즉시 presigned URL로 R2에 올리고, 공개 URL을 숨은 필드에 넣는다. 업로드 중에는 전역 제출 상태를 잠근다. */
-import { ReactNode, useRef, useState } from 'react'
+import { ReactNode, useRef, useState, useId } from 'react'
 import SiteImage from '@/app/components/site-image'
 import { useAtom } from 'jotai'
 import { uploadSingleImageState } from '@/lib/admin/atoms'
 import { uploadSingleImage } from '@/lib/upload-image'
 import { readImagePreview } from '@/lib/read-image-preview'
 import { useAdminI18n } from '@/app/components/admin/admin-i18n-provider'
+import {
+  FieldError,
+  Hint,
+  RequiredMark,
+  useDescription,
+} from '@/app/components/admin/record-form/fields'
+import HiddenValue from '@/app/components/admin/record-form/hidden-value'
 
 export default function DataImageInput({
   children,
@@ -15,14 +22,23 @@ export default function DataImageInput({
   title,
   baseUrl,
   defaultValue = '',
+  required = false,
+  hint,
 }: {
   children?: ReactNode
   name: string
   title: string
   baseUrl: string
   defaultValue?: string | undefined
+  required?: boolean
+  hint?: string
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const id = useId()
+  const { 'aria-describedby': describedBy } = useDescription(
+    name,
+    Boolean(hint)
+  )
 
   const [previewImageUrl, setPreviewImageUrl] = useState(defaultValue)
   const [uploadedImageUrl, setUploadedImageUrl] = useState(defaultValue)
@@ -56,8 +72,11 @@ export default function DataImageInput({
   }
 
   return (
-    <div className={'admin-form-grid-full flex flex-col gap-2'}>
-      <div className={'admin-field-label px-0.5'}>{title}</div>
+    <div id={`field-${name}`} className={'flex min-w-0 flex-col gap-2'}>
+      <div id={`${id}-title`} className={'admin-field-label'}>
+        {title}
+        {required && <RequiredMark />}
+      </div>
       <input
         type={'file'}
         accept={'image/*'}
@@ -66,25 +85,27 @@ export default function DataImageInput({
 
         onChange={() => void uploadSelectedImage()}
       />
-      <input
-        hidden={true}
-        value={uploadedImageUrl}
-        readOnly={true}
-        name={name}
-      />
+      <HiddenValue name={name} value={uploadedImageUrl} />
       {previewImageUrl && (
         <SiteImage
           src={previewImageUrl}
-          alt={'Project Main Image'}
+          alt={title}
           width={600}
           height={400}
-          className={'notice-scale-enter w-full'}
+          className={
+            'notice-scale-enter border-hairline bg-canvas aspect-3/2 w-full max-w-sm rounded-lg border object-contain'
+          }
         />
       )}
       <button
         type={'button'}
         onClick={() => inputRef.current?.click()}
-        className={'admin-btn-primary w-fit'}
+        id={`${id}-choose`}
+        data-field-focus
+        // 이미지 칸이 둘이라 버튼 이름에 어느 칸인지 함께 읽힌다.
+        aria-labelledby={`${id}-title ${id}-choose`}
+        aria-describedby={describedBy}
+        className={'admin-btn-secondary w-fit'}
         disabled={isLoading}
         aria-busy={isLoading}
       >
@@ -95,6 +116,8 @@ export default function DataImageInput({
           {t('uploadFailed')}
         </p>
       )}
+      <FieldError name={name} />
+      {hint && <Hint name={name}>{hint}</Hint>}
     </div>
   )
 }

@@ -2,7 +2,10 @@
 
 import { useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { useAtomValue } from 'jotai'
 import { setAdminGenerationScopeAction } from '@/app/components/admin/admin-generation-scope-actions'
+import { useAdminI18n } from '@/app/components/admin/admin-i18n-provider'
+import { hasUnsavedInputState } from '@/lib/admin/atoms'
 
 type GenerationOption = {
   id: number
@@ -30,6 +33,8 @@ export default function AdminGenerationScopeSelect({
   showLabel?: boolean
 }) {
   const router = useRouter()
+  const { t } = useAdminI18n()
+  const hasUnsavedInput = useAtomValue(hasUnsavedInputState)
   const [isPending, startTransition] = useTransition()
 
   return (
@@ -53,6 +58,15 @@ export default function AdminGenerationScopeSelect({
         disabled={disabled || isPending}
         onChange={(event) => {
           const nextValue = event.currentTarget.value
+          // 전체 기수에서는 등록 폼이 기수 선택으로 바뀌어 입력이 사라진다. 다른 기수로 바꾸면 입력이 남는다.
+          if (
+            nextValue === 'all' &&
+            hasUnsavedInput &&
+            !window.confirm(t('leaveUnsaved'))
+          ) {
+            event.currentTarget.value = selectedValue
+            return
+          }
 
           startTransition(() => {
             void (async () => {

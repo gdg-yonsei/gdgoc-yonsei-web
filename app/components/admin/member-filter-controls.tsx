@@ -21,10 +21,11 @@ type FilterableMember = NamedMember & {
 /** 새 기수에 없는 파트 필터는 비워, 결과가 없는 상태에 갇히지 않게 한다. */
 export function useMemberFilters<T extends FilterableMember>(
   members: readonly T[],
-  partKey: 'part' | 'partId' = 'part'
+  partKey: 'part' | 'partId' = 'part',
+  initialGeneration = ''
 ) {
   const [query, setQuery] = useState('')
-  const [generation, setGeneration] = useState('')
+  const [generation, setGeneration] = useState(initialGeneration)
   const [part, setPart] = useState('')
   const normalizedQuery = normalizeMemberSearch(query)
 
@@ -72,9 +73,12 @@ export function useMemberFilters<T extends FilterableMember>(
 export default function MemberFilterControls({
   filters,
   allowNoMembership = false,
+  describedBy,
 }: {
   filters: ReturnType<typeof useMemberFilters>
   allowNoMembership?: boolean
+  /** 이름 검색에 연결할 오류·도움말 id. */
+  describedBy?: string | undefined
 }) {
   const { messages: t } = useAdminI18n()
   const showNoMembershipPart =
@@ -91,6 +95,8 @@ export default function MemberFilterControls({
             className="text-ink-faint pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2"
           />
           <input
+            data-field-focus
+            aria-describedby={describedBy}
             className="admin-input type-body-sm pl-10"
             value={filters.query}
             onChange={(event) => filters.setQuery(event.target.value)}

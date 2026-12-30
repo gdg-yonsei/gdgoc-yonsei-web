@@ -15,5 +15,6 @@ export async function updateProjectAction(
   return runAdminFormAction({
     run: (actor) => updateProject(actor, projectId, parseProjectForm(formData)),
     redirectTo: `/admin/projects/${projectId}`,
+    isRecordForm: true,
   })
 }

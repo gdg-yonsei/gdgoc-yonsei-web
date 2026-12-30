@@ -1,18 +1,15 @@
-import AdminNavigationButton from '@/app/components/admin/admin-navigation-button'
 import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
-import { ChevronLeftIcon } from '@heroicons/react/24/outline'
-import DataForm from '@/app/components/admin/data-form'
+import AdminPageHeader from '@/app/components/admin/page-header'
+import ChooseGeneration from '@/app/components/admin/choose-generation'
 import { createSessionAction } from '@/app/(admin)/admin/sessions/create/actions'
-import SubmitButton from '@/app/components/admin/submit-button'
 import { Metadata } from 'next'
-import { getSessionMemberOptions } from '@/app/(admin)/admin/sessions/_lib/session-member-options'
+import { getParticipantOptions } from '@/lib/server/fetcher/admin/get-participant-options'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 import { getAuthSession } from '@/auth'
 import { resolveAdminGenerationScope } from '@/lib/server/admin-generation-scope'
 import { getGeneration } from '@/lib/server/fetcher/admin/get-generation'
-import SessionFormFields, {
-  toSessionPartOptions,
-} from '@/app/(admin)/admin/sessions/_components/session-form-fields'
+import SessionForm from '@/app/(admin)/admin/sessions/_components/session-form'
+import { toSessionPartOptions } from '@/app/(admin)/admin/sessions/_lib/session-form-values'
 import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = {
@@ -29,51 +26,39 @@ export default async function CreateSessionPage() {
   const resolvedScope = session?.user?.id
     ? await resolveAdminGenerationScope(session.user.id)
     : null
+  const generation = resolvedScope?.selectedGeneration
 
-  if (
-    resolvedScope?.scope?.kind !== 'generation' ||
-    !resolvedScope.selectedGeneration
-  ) {
+  if (!generation) {
     return (
       <AdminDefaultLayout>
-        <AdminNavigationButton href={'/admin/sessions'}>
-          <ChevronLeftIcon className={'size-8'} />
-          <p className={'text-lg'}>{t.sessions}</p>
-        </AdminNavigationButton>
-        <div className={'admin-title'}>{t.createSession}</div>
-        <div className={'admin-panel'}>
-          <div className={'font-semibold'}>
-            {t.selectSpecificGenerationToCreate}
-          </div>
-        </div>
+        <AdminPageHeader
+          title={t.createSession}
+          backHref={'/admin/sessions'}
+          backLabel={t.sessions}
+        />
+        <ChooseGeneration t={t} options={resolvedScope?.options ?? []} />
       </AdminDefaultLayout>
     )
   }
 
-  const [generationData, membersData] = await Promise.all([
-    getGeneration(resolvedScope.selectedGeneration.id),
-    getSessionMemberOptions(),
+  const [generationData, members] = await Promise.all([
+    getGeneration(generation.id),
+    getParticipantOptions(),
   ])
 
   return (
     <AdminDefaultLayout>
-      <AdminNavigationButton href={'/admin/sessions'}>
-        <ChevronLeftIcon className={'size-8'} />
-        <p className={'text-lg'}>{t.sessions}</p>
-      </AdminNavigationButton>
-      <div className={'admin-title'}>{t.createSession}</div>
-      <DataForm
+      <AdminPageHeader
+        title={`${t.createSession} · ${generation.name}`}
+        backHref={'/admin/sessions'}
+        backLabel={t.sessions}
+      />
+      <SessionForm
         action={createSessionAction}
-        className={'admin-form-grid gap-2'}
-      >
-        <SessionFormFields
-          t={t}
-          generationName={resolvedScope.selectedGeneration.name}
-          members={membersData}
-          parts={toSessionPartOptions(generationData)}
-        />
-        <SubmitButton />
-      </DataForm>
+        generationName={generation.name}
+        members={members}
+        parts={toSessionPartOptions(generationData)}
+      />
     </AdminDefaultLayout>
   )
 }

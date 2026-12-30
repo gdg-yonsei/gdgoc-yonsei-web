@@ -62,6 +62,11 @@ vi.mock('@/lib/server/admin-generation-scope', () => ({
   resolveAdminGenerationScope: mockResolveAdminGenerationScope,
 }))
 
+vi.mock('@/lib/admin-i18n/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/admin-i18n/server')>()),
+  getAdminLocale: async () => 'en',
+}))
+
 vi.mock('next/navigation', () => ({
   redirect: mockRedirect,
   forbidden: mockForbidden,
@@ -201,7 +206,10 @@ describe('projects CRUD server actions', () => {
 
     const result = await createProjectAction({ error: '' }, formData)
 
-    expect(result).toEqual({ error: 'Participants is required' })
+    expect(result).toEqual({
+      error: 'Not saved. Fix the marked fields.',
+      fieldErrors: { participants: 'Participants is required' },
+    })
     expect(mockInsert).not.toHaveBeenCalled()
   })
 

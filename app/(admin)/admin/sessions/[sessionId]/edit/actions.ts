@@ -15,5 +15,6 @@ export async function updateSessionAction(
   return runAdminFormAction({
     run: (actor) => updateSession(actor, sessionId, parseSessionForm(formData)),
     redirectTo: `/admin/sessions/${sessionId}`,
+    isRecordForm: true,
   })
 }

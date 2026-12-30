@@ -1,13 +1,10 @@
 import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
 import { forbidden } from 'next/navigation'
-import AdminNavigationButton from '@/app/components/admin/admin-navigation-button'
-import { ChevronLeftIcon } from '@heroicons/react/24/outline'
-import DataForm from '@/app/components/admin/data-form'
-import SubmitButton from '@/app/components/admin/submit-button'
+import AdminPageHeader from '@/app/components/admin/page-header'
 import { updateSessionAction } from '@/app/(admin)/admin/sessions/[sessionId]/edit/actions'
 import { requireViewableSession } from '@/app/(admin)/admin/sessions/_lib/viewable-session'
 import { Metadata } from 'next'
-import { getSessionMemberOptions } from '@/app/(admin)/admin/sessions/_lib/session-member-options'
+import { getParticipantOptions } from '@/lib/server/fetcher/admin/get-participant-options'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 import { requirePermission } from '@/lib/server/permission/require-permission'
 import {
@@ -17,9 +14,11 @@ import {
 import AdminGenerationScopeMismatchNotice from '@/app/components/admin/admin-generation-scope-mismatch-notice'
 import { getGeneration } from '@/lib/server/fetcher/admin/get-generation'
 import { savedVersionKey } from '@/lib/admin/form-version'
-import SessionFormFields, {
+import SessionForm from '@/app/(admin)/admin/sessions/_components/session-form'
+import {
+  toSessionFormValues,
   toSessionPartOptions,
-} from '@/app/(admin)/admin/sessions/_components/session-form-fields'
+} from '@/app/(admin)/admin/sessions/_lib/session-form-values'
 import { connection } from 'next/server'
 
 export const metadata: Metadata = {
@@ -65,7 +64,7 @@ export default async function EditSessionPage({
     actualGeneration
       ? getGeneration(actualGeneration.id)
       : Promise.resolve(null),
-    getSessionMemberOptions(),
+    getParticipantOptions(),
   ])
 
   return (
@@ -78,30 +77,22 @@ export default async function EditSessionPage({
           locale={locale}
         />
       )}
-      <AdminNavigationButton href={`/admin/sessions/${sessionId}`}>
-        <ChevronLeftIcon className={'size-8'} />
-        <p className={'text-lg'}>
-          {sessionData.name} {t.session}
-        </p>
-      </AdminNavigationButton>
-      <div className={'admin-title py-4'}>
-        {t.edit} {sessionData.name} {t.session}
-      </div>
+      <AdminPageHeader
+        title={[t.editSession, actualGeneration?.name]
+          .filter(Boolean)
+          .join(' · ')}
+        backHref={`/admin/sessions/${sessionId}`}
+        backLabel={(locale === 'ko' && sessionData.nameKo) || sessionData.name}
+      />
       {/* 저장된 버전마다 key를 바꿔, 저장 후 돌아왔을 때 이전 편집 내용 대신 저장된 값을 보여 준다. */}
-      <DataForm
+      <SessionForm
         key={savedVersionKey(sessionData.updatedAt)}
         action={updateSessionActionWithSessionId}
-        className={'admin-form-grid w-full gap-4'}
-      >
-        <SessionFormFields
-          t={t}
-          generationName={actualGeneration?.name}
-          members={membersData}
-          parts={toSessionPartOptions(generationData)}
-          session={sessionData}
-        />
-        <SubmitButton />
-      </DataForm>
+        generationName={actualGeneration?.name}
+        members={membersData}
+        parts={toSessionPartOptions(generationData)}
+        session={toSessionFormValues(sessionData)}
+      />
     </AdminDefaultLayout>
   )
 }
