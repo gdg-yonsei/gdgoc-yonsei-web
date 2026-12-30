@@ -515,7 +515,7 @@ export const ko = {
   analyticsSearchSetupStep3:
     "Search Console에서 사이트 속성을 열고 설정 → 사용자 및 권한에서 서비스 계정 이메일을 '제한됨' 권한으로 추가합니다.",
   analyticsSearchSetupStep4:
-    'Dokploy에 GSC_CLIENT_EMAIL, GSC_PRIVATE_KEY, GSC_SITE_URL을 등록하고 다시 배포합니다.',
+    'Cloudflare의 gdgoc-yonsei-web Worker에 GSC_CLIENT_EMAIL, GSC_PRIVATE_KEY, GSC_SITE_URL을 Secret으로 등록합니다. 그다음 cloudflare.config.ts의 bindings.secret() 목록에 세 이름을 더하고 다시 배포합니다.',
   analyticsSeoOpportunities: '개선 기회',
   analyticsSeoLowCtr: '노출은 많은데 클릭이 적은 검색어',
   analyticsSeoLowCtrHint:

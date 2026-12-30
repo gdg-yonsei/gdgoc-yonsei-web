@@ -525,7 +525,7 @@ export const en = {
   analyticsSearchSetupStep3:
     'In Search Console, open the site property, go to Settings → Users and permissions, and add the service account email with Restricted permission.',
   analyticsSearchSetupStep4:
-    'Set GSC_CLIENT_EMAIL, GSC_PRIVATE_KEY and GSC_SITE_URL in Dokploy, then redeploy.',
+    'Add GSC_CLIENT_EMAIL, GSC_PRIVATE_KEY and GSC_SITE_URL as secrets of the gdgoc-yonsei-web Worker in Cloudflare. Then add the three names to cloudflare.config.ts as bindings.secret() and redeploy.',
   analyticsSeoOpportunities: 'Improvement opportunities',
   analyticsSeoLowCtr: 'Shown often, clicked rarely',
   analyticsSeoLowCtrHint:
