@@ -34,11 +34,10 @@ DB를 따로 설치하지 않는다. `pnpm dev`는 vinext가 앱을 로컬 Worke
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                                  | 로그인 시 | Google OAuth 클라이언트. 콜백: `{BETTER_AUTH_URL}/api/auth/callback/google`             |
 | `R2_ACCESS_KEY`, `R2_SECRET_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `R2_BUCKET_NAME` | 업로드 시 | Cloudflare R2                                                                           |
 | `NEXT_PUBLIC_IMAGE_URL`                                                     | 업로드 시 | R2 버킷 공개 도메인                                                                     |
-| `RESEND_API_KEY`                                                            | 메일 시   | 세션 알림 메일                                                                          |
 | `GSC_CLIENT_EMAIL`, `GSC_PRIVATE_KEY`, `GSC_SITE_URL`                       | 아니오    | Search Console 연동(GYMS 분석 검색 탭·MCP). 설정 방법: `docs/architecture/analytics.md` |
 
 환경 변수는 `lib/server/env-core.ts`의 기능별 함수로 검증한다. 그 기능을 처음 쓸 때 빠진 값을 알려 주므로,
-R2·Resend 값이 없어도 공개 페이지 개발은 할 수 있다. 쓰지 않는 선택 값은 빈 글자로 두지 말고 지운다. 빈 글자는 잘못된 값으로 본다.
+R2 값이 없어도 공개 페이지 개발은 할 수 있다. 쓰지 않는 선택 값은 빈 글자로 두지 말고 지운다. 빈 글자는 잘못된 값으로 본다.
 
 운영 Worker의 값은 `.env`가 아니라 `cloudflare.config.ts`(공개 값)와 `wrangler secret put`(비밀값)에 있다.
 

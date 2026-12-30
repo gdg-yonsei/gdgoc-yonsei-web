@@ -14,6 +14,7 @@ import { D1_DATABASE } from './db/d1-database.ts'
 import {
   ALIAS_HOST,
   CANONICAL_HOST,
+  EMAIL_SENDER,
   LOCAL_WORKER,
   deploymentTarget,
 } from './lib/deployment-targets.ts'
@@ -116,13 +117,15 @@ export default defineConfig(async ({ mode }) => {
         GOOGLE_CLIENT_SECRET: bindings.secret(),
         R2_ACCESS_KEY: bindings.secret(),
         R2_SECRET_KEY: bindings.secret(),
-        // 시험 배포에는 이름도 두지 않는다. 실제 회원에게 메일이 나가는 일이 없다.
+        // 시험 배포에는 두지 않는다. 실제 회원에게 메일이 나가는 일이 없다. 로컬에서는 보내지 않고 파일로 남긴다.
         ...(mode === 'preview'
           ? {}
           : {
-              // Search Console을 설정할 때 GSC_* 세 개를 여기에 더한다(docs/architecture/analytics.md).
+              EMAIL: bindings.sendEmail({
+                allowedSenderAddresses: [EMAIL_SENDER.email],
+              }),
+              // Search Console을 설정할 때 GSC_* 세 개를 bindings.secret()으로 여기에 더한다(docs/architecture/analytics.md).
               // 여기 적은 이름은 값이 없으면 배포가 거절되고, 빈 값은 앱의 환경 변수 검사에 걸린다.
-              RESEND_API_KEY: bindings.secret(),
             }),
       },
     }),

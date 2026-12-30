@@ -1,12 +1,10 @@
-// 메일과 무관한 요청에 SDK 비용을 더하지 않도록 Resend·환경변수는 발송 시에만 불러온다.
+// Cloudflare Email Service로 메일을 보낸다. 메일과 무관한 요청에 비용을 더하지 않도록 템플릿을 그리는 코드는 발송 시에만 불러온다.
 import 'server-only'
 
+import { env } from 'cloudflare:workers'
 import type { ReactElement } from 'react'
-import { PREVIEW_HOST } from '@/lib/deployment-targets'
+import { EMAIL_SENDER } from '@/lib/deployment-targets'
 import { logger } from '@/lib/server/logger'
-
-/** 모든 메일의 발신자 표기. Resend에 인증된 도메인이어야 한다. */
-export const EMAIL_SENDER = 'GDGoC Yonsei <gdgoc.yonsei@moveto.kr>'
 
 export type EmailMessage = {
   to: string
@@ -14,47 +12,65 @@ export type EmailMessage = {
   react: ReactElement
 }
 
-// Resend는 발송 실패를 던지지 않고 응답값으로 준다. 여기서 이유만 로그에 남긴다(수신 주소는 남기지 않는다).
-// 하나가 던져도 나머지를 끝까지 기다린다. 응답 뒤에 도는 작업이라 먼저 끝나면 보내던 메일이 끊길 수 있다.
-// 설정 예외는 호출부로 전달되며 수신자가 없으면 발송하지 않는다.
+/** Cloudflare는 한꺼번에 몰리는 발송을 거절한다. 한도는 공개하지 않으므로 조금씩 보내고, 거절되면 쉬었다가 다시 보낸다. */
+const BATCH_SIZE = 10
+const RETRY_DELAYS_MS = [1_000, 3_000]
+/** 응답 뒤의 작업은 30초가 지나면 로그도 없이 끊긴다. 그 전에 멈추고 남은 수를 남긴다. */
+const TIME_LIMIT_MS = 20_000
+
+const errorCode = (error: unknown) => (error as { code?: string } | null)?.code
+
+async function send(
+  mailer: NonNullable<typeof env.EMAIL>,
+  { to, subject, react }: EmailMessage
+) {
+  const { renderMail } = await import('@/lib/server/mail-html')
+  const body = await renderMail(react)
+  for (const delay of [...RETRY_DELAYS_MS, null]) {
+    try {
+      await mailer.send({ from: EMAIL_SENDER, to, subject, ...body })
+      return
+    } catch (error) {
+      if (delay === null || errorCode(error) !== 'E_RATE_LIMIT_EXCEEDED') {
+        throw error
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay))
+    }
+  }
+}
+
+// 실패해도 던지지 않고 이유만 로그에 남긴다. 오류의 글에는 받는 주소가 있을 수 있어 코드만 남기거나 주소를 지운다.
+// 하나가 실패해도 나머지를 끝까지 기다린다. 응답 뒤에 도는 작업이라 먼저 끝나면 보내던 메일이 끊길 수 있다.
 export async function sendEmails(
   messages: readonly EmailMessage[]
 ): Promise<void> {
-  if (messages.length === 0) {
-    return
-  }
-
-  const { getResendEnv, getSiteEnv } = await import('@/lib/server/env')
-  // 시험 배포에는 키를 넣지 않지만, 운영의 비밀값 파일로 잘못 올려도 실제 회원에게 메일이 가지 않게 여기서도 막는다.
-  if (new URL(getSiteEnv().NEXT_PUBLIC_SITE_URL).hostname === PREVIEW_HOST) {
-    logger.info('email.send', 'Not sent: preview deployment', {
+  // 시험 배포에는 바인딩이 없다(cloudflare.config.ts). 실제 회원에게 메일이 가지 않는다.
+  const mailer = env.EMAIL
+  if (!mailer) {
+    logger.info('email.send', 'Not sent: this deployment cannot send mail', {
       count: messages.length,
     })
     return
   }
 
-  const [{ Resend }, { renderMailHtml }] = await Promise.all([
-    import('resend'),
-    import('@/lib/server/mail-html'),
-  ])
-  const resend = new Resend(getResendEnv().RESEND_API_KEY)
-
-  await Promise.all(
-    messages.map(async ({ react, ...message }) => {
-      try {
-        const { error } = await resend.emails.send({
-          from: EMAIL_SENDER,
-          ...message,
-          html: await renderMailHtml(react),
-        })
-        if (error) {
-          logger.error('email.send', new Error(error.name), {
-            statusCode: error.statusCode,
-          })
+  const deadline = Date.now() + TIME_LIMIT_MS
+  for (let i = 0; i < messages.length; i += BATCH_SIZE) {
+    if (Date.now() > deadline) {
+      logger.error('email.send', new Error('Ran out of time'), {
+        unsent: messages.length - i,
+      })
+      return
+    }
+    await Promise.all(
+      messages.slice(i, i + BATCH_SIZE).map(async (message) => {
+        try {
+          await send(mailer, message)
+        } catch (error) {
+          const reason =
+            errorCode(error) ?? String(error).replaceAll(message.to, '[to]')
+          logger.error('email.send', new Error(reason))
         }
-      } catch (error) {
-        logger.error('email.send', error)
-      }
-    })
-  )
+      })
+    )
+  }
 }

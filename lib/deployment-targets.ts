@@ -14,6 +14,12 @@ export const CANONICAL_HOST = 'gdgoc.yonsei.ac.kr'
 /** 학교 도메인이 CNAME으로 가리키는 호스트. 사이트의 주소로 쓰지 않는다. */
 export const ALIAS_HOST = 'gdgoc.moveto.kr'
 
+/** 모든 메일의 발신자. Cloudflare Email Service에 등록한 도메인이어야 한다. */
+export const EMAIL_SENDER = {
+  name: 'GDGoC Yonsei',
+  email: 'gdgoc.yonsei@moveto.kr',
+}
+
 /** 배포용이 아닌 빌드(로컬, e2e)의 이름. 실수로 올려도 운영 Worker를 덮어쓰지 않게 다르게 둔다. */
 export const LOCAL_WORKER = 'gdgoc-yonsei-web-local'
 

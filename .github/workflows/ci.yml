@@ -30,7 +30,6 @@ env:
   R2_ACCESS_KEY: test-access-key
   R2_SECRET_KEY: test-secret-key
   R2_BUCKET_NAME: test-bucket
-  RESEND_API_KEY: test-resend-key
 
 jobs:
   static:

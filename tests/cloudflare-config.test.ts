@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import cloudflareConfig from '@/cloudflare.config'
-import { applyTargetEnv } from '@/lib/deployment-targets'
+import { EMAIL_SENDER, applyTargetEnv } from '@/lib/deployment-targets'
 
 type Binding = { type: string; value?: string; name?: string; id?: string }
 type WorkerConfig = {
@@ -59,6 +59,10 @@ describe('production', () => {
       ALIAS_REDIRECT: 'on',
     })
     expect(config.env.BACKUPS).toMatchObject({ name: 'gdgoc-yonsei-db-backup' })
+    expect(config.env.EMAIL).toEqual({
+      type: 'send-email',
+      allowedSenderAddresses: [EMAIL_SENDER.email],
+    })
     expect(JSON.stringify(config)).not.toMatch(/preview|dev\.image|-dev"/)
   })
 })
@@ -88,7 +92,9 @@ describe('preview', () => {
   })
 
   it('cannot send mail or read Search Console', async () => {
-    expect(secrets(await configFor('preview'))).toEqual([
+    const preview = await configFor('preview')
+    expect(preview.env).not.toHaveProperty('EMAIL')
+    expect(secrets(preview)).toEqual([
       'BETTER_AUTH_SECRET',
       'GITHUB_CLIENT_ID',
       'GITHUB_CLIENT_SECRET',

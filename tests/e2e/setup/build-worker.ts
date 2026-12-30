@@ -17,7 +17,6 @@ const config = JSON.parse(readFileSync(CONFIG, 'utf8')) as {
 config.env.BETTER_AUTH_URL = { type: 'secret' }
 config.env.NEXT_PUBLIC_SITE_URL = { type: 'secret' }
 config.env.NEXT_PUBLIC_IMAGE_URL = { type: 'secret' }
-config.env.RESEND_BASE_URL = { type: 'secret' }
 // 이미지 버킷도 로컬 R2로 만들고 S3 주소를 연다. 앱은 바인딩이 아니라 S3 요청으로 쓴다.
 config.env.R2_LOCAL_ENDPOINT = { type: 'secret' }
 const dev = {
