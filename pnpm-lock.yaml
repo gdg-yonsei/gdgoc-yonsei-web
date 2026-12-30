@@ -224,6 +224,9 @@ importers:
       '@better-auth/passkey':
         specifier: ^1.7.32
         version: 1.7.32(@better-auth/core@1.7.32(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.32(@opentelemetry/api@1.9.1)(@types/react@19.3.4)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261223.1)(@electric-sql/pglite@0.6.4)(@opentelemetry/api@1.9.1)(kysely@0.29.10)(postgres@4.4.0))(next@16.5.3(@babel/core@7.29.21(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2))(better-call@1.4.6(zod@4.6.7))(nanostores@1.5.5)
+      '@better-auth/utils':
+        specifier: ^0.5.3
+        version: 0.5.3
       '@formatjs/intl-localematcher':
         specifier: ^0.10.4
         version: 0.10.4
@@ -236,6 +239,12 @@ importers:
       '@number-flow/react':
         specifier: ^0.6.2
         version: 0.6.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@simplewebauthn/browser':
+        specifier: ^13.3.0
+        version: 13.3.0
+      '@simplewebauthn/server':
+        specifier: ^13.3.3
+        version: 13.3.3
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5

@@ -18,19 +18,68 @@
 - 앱이 쓰지 않는 Better Auth 쓰기 엔드포인트(`/update-user`, 계정 연결·해제, OAuth 클라이언트·동의 관리)는 `auth.ts`의 `disabledPaths`로 닫았다. 프로필과 MCP 연결 해제는 자체 서비스로만 바꾼다. `/api/auth`의 요청 본문은 64KiB를 넘을 수 없다.
 - MCP 리소스 행(`oauth_resource`)은 Better Auth가 처음 불릴 때 만든다. 빈 DB에 첫 요청이 동시에 와도 행은 하나이고 요청은 실패하지 않는다.
 
+### 최고관리자의 2차 인증
+
+최고관리자는 소셜 로그인만으로는 아무 권한이 없다. 로그인마다 `/auth/second-factor`에서 패스키나 인증 앱 코드로 한 번 더
+확인해야 한다(`lib/server/second-factor/`).
+
+- **막는 자리는 `getUserRole` 하나다.** 최고관리자의 세션이 확인을 마치기 전(`session.secondFactorAt`이 비어 있음)에는
+  `UNVERIFIED`를 돌려준다. 화면, 서버 액션, `/api/admin/*`이 모두 이 값으로 판단한다. 저장된 역할만 보는 `readUserRole`은
+  MCP와 인증 훅만 쓴다. 웹 코드에서 쓰면 확인을 건너뛰게 된다.
+- 기기가 본인 확인(지문·얼굴·PIN)을 한 패스키 로그인은 그것으로 두 가지를 확인한 것이라 다시 묻지 않는다.
+- **위험한 동작은 매번 다시 확인한다**(`requireStepUp`): 회원 삭제, 역할 변경, 남의 이메일 변경, 기수 삭제, 패스키 추가·삭제,
+  인증 앱 설정·해제, MCP 요청 확정. 확인은 세션·동작·대상·값(`purpose.ts`)에 묶이고 2분 안에 한 번만 쓰인다. 서비스가
+  `SECOND_FACTOR_REQUIRED`와 `purpose`를 돌려주면 `DataForm`이 확인 창을 띄우고 같은 내용을 다시 제출한다.
+- Better Auth가 직접 받는 경로(패스키 추가·삭제, OAuth 동의·코드 발급)는 `auth.ts`의 훅이 막는다(`auth-hooks.ts`). 훅에서 세션을
+  읽지 못하면 거절한다. Better Auth는 DB 오류도 "로그인하지 않음"으로 돌려주므로, 통과시키면 조회 한 번이 실패한 사이 확인이 빠진다.
+- 인증 앱 비밀키는 `BETTER_AUTH_SECRET`으로 암호화해 `totp_factor`에 둔다. **이 값을 바꾸면 저장된 비밀키를 풀 수 없어** 인증 앱을
+  다시 등록해야 한다. 패스키와 복구 코드는 계속 쓸 수 있다. 코드는 한 번만 쓰인다.
+- 코드를 10번 틀릴 때마다 15분, 30분, 1시간… 하루까지 두 배로 막고, 맞는 코드가 나와야 횟수가 0으로 돌아간다. 복구 코드와 패스키는
+  막힌 동안에도 받는다. 소셜 로그인을 훔친 사람이 일부러 틀려 인증 앱을 막아 둘 수 있기 때문이다.
+- 본인 확인(지문·얼굴·PIN)을 한 적이 없는 패스키(`authenticator.userVerifiedAt`이 비어 있음)는 수단으로 세지 않는다. 이 기능 전에
+  등록한 패스키는 그 패스키로 한 번 로그인하면 센다.
+- 최고관리자의 마지막 수단은 지울 수 없고, 수단이 없는 사람은 최고관리자로 임명할 수 없다. 다른 수단이 남는지 보는 일과 지우는 일은 한
+  문장으로 해서, 두 탭에서 동시에 지워도 하나는 남는다. 그래서 최고관리자의 패스키는 Better Auth가 아니라 훅이 직접 지운다.
+- LEAD 이하는 확인 없이 수단을 더할 수 있으므로, 임명하기 전에 편집 화면에 나오는 수단을 본인이 모두 등록했는지 물어본다. 소셜 로그인을
+  훔친 사람이 미리 넣어 둔 수단도 임명하는 순간 그대로 2차 인증이 된다.
+
+**첫 최고관리자**는 화면에서 임명할 사람이 없으므로 운영자가 DB에서 정한다. 새 Worker를 배포한 뒤, 그 사람이 프로필에서 패스키나
+인증 앱을 등록하고(이미 있던 패스키면 그것으로 한 번 로그인하고) 목록에 모르는 수단이 없는지 확인한 다음 실행한다. 쓸 수 있는 수단이
+없으면 로그인할 수 없으므로 아래 SQL은 아무것도 바꾸지 않는다.
+
+```sql
+UPDATE "user" SET "isSuperAdmin" = 1, "role" = 'LEAD'
+WHERE "email" = '<이메일>'
+  AND ("id" IN (SELECT "userId" FROM "authenticator" WHERE "userVerifiedAt" IS NOT NULL) OR "id" IN (SELECT "userId" FROM "totp_factor"))
+RETURNING "id", "name";
+```
+
+이 기능이 없는 옛 Worker로 되돌려야 하면 먼저 `isSuperAdmin`을 모두 0으로 내린다. 옛 Worker는 최고관리자 계정에도 확인 없이 패스키를
+등록하게 하고, 그 패스키는 새 Worker에서도 통한다.
+
+최고관리자는 LEAD 수에 넣지 않는다. LEAD가 한 명뿐이면 그 사람을 올리기 전에 다른 LEAD를 먼저 정한다.
+
+**수단을 모두 잃어버렸을 때**는 다른 최고관리자가 그 사람을 LEAD로 내리고, 본인이 프로필에서 옛 수단을 지우고 새로 등록한 뒤 다시 올린다. 최고관리자가 한 명뿐이었으면
+본인인지 확인한 뒤 `UPDATE "user" SET "isSuperAdmin" = 0 WHERE "email" = '<이메일>'`로 내리고 같은 순서로 다시 정한다.
+
 ## 2. 역할
 
 새로 가입한 사용자는 `UNVERIFIED`이며, 관리자가 가입 승인 화면(`/admin/members/accept`)에서 역할을 준다.
 
-| 역할         | 할 수 있는 일(요약)                                                                                 |
-| ------------ | --------------------------------------------------------------------------------------------------- |
-| `LEAD`       | 모든 작업. 모든 기수 접근. 역할 변경, 기수 관리                                                     |
-| `CORE`       | 멤버·파트·세션·프로젝트 운영(생성·수정), 세션·프로젝트 삭제, 공개 캐시 새로고침. 자신이 속한 기수만 |
-| `MEMBER`     | 세션·프로젝트 조회, 프로젝트 생성, 본인 프로젝트·프로필 수정, 세션 참가 신청                        |
-| `ALUMNUS`    | 조회, 본인 프로필 수정, 세션 참가 신청                                                              |
-| `UNVERIFIED` | 아무것도 못 한다. 관리자 화면은 403, MCP 연결 불가                                                  |
+| 역할          | 할 수 있는 일(요약)                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `SUPER_ADMIN` | LEAD의 모든 작업. 다른 LEAD의 역할 변경·삭제·이메일 변경, 최고관리자 임명. [2차 인증](#최고관리자의-2차-인증) 필수      |
+| `LEAD`        | 모든 작업. 모든 기수 접근. 역할 변경(LEAD 임명, 자신을 내리는 것 포함), 기수 관리. 다른 LEAD와 최고관리자는 못 건드린다 |
+| `CORE`        | 멤버·파트·세션·프로젝트 운영(생성·수정), 세션·프로젝트 삭제, 공개 캐시 새로고침. 자신이 속한 기수만                     |
+| `MEMBER`      | 세션·프로젝트 조회, 프로젝트 생성, 본인 프로젝트·프로필 수정, 세션 참가 신청                                            |
+| `ALUMNUS`     | 조회, 본인 프로필 수정, 세션 참가 신청                                                                                  |
+| `UNVERIFIED`  | 아무것도 못 한다. 관리자 화면은 403, MCP 연결 불가                                                                      |
 
-역할은 `users.role` 컬럼에 있고 요청마다 DB에서 읽는다(`getUserRole`, 요청 단위 캐시). 역할을 바꾸거나 계정을
+최고관리자는 `users.role`이 아니라 `users.isSuperAdmin`으로 저장한다(`role`은 `LEAD`). SQLite는 `role`의 CHECK를 바꾸려면 표를
+다시 만들어야 하고, 그러면 외래 키가 계정과 소속을 함께 지우기 때문이다. 코드는 두 열을 합친 `effectiveRole`·`roleOf`로 읽고
+`storedRole`로 쓴다. 이 열을 모르는 예전 버전으로 되돌리면 최고관리자는 LEAD로 동작한다.
+
+역할은 요청마다 DB에서 읽는다(`getUserRole`, 요청 단위 캐시). 역할을 바꾸거나 계정을
 지우면 웹과 MCP 모두 바로 반영된다.
 
 ## 3. 권한 표 (`lib/server/permission/policy.ts`)
@@ -48,7 +97,7 @@
 - 표에 없는 조합은 거부한다.
 - **조건에 필요한 사실이 없으면 거부한다(fail closed).** 기수 범위 규칙을 기수 정보 없이 평가하면 통과할 수 없다.
   서비스가 기수 확인을 빠뜨려도 권한이 열리지 않고 닫힌다.
-- LEAD만 데이터 리소스가 `true`다. 그래서 "LEAD가 아니면 자신이 속한 기수만 다룬다"가 표에 그대로 보인다.
+- LEAD와 최고관리자(`isLeadOrAbove`)만 데이터 리소스가 `true`다. 둘은 표에서 같고, 차이는 아래의 멤버 규칙에만 있다. 그래서 "LEAD가 아니면 자신이 속한 기수만 다룬다"가 표에 그대로 보인다.
 - 리소스 종류
   - 데이터: `members`, `membersRole`, `projects`, `sessions`, `generations`, `parts`, `publicCache`
   - 화면: `adminPage`, `membersPage`, `profilePage`, `projectsPage`, `sessionsPage`, `generationsPage`, `partsPage`
@@ -69,14 +118,15 @@
 
 ### 표로 표현하지 않는 규칙 (`lib/server/services/admin/authorize.ts`)
 
-| 규칙                                                                                                                   | 함수                                                       |
-| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| CORE는 MEMBER·ALUMNUS·UNVERIFIED만 수정할 수 있다(대상 역할 제한)                                                      | `canEditMember` + `authorizeMemberEdit`(members 서비스)    |
-| 다른 사람의 이메일은 LEAD만 바꾼다(이메일로 계정을 연결하므로). MCP로는 누구의 이메일도 바꿀 수 없다                   | `canChangeMemberEmail`                                     |
-| 본인이 바꾼 이메일은 새 주소로 보낸 링크를 확인한 뒤에만 반영한다. LEAD가 웹에서 바꾼 주소만 바로 반영한다(확인됨)     | `mayChangeEmailWithoutConfirmation`                        |
-| 이메일은 요청자가 폼에서 실제로 고쳤을 때만 바뀐다. 입력에 이메일이 없으면 건드리지 않는다                             | `resolveEmailChange`                                       |
-| 관리자 화면의 연락처(이메일·전화·학번)는 본인, LEAD, 같은 기수 멤버에게만 보인다. 이메일은 공개 멤버 페이지에도 나온다 | `sharesGenerationWith`                                     |
-| LEAD가 아니면 자신과 기수를 공유하거나 아직 기수가 없는 승인된 멤버만 파트에 넣는다                                    | `canNonLeadAddToPart` + `approveMemberships`(parts 서비스) |
+| 규칙                                                                                                                                                                   | 함수                                                       |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| CORE는 MEMBER·ALUMNUS·UNVERIFIED만 수정할 수 있다(대상 역할 제한)                                                                                                      | `canEditMember` + `authorizeMemberEdit`(members 서비스)    |
+| LEAD는 남을 LEAD로 올리고 자신을 내릴 수 있지만 다른 LEAD는 못 내리고 못 지운다. LEAD와 최고관리자는 각각 한 명 이상 남는다. 최고관리자는 스스로 내리거나 지울 수 없다 | `member-rules.ts`(웹·MCP·확정 화면 공통)                   |
+| 다른 사람의 이메일은 LEAD만 바꾼다(이메일로 계정을 연결하므로). 다른 LEAD의 이메일은 최고관리자만 바꾼다. MCP로는 누구의 이메일도 바꿀 수 없다                         | `canChangeMemberEmail`                                     |
+| 본인이 바꾼 이메일은 새 주소로 보낸 링크를 확인한 뒤에만 반영한다. LEAD가 웹에서 바꾼 주소만 바로 반영한다(확인됨)                                                     | `mayChangeEmailWithoutConfirmation`                        |
+| 이메일은 요청자가 폼에서 실제로 고쳤을 때만 바뀐다. 입력에 이메일이 없으면 건드리지 않는다                                                                             | `resolveEmailChange`                                       |
+| 관리자 화면의 연락처(이메일·전화·학번)는 본인, LEAD, 같은 기수 멤버에게만 보인다. 이메일은 공개 멤버 페이지에도 나온다                                                 | `sharesGenerationWith`                                     |
+| LEAD가 아니면 자신과 기수를 공유하거나 아직 기수가 없는 승인된 멤버만 파트에 넣는다                                                                                    | `canNonLeadAddToPart` + `approveMemberships`(parts 서비스) |
 
 세션 상세는 정책 표의 `sessionsPage`만으로 열리지 않는다. `getViewableSession`(sessions 서비스)이 작성자, 참가자,
 그 기수에 접근할 수 있는 사람에게만 전체(참가자 명단 포함)를 주고, 다른 기수의 세션은 신청이 열려 있고 끝나지 않았을 때
@@ -146,6 +196,7 @@ type Actor = {
   scopes: Scope[] | 'session' // 웹 세션은 스코프 제한 없음
   via: 'web' | 'mcp'
   clientId?: string // MCP OAuth 클라이언트
+  sessionId?: string // 웹 로그인 세션. 2차 인증 확인을 이 세션에 묶는다
 }
 ```
 
@@ -158,7 +209,7 @@ type Actor = {
 2. **역할**: 위 권한 표.
 
 서비스는 `ServiceResult<T>`(`{ ok: true, data }` 또는 `{ ok: false, code, message, fieldErrors? }`)를 돌려준다.
-실패 코드는 `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION`, `CONFLICT`, `RATE_LIMITED`, `INTERNAL`이다.
+실패 코드는 `UNAUTHORIZED`, `FORBIDDEN`, `SECOND_FACTOR_REQUIRED`, `NOT_FOUND`, `VALIDATION`, `CONFLICT`, `RATE_LIMITED`, `INTERNAL`이다.
 
 ## 5. 기수 범위 (generation scope)
 
@@ -176,7 +227,7 @@ type Actor = {
 ## 6. 화면별 가드 구성
 
 ```text
-app/(admin)/admin/layout.tsx       로그인 확인(없으면 /auth/sign-in), UNVERIFIED면 403
+app/(admin)/admin/layout.tsx       로그인 확인(없으면 /auth/sign-in), 최고관리자의 2차 인증 확인, UNVERIFIED면 403
 app/(admin)/admin/<리소스>/layout.tsx         화면 리소스 get (예: membersPage)
 app/(admin)/admin/<리소스>/create/layout.tsx  데이터 리소스 post
 app/(admin)/admin/<리소스>/[id]/edit/layout.tsx 데이터 리소스 put (소유자 규칙이 있으면 소유자 id 전달)

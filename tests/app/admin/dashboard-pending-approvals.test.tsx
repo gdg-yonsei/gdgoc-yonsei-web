@@ -9,7 +9,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/db', () => ({ db: {} }))
 vi.mock('@/auth', () => ({
-  getAuthSession: vi.fn(async () => ({ user: { id: 'me' } })),
+  getAuthSession: vi.fn(async () => ({
+    user: { id: 'me' },
+    session: { id: 'login-session' },
+  })),
 }))
 vi.mock('@/lib/server/fetcher/admin/get-user-role', () => ({
   getUserRole: mocks.getUserRole,

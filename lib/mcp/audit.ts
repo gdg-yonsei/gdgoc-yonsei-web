@@ -7,6 +7,7 @@ import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
 import { oauthClient } from '@/db/schema/oauth'
 import { logger } from '@/lib/server/logger'
 import type { Actor, ServiceResult } from '@/lib/server/services/admin/types'
+import { mcpRole } from '@/lib/mcp/actor'
 
 const MAX_STRING = 2048
 /** 배열 항목과 객체 키는 앞에서부터 이만큼만 남긴다. */
@@ -169,7 +170,7 @@ export async function withAudit(
   try {
     const row = {
       userId: actor.userId,
-      role: actor.role,
+      role: mcpRole(actor.role),
       clientId: actor.clientId ?? null,
       clientName: meta.clientName ?? (await clientNameOf(actor.clientId)),
       tool: meta.tool,

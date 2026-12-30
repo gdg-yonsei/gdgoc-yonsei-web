@@ -2,7 +2,7 @@
 /** 이메일 변경 확인 흐름을 메모리 D1에서 실제 유일 제약·트랜잭션과 함께 확인한다. */
 import { eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { users, type Role } from '@/db/schema/users'
+import { storedRole, users, type Role } from '@/db/schema/users'
 import { verification } from '@/db/schema/verification-tokens'
 import {
   getTestDb,
@@ -84,7 +84,12 @@ async function createUser(role: Role = 'MEMBER') {
   const email = `${crypto.randomUUID()}@example.com`
   const [user] = await db
     .insert(users)
-    .values({ name: 'Before', email, role, emailVerified: false })
+    .values({
+      name: 'Before',
+      email,
+      ...storedRole(role),
+      emailVerified: false,
+    })
     .returning({ id: users.id })
   return { id: user!.id, email, actor: web(user!.id, role) }
 }

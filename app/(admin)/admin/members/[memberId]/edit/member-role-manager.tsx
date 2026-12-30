@@ -29,8 +29,14 @@ function RoleButton({
   )
 }
 
-/** 서비스가 역할 변경 권한을 다시 확인하며, CORE는 자신보다 낮은 역할만 지정할 수 있다. */
-export default function MemberRoleManager({ userRole }: { userRole: string }) {
+/** `roles`는 지금 사용자가 고를 수 있는 역할이다. 서비스가 저장할 때 다시 확인한다. */
+export default function MemberRoleManager({
+  userRole,
+  roles,
+}: {
+  userRole: string
+  roles: string[]
+}) {
   const { t } = useAdminI18n()
   const [role, setRole] = useState<string>(userRole)
 
@@ -45,11 +51,9 @@ export default function MemberRoleManager({ userRole }: { userRole: string }) {
         readOnly={true}
       />
       <div className={'grid grid-cols-2 gap-2'}>
-        <RoleButton value={'UNVERIFIED'} role={role} setRole={setRole} />
-        <RoleButton value={'MEMBER'} role={role} setRole={setRole} />
-        <RoleButton value={'CORE'} role={role} setRole={setRole} />
-        <RoleButton value={'LEAD'} role={role} setRole={setRole} />
-        <RoleButton value={'ALUMNUS'} role={role} setRole={setRole} />
+        {roles.map((value) => (
+          <RoleButton key={value} value={value} role={role} setRole={setRole} />
+        ))}
       </div>
     </div>
   )

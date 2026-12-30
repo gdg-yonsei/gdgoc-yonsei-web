@@ -33,6 +33,12 @@ vi.mock('@/db', () => ({
     delete: dbDelete,
   },
 }))
+// 역할 조건을 batch 안에서 다시 확인하는 것은 services/member-rules.test.ts가 실제 DB로 확인한다.
+vi.mock('@/db/batch', () => ({
+  runBatch: (statements: unknown[]) => Promise.all(statements),
+  guard: () => undefined,
+  isGuardFailure: () => false,
+}))
 vi.mock('@/lib/server/fetcher/admin/get-members', () => ({ getMembers }))
 vi.mock('@/lib/server/services/admin/authorize', async (importOriginal) => ({
   ...(await importOriginal<
@@ -122,14 +128,8 @@ describe('members service', () => {
     expect(dbUpdate).not.toHaveBeenCalled()
   })
 
-  it('refuses a LEAD changing their own role', async () => {
-    await expect(
-      updateMemberRole(actor('LEAD'), { userId: 'me', role: 'MEMBER' })
-    ).resolves.toMatchObject({ ok: false, code: 'CONFLICT' })
-    expect(dbUpdate).not.toHaveBeenCalled()
-  })
-
   it('refuses a LEAD deleting their own account through admin tools', async () => {
+    findUser.mockResolvedValue({ id: 'me', role: 'LEAD' })
     await expect(deleteMember(actor('LEAD'), 'me')).resolves.toMatchObject({
       ok: false,
       code: 'CONFLICT',
@@ -693,7 +693,10 @@ describe('members service', () => {
     )
 
     it('deletes the photo of a deleted account', async () => {
-      findUser.mockResolvedValue({ image: oldPhoto })
+      findUser.mockResolvedValue(stored(oldPhoto))
+      dbUpdate.mockReturnValue({
+        set: () => ({ where: vi.fn(async () => undefined) }),
+      })
 
       const result = await deleteMember(actor('LEAD'), 'm1')
 

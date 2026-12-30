@@ -15,6 +15,10 @@ vi.mock('@/auth', () => ({ getAuthSession: mocks.getAuthSession }))
 vi.mock('@/lib/server/fetcher/admin/get-user-role', () => ({
   getUserRole: mocks.getUserRole,
 }))
+// 거부하기 전에 2차 인증을 기다리는 최고관리자인지 저장된 역할을 한 번 본다. 이 조회는 화면의 데이터가 아니다.
+vi.mock('@/lib/server/fetcher/admin/read-user-role', () => ({
+  readUserRole: mocks.getUserRole,
+}))
 vi.mock('@/db', () => ({
   db: new Proxy(
     {},
@@ -98,7 +102,9 @@ function layoutsOf(page: string): string[] {
 }
 
 function signIn(role: Role | null) {
-  mocks.getAuthSession.mockResolvedValue(role ? { user: { id: 'me' } } : null)
+  mocks.getAuthSession.mockResolvedValue(
+    role ? { user: { id: 'me' }, session: { id: 'login-session' } } : null
+  )
   mocks.getUserRole.mockResolvedValue(role ?? 'UNVERIFIED')
 }
 

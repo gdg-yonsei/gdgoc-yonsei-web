@@ -9,7 +9,7 @@ import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
 import { oauthClient, oauthConsent } from '@/db/schema/oauth'
 import { parts } from '@/db/schema/parts'
 import { sessions } from '@/db/schema/sessions'
-import { users, type Role } from '@/db/schema/users'
+import { storedRole, users, type Role } from '@/db/schema/users'
 import { usersToParts } from '@/db/schema/users-to-parts'
 import {
   getTestDb,
@@ -36,6 +36,8 @@ import {
 import { defineTool } from '@/lib/mcp/registry'
 import { createGymsMcpHandler } from '@/lib/mcp/server'
 import { ALL_TOOLS } from '@/lib/mcp/tools'
+import { purposes } from '@/lib/server/second-factor/purpose'
+import { saveGrant } from '@/lib/server/second-factor/store'
 import { revokeMcpConnection } from '@/lib/server/services/admin/mcp-connections'
 import { ok, type Actor } from '@/lib/server/services/admin/types'
 
@@ -50,7 +52,11 @@ async function addUser(role: Role, name = 'Test user') {
   const { db } = await getTestDb()
   const [user] = await db
     .insert(users)
-    .values({ name, email: `${crypto.randomUUID()}@example.com`, role })
+    .values({
+      name,
+      email: `${crypto.randomUUID()}@example.com`,
+      ...storedRole(role),
+    })
     .returning({ id: users.id, email: users.email })
   return user!
 }
@@ -267,6 +273,8 @@ describe('calling an approval, role or delete tool through MCP', () => {
 
   it('refuses at once what could not run, without storing a request', async () => {
     const lead = await addUser('LEAD')
+    const otherLead = await addUser('LEAD')
+    const superAdmin = await addUser('SUPER_ADMIN')
     const core = await addUser('CORE')
     const pending = await addUser('UNVERIFIED')
     const member = await addUser('MEMBER')
@@ -299,13 +307,53 @@ describe('calling an approval, role or delete tool through MCP', () => {
     ).resolves.toMatchObject({ ok: false, code: 'CONFLICT' })
     await expect(
       requestConfirmation(mcpActor(lead.id), tool('update_member_role'), {
-        userId: lead.id,
+        userId: otherLead.id,
         role: 'MEMBER',
       })
-    ).resolves.toMatchObject({ ok: false, code: 'CONFLICT' })
+    ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
+    await expect(
+      requestConfirmation(mcpActor(lead.id), tool('delete_member'), {
+        userId: superAdmin.id,
+      })
+    ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
 
     expect(await requestsOf(lead.id)).toHaveLength(0)
     expect(await requestsOf(core.id)).toHaveLength(0)
+  })
+
+  // AI 도구는 최고관리자의 요청도 LEAD로 받는다. 웹에서 확정할 때 최고관리자 권한으로 바뀌면 안 된다.
+  it('runs the request of a super admin as a LEAD, after a second factor', async () => {
+    const superAdmin = await addUser('SUPER_ADMIN')
+    const lead = await addUser('LEAD')
+    const pending = await addUser('UNVERIFIED')
+    const actor = {
+      ...webActor(superAdmin.id, 'SUPER_ADMIN'),
+      sessionId: 'super-login',
+    }
+    const requested = await requestConfirmation(
+      mcpActor(superAdmin.id),
+      tool('approve_member'),
+      { userId: pending.id, role: 'member' }
+    )
+    expect(requested.ok).toBe(true)
+    const [request] = await requestsOf(superAdmin.id)
+
+    // 확인을 요구해도 요청은 그대로 남아 다시 확정할 수 있다.
+    expect(await confirm(actor, request!.id)).toMatchObject({
+      ok: false,
+      code: 'SECOND_FACTOR_REQUIRED',
+      purpose: purposes.confirmMcpRequest(request!.id),
+    })
+    expect(await roleOf(pending.id)).toBe('UNVERIFIED')
+    await saveGrant('super-login', purposes.confirmMcpRequest(request!.id))
+    expect((await confirm(actor, request!.id)).ok).toBe(true)
+    expect(await roleOf(pending.id)).toBe('MEMBER')
+
+    await expect(
+      requestConfirmation(mcpActor(superAdmin.id), tool('delete_member'), {
+        userId: lead.id,
+      })
+    ).resolves.toMatchObject({ ok: false, code: 'FORBIDDEN' })
   })
 
   it('returns the live request when the same call is repeated', async () => {

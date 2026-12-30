@@ -12,9 +12,13 @@ import {
   rejectActionRequest,
 } from '@/lib/mcp/action-requests'
 import { ALL_TOOLS } from '@/lib/mcp/tools'
-import { getWebActor } from '@/lib/server/services/admin/web-actor'
+import type { ActionError } from '@/lib/server/services/admin/types'
+import {
+  getWebActor,
+  toActionError,
+} from '@/lib/server/services/admin/web-actor'
 
-export type McpRequestDecisionState = { error: string }
+export type McpRequestDecisionState = ActionError
 
 /**
  * 요청을 확정하거나 거절한다. 로그인한 본인의 요청만 처리하며, 확정은 지금 DB의 역할로 원래 작업을 실행한다.
@@ -49,6 +53,7 @@ export async function decideMcpRequestAction(
         )
       : await rejectActionRequest(actor, requestId)
   if (!result.ok) {
+    if (result.code === 'SECOND_FACTOR_REQUIRED') return toActionError(result)
     if (result.code === 'NOT_FOUND') return { error: t.mcpRequestGone }
     if (result.code === 'FORBIDDEN') return { error: t.mcpRequestForbidden }
     return { error: `${t.mcpRequestFailed} ${result.message}` }

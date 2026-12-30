@@ -3,7 +3,8 @@ import 'server-only'
 import { and, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { oauthConsent } from '@/db/schema/oauth'
-import { getUserRole } from '@/lib/server/fetcher/admin/get-user-role'
+import type { Role, StoredRole } from '@/db/schema/users'
+import { readUserRole } from '@/lib/server/fetcher/admin/read-user-role'
 import {
   SCOPES,
   type Actor,
@@ -11,6 +12,11 @@ import {
 } from '@/lib/server/services/admin/types'
 
 export type AccessTokenClaims = Record<string, unknown>
+
+/** MCP 토큰은 2차 인증을 할 수 없다. 그래서 최고관리자도 MCP에서는 LEAD다. */
+export function mcpRole(role: Role): StoredRole {
+  return role === 'SUPER_ADMIN' ? 'LEAD' : role
+}
 
 async function findConsent(userId: string, clientId: string) {
   const [consent] = await db
@@ -38,7 +44,7 @@ export async function actorFromClaims(
   const userId = typeof claims.sub === 'string' ? claims.sub : null
   if (!userId) return null
 
-  const role = await getUserRole(userId)
+  const role = mcpRole(await readUserRole(userId))
   if (role === 'UNVERIFIED') return null
 
   const granted =

@@ -15,6 +15,7 @@ import AdminI18nProvider from '@/app/components/admin/admin-i18n-provider'
 import MobileTabBar from '@/app/components/admin/mobile-tab-bar'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 import { resolveAdminGenerationScope } from '@/lib/server/admin-generation-scope'
+import { requireSecondFactor } from '@/lib/server/second-factor/web-session'
 import { cookies } from 'next/headers'
 import { ADMIN_THEME_COOKIE, normalizeAdminTheme } from '@/lib/admin-theme'
 import { cn } from '@/lib/cn'
@@ -43,6 +44,7 @@ export default async function AdminLayout({
   if (!userId) {
     redirect('/auth/sign-in')
   }
+  await requireSecondFactor('/admin')
   if ((await getUserRole(userId)) === 'UNVERIFIED') {
     forbidden()
   }

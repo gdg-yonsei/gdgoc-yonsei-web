@@ -46,6 +46,7 @@ import {
   getGenerationNameForPartId,
 } from '@/lib/server/services/admin/cache-context'
 import { partValidation } from '@/lib/validations/part'
+import { isLeadOrAbove } from '@/lib/server/permission/policy'
 
 /** `version`은 수정할 때만 쓴다. 고치려는 사람이 본 파트의 `savedVersionKey(updatedAt)`이다. */
 export type PartInput = z.input<typeof partValidation> & { version?: string }
@@ -139,7 +140,7 @@ async function approveMemberships(
     })
   }
 
-  if (actor.role !== 'LEAD') {
+  if (!isLeadOrAbove(actor.role)) {
     const accessibleIds = new Set(
       (await loadAccessibleGenerations(actor)).map(
         (generation) => generation.id
@@ -380,7 +381,7 @@ export async function updatePart(
         await runBatch([
           guard(unchanged),
           // 위의 권한 확인 뒤에 요청자가 이 기수에서 빠졌을 수 있다.
-          ...(actor.role === 'LEAD'
+          ...(isLeadOrAbove(actor.role)
             ? []
             : [guard(belongsToGeneration(actor.userId, generationId))]),
           db

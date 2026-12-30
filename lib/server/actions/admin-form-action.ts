@@ -7,6 +7,7 @@ import { resolveAdminGenerationScope } from '@/lib/server/admin-generation-scope
 import {
   fail,
   ok,
+  type ActionError,
   type Actor,
   type ServiceResult,
 } from '@/lib/server/services/admin/types'
@@ -15,7 +16,7 @@ import {
   toActionError,
 } from '@/lib/server/services/admin/web-actor'
 
-export type AdminFormState = { error: string }
+export type AdminFormState = ActionError
 
 // 성공 redirect는 예외로 흐름을 끝내므로 반환값은 항상 실패 상태다.
 export async function runAdminFormAction<T>({

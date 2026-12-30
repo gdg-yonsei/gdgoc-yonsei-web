@@ -65,6 +65,13 @@ vi.mock('@/db', () => ({
   },
 }))
 
+// 역할 조건을 batch 안에서 다시 확인하는 것은 services/member-rules.test.ts가 실제 DB로 확인한다.
+vi.mock('@/db/batch', () => ({
+  runBatch: (statements: unknown[]) => Promise.all(statements),
+  guard: () => undefined,
+  isGuardFailure: () => false,
+}))
+
 function createFormData(entries: Record<string, string>) {
   const formData = new FormData()
   for (const [key, value] of Object.entries(entries)) {
@@ -77,7 +84,10 @@ describe('members CRUD server actions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
 
-    mockAuth.mockResolvedValue({ user: { id: 'lead-user-id' } })
+    mockAuth.mockResolvedValue({
+      user: { id: 'lead-user-id' },
+      session: { id: 'login-session' },
+    })
     mockHandlePermission.mockResolvedValue(true)
     mockGetGenerationNamesForUserId.mockResolvedValue(['5th'])
 
@@ -275,7 +285,10 @@ describe('members CRUD server actions', () => {
 
     await acceptMemberAction({ error: '' }, formData)
 
-    expect(mockUpdateSet).toHaveBeenCalledWith({ role: 'CORE' })
+    expect(mockUpdateSet).toHaveBeenCalledWith({
+      role: 'CORE',
+      isSuperAdmin: false,
+    })
     expect(mockInvalidateMemberPublicCache).toHaveBeenCalledWith({
       memberId: 'pending-1',
       generationNames: ['5th'],
@@ -288,14 +301,14 @@ describe('members CRUD server actions', () => {
       await import('@/app/(admin)/admin/members/accept/actions')
 
     const formData = createFormData({
-      userId: 'pending-2',
+      userId: 'pending-1',
     })
 
     await deleteMemberAction({ error: '' }, formData)
 
     expect(mockDelete).toHaveBeenCalled()
     expect(mockInvalidateMemberPublicCache).toHaveBeenCalledWith({
-      memberId: 'pending-2',
+      memberId: 'pending-1',
       generationNames: ['5th'],
     })
     expect(mockRedirect).toHaveBeenCalledWith('/admin/members/accept')

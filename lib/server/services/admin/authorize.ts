@@ -13,6 +13,7 @@ import {
   type AccessContext,
   type ActionType,
   type ResourceType,
+  isLeadOrAbove,
 } from '@/lib/server/permission/policy'
 import {
   fail,
@@ -106,7 +107,7 @@ export function authorizeRole(
 export async function loadAccessibleGenerations(
   actor: Pick<Actor, 'userId' | 'role'>
 ): Promise<{ id: number; name: string }[]> {
-  if (actor.role === 'LEAD') {
+  if (isLeadOrAbove(actor.role)) {
     return db
       .select({ id: generations.id, name: generations.name })
       .from(generations)
@@ -127,7 +128,7 @@ export async function canAccessGeneration(
   actor: Pick<Actor, 'userId' | 'role'>,
   generationId: number | null | undefined
 ): Promise<boolean> {
-  if (actor.role === 'LEAD') return true
+  if (isLeadOrAbove(actor.role)) return true
   if (!generationId) return false
   const accessible = await loadAccessibleGenerations(actor)
   return accessible.some((generation) => generation.id === generationId)
@@ -141,31 +142,36 @@ export function belongsToGeneration(userId: string, generationId: number): SQL {
   )`
 }
 
-/** CORE 가 고칠 수 있는 대상 역할. 자기와 같거나 높은 역할(CORE, LEAD)은 LEAD 만 고친다. */
+/** CORE 가 고칠 수 있는 대상 역할. 자기와 같거나 높은 역할은 LEAD 이상만 고친다. */
 const CORE_EDITABLE_ROLES: ReadonlySet<Role> = new Set([
   'MEMBER',
   'ALUMNUS',
   'UNVERIFIED',
 ])
 
-// 멤버 수정은 본인·LEAD 또는 낮은 역할 멤버를 대상으로 하는 CORE에게만 허용한다.
+// 멤버 수정은 본인·LEAD 또는 낮은 역할 멤버를 대상으로 하는 CORE에게만 허용한다. 최고관리자는 최고관리자만 고친다.
 export function canEditMember(
   actor: Pick<Actor, 'userId' | 'role'>,
   target: { id: string; role: Role }
 ): boolean {
   if (target.id === actor.userId) return true
-  if (actor.role === 'LEAD') return true
+  if (target.role === 'SUPER_ADMIN') return actor.role === 'SUPER_ADMIN'
+  if (isLeadOrAbove(actor.role)) return true
   return actor.role === 'CORE' && CORE_EDITABLE_ROLES.has(target.role)
 }
 
-// 이메일로 소셜 계정을 연결하므로 계정 탈취를 막기 위해 남의 이메일 변경은 LEAD만 허용한다.
+// 이메일로 소셜 계정을 연결하므로 계정 탈취를 막기 위해 남의 이메일 변경은 LEAD만 허용한다. 주소를 바꾸면 그 계정으로
+// 로그인할 수 있으므로 LEAD와 최고관리자의 주소는 최고관리자만 바꾼다.
 // 이메일 변경은 계정을 넘겨주는 일이라 MCP 토큰으로는 본인 것도 바꿀 수 없다(스코프로 위임하지 않는다).
 export function canChangeMemberEmail(
   actor: Pick<Actor, 'userId' | 'role' | 'via'>,
-  targetId: string
+  target: { id: string; role: Role }
 ): boolean {
   if (actor.via !== 'web') return false
-  return targetId === actor.userId || actor.role === 'LEAD'
+  if (target.id === actor.userId) return true
+  return isLeadOrAbove(target.role)
+    ? actor.role === 'SUPER_ADMIN'
+    : isLeadOrAbove(actor.role)
 }
 
 /**
@@ -177,7 +183,7 @@ export function canChangeMemberEmail(
 export function mayChangeEmailWithoutConfirmation(
   actor: Pick<Actor, 'role' | 'via'>
 ): boolean {
-  return actor.via === 'web' && actor.role === 'LEAD'
+  return actor.via === 'web' && isLeadOrAbove(actor.role)
 }
 
 /** 판정된 이메일 변경. `confirm`이면 `users.email`을 쓰지 않고 확인 메일을 보낸다(`email-change.ts`). */
@@ -199,7 +205,7 @@ export const EMAIL_CHANGED_SINCE_RENDER =
  */
 export function resolveEmailChange(
   actor: Pick<Actor, 'userId' | 'role' | 'via'>,
-  targetId: string,
+  target: { id: string; role: Role },
   {
     stored,
     submitted,
@@ -218,8 +224,13 @@ export function resolveEmailChange(
   if (rendered?.trim().toLowerCase() !== current) {
     return fail('CONFLICT', EMAIL_CHANGED_SINCE_RENDER)
   }
-  if (!canChangeMemberEmail(actor, targetId)) {
-    return fail('FORBIDDEN', "Only a LEAD can change another member's email.")
+  if (!canChangeMemberEmail(actor, target)) {
+    return fail(
+      'FORBIDDEN',
+      isLeadOrAbove(target.role)
+        ? 'Only a super admin can change the email of a LEAD.'
+        : "Only a LEAD can change another member's email."
+    )
   }
   return ok(
     mayChangeEmailWithoutConfirmation(actor)
@@ -248,7 +259,7 @@ export async function sharesGenerationWith(
   actor: Pick<Actor, 'userId' | 'role'>,
   memberId: string
 ): Promise<boolean> {
-  if (memberId === actor.userId || actor.role === 'LEAD') return true
+  if (memberId === actor.userId || isLeadOrAbove(actor.role)) return true
   const [mine, theirs] = await Promise.all([
     loadAccessibleGenerations(actor),
     // 역할과 무관하게 소속 파트의 기수만 본다.

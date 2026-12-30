@@ -28,6 +28,7 @@ import {
   type Actor,
   type ServiceResult,
 } from '@/lib/server/services/admin/types'
+import { isLeadOrAbove } from '@/lib/server/permission/policy'
 
 export const AUDIT_LOG_PAGE_SIZE = 50
 
@@ -261,7 +262,7 @@ export async function listMcpAuditLog(
 ): Promise<ServiceResult<McpAuditEntry[]>> {
   const authorization = authorize(actor, 'get', 'profilePage')
   if (!authorization.ok) return authorization
-  if (options.allUsers && actor.role !== 'LEAD') {
+  if (options.allUsers && !isLeadOrAbove(actor.role)) {
     return fail('FORBIDDEN', 'Only LEAD can view every MCP audit entry.')
   }
 

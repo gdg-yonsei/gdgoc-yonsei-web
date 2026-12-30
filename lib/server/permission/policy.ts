@@ -57,7 +57,47 @@ const BASE_PAGES = {
   analyticsPage: true,
 } as const
 
-/** 역할별 허용 표. 키가 없는 작업은 거부된다. LEAD만 기수와 무관하게 모든 데이터를 다룬다. */
+/** LEAD와 최고관리자. 기수와 무관하게 모든 데이터를 다룬다. */
+const FULL_ACCESS: RolePolicy = {
+  get: {
+    ...BASE_PAGES,
+    membersPage: true,
+    generationsPage: true,
+    partsPage: true,
+    announcementsPage: true,
+    generations: true,
+    parts: true,
+  },
+  post: {
+    members: true,
+    membersRole: true,
+    generations: true,
+    projects: true,
+    sessions: true,
+    parts: true,
+    announcements: true,
+  },
+  put: {
+    members: true,
+    membersRole: true,
+    generations: true,
+    projects: true,
+    sessions: true,
+    parts: true,
+    publicCache: true,
+  },
+  delete: {
+    members: true,
+    membersRole: true,
+    generations: true,
+    projects: true,
+    sessions: true,
+    parts: true,
+    announcements: true,
+  },
+}
+
+/** 역할별 허용 표. 키가 없는 작업은 거부된다. LEAD와 최고관리자만 기수와 무관하게 모든 데이터를 다룬다. */
 export const PERMISSION_POLICY: Record<Role, RolePolicy> = {
   MEMBER: {
     get: { ...BASE_PAGES, generations: 'generation' },
@@ -92,50 +132,20 @@ export const PERMISSION_POLICY: Record<Role, RolePolicy> = {
       sessions: 'generation',
     },
   },
-  LEAD: {
-    get: {
-      ...BASE_PAGES,
-      membersPage: true,
-      generationsPage: true,
-      partsPage: true,
-      announcementsPage: true,
-      generations: true,
-      parts: true,
-    },
-    post: {
-      members: true,
-      membersRole: true,
-      generations: true,
-      projects: true,
-      sessions: true,
-      parts: true,
-      announcements: true,
-    },
-    put: {
-      members: true,
-      membersRole: true,
-      generations: true,
-      projects: true,
-      sessions: true,
-      parts: true,
-      publicCache: true,
-    },
-    delete: {
-      members: true,
-      membersRole: true,
-      generations: true,
-      projects: true,
-      sessions: true,
-      parts: true,
-      announcements: true,
-    },
-  },
+  // LEAD를 관리하는 권한의 차이는 표가 아니라 services/admin/member-rules.ts가 정한다.
+  SUPER_ADMIN: FULL_ACCESS,
+  LEAD: FULL_ACCESS,
   ALUMNUS: {
     get: { ...BASE_PAGES, generations: 'generation' },
     post: { members: 'own' },
     put: { members: 'own' },
   },
   UNVERIFIED: {},
+}
+
+/** 모든 기수를 다루고 다른 사람의 역할을 정하는 역할인지. `role === 'LEAD'` 대신 쓴다. */
+export function isLeadOrAbove(role: Role): boolean {
+  return role === 'LEAD' || role === 'SUPER_ADMIN'
 }
 
 /** 역할·작업·리소스에 선언된 규칙. 선언이 없으면 `undefined`(거부). */

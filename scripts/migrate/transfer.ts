@@ -73,6 +73,14 @@ const ORDERED_BY_TIME: Record<string, string[]> = {
  */
 const COPY_MARK = 'postgres-copy'
 
+/** 옮긴 뒤 D1에만 생긴 표와 열. Postgres에는 없으므로 복사하지도 비교하지도 않고, 새 행은 기본값을 갖는다. */
+const ONLY_IN_D1 = [
+  'totp_factor',
+  'user.isSuperAdmin',
+  'session.secondFactorAt',
+  'authenticator.userVerifiedAt',
+]
+
 const quoted = (name: string) => `"${name}"`
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`
 
@@ -106,11 +114,17 @@ export async function readTables(source: Query): Promise<Table[]> {
     columns.set(String(row.column_name), String(row.udt_name))
   }
 
-  const tables = tablesParentsFirst().map((table): Table => {
+  const moved = tablesParentsFirst().filter(
+    (table) => !ONLY_IN_D1.includes(getTableConfig(table).name)
+  )
+  const tables = moved.map((table): Table => {
     const config = getTableConfig(table)
     const source = types.get(config.name) ?? new Map<string, string>()
     types.delete(config.name)
-    const columns = config.columns.map(({ name }) => {
+    const movedColumns = config.columns.filter(
+      ({ name }) => !ONLY_IN_D1.includes(`${config.name}.${name}`)
+    )
+    const columns = movedColumns.map(({ name }) => {
       const type = source.get(name)
       source.delete(name)
       if (!type) throw new Error(`Postgres has no ${config.name}.${name}`)

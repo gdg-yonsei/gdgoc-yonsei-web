@@ -17,12 +17,15 @@ export type Actor = {
   scopes: Scope[] | 'session'
   via: 'web' | 'mcp'
   clientId?: string
+  /** 웹 로그인 세션의 ID. 위험한 동작의 2차 인증을 이 세션에 묶는다. */
+  sessionId?: string
 }
 
 /** 서비스 실패 종류. HTTP 상태(`http.ts`)와 MCP 오류 코드로 각각 바뀐다. */
 export type ServiceErrorCode =
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
+  | 'SECOND_FACTOR_REQUIRED'
   | 'NOT_FOUND'
   | 'VALIDATION'
   | 'CONFLICT'
@@ -34,6 +37,14 @@ export type ServiceFailure = {
   code: ServiceErrorCode
   message: string
   fieldErrors?: Record<string, string[]>
+  /** `SECOND_FACTOR_REQUIRED`일 때 무엇을 확인받아야 하는지(`second-factor/purpose.ts`). */
+  purpose?: string
+}
+
+/** 폼이 보일 실패. `secondFactor`가 있으면 폼이 확인 창을 띄우고, 확인되면 같은 내용을 다시 제출한다. */
+export type ActionError = {
+  error: string
+  secondFactor?: { purpose: string }
 }
 
 export type ServiceResult<T> = { ok: true; data: T } | ServiceFailure

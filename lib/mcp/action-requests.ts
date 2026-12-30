@@ -7,6 +7,7 @@ import { and, asc, eq, gt, inArray, lt, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { mcpActionRequest } from '@/db/schema/mcp-action-request'
 import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
+import { mcpRole } from '@/lib/mcp/actor'
 import { clientNameOf, withAudit } from '@/lib/mcp/audit'
 import { canonicalJson } from '@/lib/mcp/canonical-json'
 import type {
@@ -16,6 +17,8 @@ import type {
 } from '@/lib/mcp/registry'
 import { getAuthEnv } from '@/lib/server/env-core'
 import { logger } from '@/lib/server/logger'
+import { requireStepUp } from '@/lib/server/second-factor'
+import { purposes } from '@/lib/server/second-factor/purpose'
 import { isUuid } from '@/lib/server/queries/public/uuid'
 import {
   fail,
@@ -221,6 +224,11 @@ export async function countLiveActionRequests(
   return db.$count(mcpActionRequest, isLive(userId, now))
 }
 
+/** AI 도구가 남긴 요청은 최고관리자가 확정해도 LEAD 권한으로 확인하고 실행한다. */
+function asMcpRole(actor: Actor): Actor {
+  return { ...actor, role: mcpRole(actor.role) }
+}
+
 function confirmable(tools: ToolDefinition[], name: string) {
   return tools.find((tool) => tool.name === name && tool.confirmation)
 }
@@ -240,13 +248,14 @@ export async function listActionRequests(
     .where(isLive(actor.userId, now))
     .orderBy(asc(mcpActionRequest.createdAt))
 
+  const runner = asMcpRole(actor)
   const requests: PendingActionRequest[] = []
   for (const row of rows) {
     const tool = confirmable(tools, row.tool)
     const parsed = tool?.input.safeParse(row.input)
     const target: ServiceResult<ConfirmationTarget> =
       tool?.confirmation && parsed?.success
-        ? await tool.confirmation.check(actor, parsed.data)
+        ? await tool.confirmation.check(runner, parsed.data)
         : fail('VALIDATION', 'This request can no longer be run.')
     requests.push({
       id: row.id,
@@ -308,9 +317,16 @@ export async function confirmActionRequest(
 ): Promise<ServiceResult<unknown>> {
   if (actor.via !== 'web') return fail('FORBIDDEN', WEB_ONLY)
   if (!isUuid(requestId)) return fail('NOT_FOUND', NOT_PENDING)
-  if (await targetChanged(actor, requestId, shown, tools, now)) {
+  const runner = asMcpRole(actor)
+  if (await targetChanged(runner, requestId, shown, tools, now)) {
     return fail('CONFLICT', TARGET_CHANGED)
   }
+  // 상태를 바꾸기 전에 확인한다. 확인받지 못한 요청은 그대로 남아 다시 확정할 수 있다.
+  const confirmed = await requireStepUp(
+    actor,
+    purposes.confirmMcpRequest(requestId)
+  )
+  if (!confirmed.ok) return confirmed
 
   const [request] = await db
     .update(mcpActionRequest)
@@ -323,7 +339,7 @@ export async function confirmActionRequest(
   const parsed = tool?.input.safeParse(request.input)
   return withAudit(
     // 감사 기록에는 요청을 만든 연결을 남긴다. 실행은 스코프 제한이 없는 웹 Actor로 한다.
-    { ...actor, clientId: request.clientId ?? undefined },
+    { ...runner, clientId: request.clientId ?? undefined },
     {
       tool: request.tool,
       clientName: request.clientName,
@@ -336,7 +352,7 @@ export async function confirmActionRequest(
       }
       if (!parsed.success) return fromZodError(parsed.error)
       try {
-        return await tool.run(actor, parsed.data)
+        return await tool.run(runner, parsed.data)
       } catch (error) {
         logger.error('mcp.confirm', error, {
           tool: tool.name,

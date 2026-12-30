@@ -30,6 +30,41 @@ export const en = {
   registerPasskeySuccess: 'The passkey has been registered.',
   registerPasskeyAlreadyRegistered: 'The passkey is already registered.',
   registerPasskeyError: 'The passkey could not be registered. Please retry.',
+  registerPasskeySignInAgain:
+    'Your sign-in is more than a day old. Sign out, sign in again, then register the passkey.',
+  deleteMember: 'Delete account',
+  deleteMemberConfirm:
+    'Delete the account of {name}? This cannot be undone. Sessions ({sessions}) and projects ({projects}) by this member are kept, and you become their author.',
+  secondFactorTitle: 'Passkeys and authenticator app',
+  secondFactorIntro:
+    'With a passkey you can sign in without a social account. The authenticator app is used at sign-in once you become a super admin.',
+  secondFactorIntroSuperAdmin:
+    'Super admins verify with a passkey or an authenticator app at sign-in and before dangerous actions. Register at least two in case you lose a device.',
+  appointmentTitle: 'Check with this person before making them a super admin',
+  appointmentIntro:
+    'A super admin verifies each sign-in with one of the methods below. Ask whether they registered every one of them. If not, have them remove it in their profile first.',
+  appointmentNone:
+    'This member has no passkey or authenticator app, so they cannot become a super admin yet.',
+  passkeyNotUsable: 'needs one sign-in before it counts as a second factor',
+  secondFactorLastOne:
+    'A super admin must keep at least one method, so the last one cannot be removed.',
+  secondFactorFailed: 'Something went wrong. Try again.',
+  passkeys: 'Passkeys',
+  passkeyNone: 'No passkeys registered.',
+  passkeyUnnamed: 'Unnamed passkey',
+  authenticatorApp: 'Authenticator app',
+  authenticatorAppOn: 'Registered',
+  authenticatorAppOff: 'Not registered.',
+  authenticatorAppSet: 'Set up authenticator app',
+  authenticatorAppReplace: 'Replace authenticator app',
+  authenticatorAppRemove: 'Remove authenticator app',
+  authenticatorAppScan:
+    'Scan the QR code with an authenticator app such as Google Authenticator, then enter the 6-digit code it shows.',
+  authenticatorAppKey: 'If you cannot scan it, enter this key:',
+  authenticatorAppCode: '6-digit code',
+  recoveryCodesIntro:
+    'Each recovery code works once when you cannot use the authenticator app. They are shown only now, so store them somewhere safe.',
+  recoveryCodesSaved: 'I saved them',
   passkeySignInError:
     'Passkey sign-in could not be completed. Please retry or use another sign-in method.',
   subscribe: 'Subscribe',

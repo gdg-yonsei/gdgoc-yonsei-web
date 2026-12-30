@@ -42,6 +42,8 @@ vi.mock('@/lib/server/storage/r2-client', () => ({
 vi.mock('@/db', () => ({
   db: {
     update: mockDbUpdate,
+    select: () => ({ from: () => ({}) }),
+    batch: () => Promise.resolve([]),
     query: { users: { findFirst: mockUserFindFirst } },
   },
 }))
@@ -69,7 +71,10 @@ describe('admin api route validations', () => {
     process.env.NEXT_PUBLIC_IMAGE_URL = 'https://cdn.example/'
     process.env.R2_BUCKET_NAME = 'bucket'
 
-    mockAuth.mockResolvedValue({ user: { id: 'lead-user-id' } })
+    mockAuth.mockResolvedValue({
+      user: { id: 'lead-user-id' },
+      session: { id: 'login-session' },
+    })
     mockHandlePermission.mockResolvedValue(true)
     mockGetUserRole.mockResolvedValue('LEAD')
     mockUserFindFirst.mockResolvedValue({
@@ -197,7 +202,10 @@ describe('admin api route validations', () => {
   })
 
   it("forbids a CORE from changing a LEAD's profile image", async () => {
-    mockAuth.mockResolvedValue({ user: { id: 'core-user-id' } })
+    mockAuth.mockResolvedValue({
+      user: { id: 'core-user-id' },
+      session: { id: 'login-session' },
+    })
     mockGetUserRole.mockResolvedValue('CORE')
     mockUserFindFirst.mockResolvedValue({
       id: 'lead-1',
@@ -221,7 +229,10 @@ describe('admin api route validations', () => {
   })
 
   it('refuses a presigned profile upload for a LEAD requested by a CORE', async () => {
-    mockAuth.mockResolvedValue({ user: { id: 'core-user-id' } })
+    mockAuth.mockResolvedValue({
+      user: { id: 'core-user-id' },
+      session: { id: 'login-session' },
+    })
     mockGetUserRole.mockResolvedValue('CORE')
     mockUserFindFirst.mockResolvedValue({
       id: 'lead-1',

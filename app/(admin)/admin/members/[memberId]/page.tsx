@@ -16,6 +16,8 @@ import BilingualPanel from '@/app/components/admin/bilingual-panel'
 import { resolveAdminGenerationScope } from '@/lib/server/admin-generation-scope'
 import { notFound } from 'next/navigation'
 import { sharesGenerationWith } from '@/lib/server/services/admin/authorize'
+import DeleteMember from '@/app/(admin)/admin/members/[memberId]/delete-member'
+import { refuseMemberDelete } from '@/lib/server/services/admin/member-rules'
 import { authorizeMemberEdit } from '@/lib/server/services/admin/members'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
 import { Metadata } from 'next'
@@ -71,6 +73,13 @@ export default async function MemberPage({
     ? (await authorizeMemberEdit(actor, memberId)).ok
     : false
 
+  const displayName = formatUserName(
+    memberData.name,
+    memberData.firstName,
+    memberData.lastName,
+    memberData.isForeigner
+  )
+
   return (
     <AdminDefaultLayout>
       <AdminNavigationButton href={'/admin/members'}>
@@ -78,14 +87,7 @@ export default async function MemberPage({
         <p className={'text-lg'}>{t.members}</p>
       </AdminNavigationButton>
       <div className={'flex w-full items-center justify-start gap-2 py-1'}>
-        <div className={'admin-title'}>
-          {formatUserName(
-            memberData.name,
-            memberData.firstName,
-            memberData.lastName,
-            memberData.isForeigner
-          )}
-        </div>
+        <div className={'admin-title'}>{displayName}</div>
 
         <DataEditLink
           session={currentSession}
@@ -94,6 +96,11 @@ export default async function MemberPage({
           allowed={canEdit}
           href={localizeAdminHref(`/admin/members/${memberId}/edit`, locale)}
         />
+        {/* 가입 승인 화면 밖의 계정 삭제는 최고관리자만 한다. */}
+        {actor?.role === 'SUPER_ADMIN' &&
+          !refuseMemberDelete(actor, memberData) && (
+            <DeleteMember memberId={memberId} name={displayName} />
+          )}
       </div>
       <div className={'admin-form-grid w-full gap-2 py-2'}>
         <div className={'row-span-2 flex items-center justify-center'}>

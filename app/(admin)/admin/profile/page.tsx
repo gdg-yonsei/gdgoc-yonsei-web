@@ -1,7 +1,7 @@
 import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
 import UserProfile from '@/app/(admin)/admin/profile/user-profile'
 import { Suspense } from 'react'
-import RegisterPasskeyButton from '@/app/components/auth/register-passkey-button'
+import SecondFactorSettings from '@/app/(admin)/admin/profile/second-factor-settings'
 import Link from 'next/link'
 import { CpuChipIcon, PencilSquareIcon } from '@heroicons/react/24/outline'
 import { Metadata } from 'next'
@@ -65,7 +65,7 @@ export default async function ProfilePage() {
       >
         <UserProfile />
       </Suspense>
-      <RegisterPasskeyButton />
+      <SecondFactorSettings />
       <UnsubscribeSessionNotiEmailPage />
     </AdminDefaultLayout>
   )

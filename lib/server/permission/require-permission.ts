@@ -4,12 +4,19 @@ import 'server-only'
 import { forbidden } from 'next/navigation'
 import { getAuthSession } from '@/auth'
 import { canAccessGeneration } from '@/lib/server/services/admin/authorize'
+import { requireSecondFactor } from '@/lib/server/second-factor/web-session'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
 import {
   hasPermission,
   type ActionType,
   type ResourceType,
 } from '@/lib/server/permission/has-permission'
+
+/** 2차 인증을 마치지 않은 최고관리자는 확인 화면으로 보내고, 나머지는 403으로 막는다. */
+async function deny(): Promise<never> {
+  await requireSecondFactor('/admin')
+  forbidden()
+}
 
 // 권한이 없으면 forbidden으로 중단한다. dataOwnerId는 own 규칙의 데이터 소유자다.
 export async function requirePermission(
@@ -22,7 +29,7 @@ export async function requirePermission(
   if (
     !(await hasPermission(session?.user?.id, action, resource, dataOwnerId))
   ) {
-    forbidden()
+    await deny()
   }
 
   return session
@@ -36,7 +43,7 @@ export async function requireOwnPermission(
   const userId = session?.user?.id
 
   if (!(await hasPermission(userId, action, resource, userId))) {
-    forbidden()
+    await deny()
   }
 
   return session
@@ -48,6 +55,6 @@ export async function requireGenerationAccess(
 ) {
   const actor = await getWebActor()
   if (!actor || !(await canAccessGeneration(actor, generationId))) {
-    forbidden()
+    await deny()
   }
 }

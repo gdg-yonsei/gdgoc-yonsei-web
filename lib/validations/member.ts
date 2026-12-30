@@ -50,7 +50,9 @@ export const memberValidation = z.object({
     )
     .transform((value) => (value === '' ? null : value))
     .nullable(),
-  role: z.enum(['MEMBER', 'CORE', 'LEAD', 'ALUMNUS', 'UNVERIFIED']).nullable(),
+  role: z
+    .enum(['MEMBER', 'CORE', 'LEAD', 'SUPER_ADMIN', 'ALUMNUS', 'UNVERIFIED'])
+    .nullable(),
   isForeigner: z.boolean(),
   profileImage: nullableTrimmed(MAX_URL_LENGTH),
 })

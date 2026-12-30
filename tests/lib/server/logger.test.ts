@@ -1,4 +1,4 @@
-import { inspect } from 'node:util'
+import { format, inspect } from 'node:util'
 import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { logger } from '@/lib/server/logger'
@@ -78,11 +78,21 @@ describe('logger.error', () => {
     expect(output).toMatch(/^\s+at /m)
   })
 
+  // 콘솔은 첫 인자의 %s 자리에 다음 인자를 끼워 넣는다.
+  it('prints a message with %s as it is', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    logger.error('mcp.tool', new Error('100%s done'), { userId: 'u1' })
+    expect(format(...consoleError.mock.calls[0]!)).toMatch(
+      /^\[mcp\.tool\] 100%s done \{"userId":"u1"\} Error: 100%s done\n/
+    )
+  })
+
   it('still passes an Error with the stack to the console', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     logger.error('scope', 'thrown string')
     expect(consoleError).toHaveBeenCalledWith(
-      '[scope] Unexpected non-Error thrown',
+      '[scope]',
+      'Unexpected non-Error thrown',
       expect.any(Error)
     )
     expect(printed(consoleError)).toContain('thrown string')

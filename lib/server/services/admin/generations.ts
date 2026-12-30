@@ -11,6 +11,8 @@ import { invalidateGenerationPublicCache } from '@/lib/server/cache'
 import { getGeneration } from '@/lib/server/fetcher/admin/get-generation'
 import { getGenerations } from '@/lib/server/fetcher/admin/get-generations'
 import { logger } from '@/lib/server/logger'
+import { requireStepUp } from '@/lib/server/second-factor'
+import { purposes } from '@/lib/server/second-factor/purpose'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
 import { cleanupDeletedResource } from '@/lib/server/services/admin/deleted-resource-cleanup'
 import {
@@ -186,6 +188,11 @@ export async function deleteGeneration(
   if (!Number.isInteger(generationId) || generationId < 1) {
     return fail('NOT_FOUND', 'Data not found')
   }
+  const confirmed = await requireStepUp(
+    actor,
+    purposes.deleteGeneration(generationId)
+  )
+  if (!confirmed.ok) return confirmed
 
   try {
     // 기수를 지우면 DB cascade가 프로젝트를 함께 지우고 파트가 사라져 세션의 파트가 비워진다.

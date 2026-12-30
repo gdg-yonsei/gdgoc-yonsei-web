@@ -12,7 +12,7 @@ export async function signInTestUser(role: usersSchema.Role) {
     .values({
       name: 'Test user',
       email: `${crypto.randomUUID()}@example.com`,
-      role,
+      ...usersSchema.storedRole(role),
     })
     .returning({ id: usersSchema.users.id })
   if (!user) throw new Error('Could not create the test user')

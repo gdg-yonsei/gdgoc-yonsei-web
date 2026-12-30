@@ -21,6 +21,13 @@ const mcp = (role: Role, scopes: Actor['scopes'], userId = 'u1'): Actor => ({
   via: 'mcp',
 })
 
+const web = (role: Role, userId = 'me'): Actor => ({
+  userId,
+  role,
+  scopes: 'session',
+  via: 'web',
+})
+
 describe('requiredScopeFor', () => {
   it.each([
     ['get', 'sessionsPage', 'gyms:read'],
@@ -76,11 +83,10 @@ describe('roleCouldEver', () => {
 })
 
 describe('canEditMember', () => {
-  const web = (role: Role, userId = 'me'): Actor => ({
-    userId,
-    role,
-    scopes: 'session',
-    via: 'web',
+  it('leaves a super admin to super admins', () => {
+    const target = { id: 'x', role: 'SUPER_ADMIN' } as const
+    expect(canEditMember(web('LEAD'), target)).toBe(false)
+    expect(canEditMember(web('SUPER_ADMIN'), target)).toBe(true)
   })
 
   it('lets anyone edit their own record', () => {
@@ -111,29 +117,28 @@ describe('canEditMember', () => {
 })
 
 describe('canChangeMemberEmail', () => {
-  it('allows only the owner or a LEAD', () => {
-    const actor = (role: Role): Actor => ({
-      userId: 'me',
-      role,
-      scopes: 'session',
-      via: 'web',
-    })
-    expect(canChangeMemberEmail(actor('MEMBER'), 'me')).toBe(true)
-    expect(canChangeMemberEmail(actor('CORE'), 'x')).toBe(false)
-    expect(canChangeMemberEmail(actor('LEAD'), 'x')).toBe(true)
+  const me = (role: Role) => ({ id: 'me', role })
+  const other = (role: Role) => ({ id: 'x', role })
+
+  it('allows the owner, a LEAD for lower members and a super admin for everyone', () => {
+    expect(canChangeMemberEmail(web('MEMBER'), me('MEMBER'))).toBe(true)
+    expect(canChangeMemberEmail(web('LEAD'), me('LEAD'))).toBe(true)
+    expect(canChangeMemberEmail(web('CORE'), other('MEMBER'))).toBe(false)
+    expect(canChangeMemberEmail(web('LEAD'), other('CORE'))).toBe(true)
+    for (const role of ['LEAD', 'SUPER_ADMIN'] as const) {
+      expect(canChangeMemberEmail(web('LEAD'), other(role))).toBe(false)
+      expect(canChangeMemberEmail(web('SUPER_ADMIN'), other(role))).toBe(true)
+    }
   })
 
   // 이메일 변경은 계정을 넘겨주는 일이라 스코프와 무관하게 MCP 토큰에는 허용하지 않는다.
   it('never allows an MCP token, whatever its role and scopes', () => {
     const everything = ['gyms:read', 'gyms:write', 'gyms:admin'] as const
-    expect(canChangeMemberEmail(mcp('LEAD', [...everything], 'me'), 'x')).toBe(
-      false
-    )
-    expect(canChangeMemberEmail(mcp('LEAD', [...everything], 'me'), 'me')).toBe(
-      false
-    )
+    const lead = mcp('LEAD', [...everything], 'me')
+    expect(canChangeMemberEmail(lead, other('MEMBER'))).toBe(false)
+    expect(canChangeMemberEmail(lead, me('LEAD'))).toBe(false)
     expect(
-      canChangeMemberEmail(mcp('MEMBER', [...everything], 'me'), 'me')
+      canChangeMemberEmail(mcp('MEMBER', [...everything], 'me'), me('MEMBER'))
     ).toBe(false)
   })
 })

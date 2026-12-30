@@ -3,7 +3,11 @@ import 'server-only'
 import { eq } from 'drizzle-orm'
 import type { z } from 'zod'
 import { db } from '@/db'
-import { users } from '@/db/schema/users'
+import { isGuardFailure, runBatch, type Statement } from '@/db/batch'
+import { oauthClient } from '@/db/schema/oauth'
+import { projects } from '@/db/schema/projects'
+import { sessions } from '@/db/schema/sessions'
+import { roleOf, storedRole, users } from '@/db/schema/users'
 import { invalidateMemberPublicCache } from '@/lib/server/cache'
 import { getMember } from '@/lib/server/fetcher/admin/get-member'
 import {
@@ -11,6 +15,8 @@ import {
   type AdminMemberListItem,
 } from '@/lib/server/fetcher/admin/get-members'
 import { logger } from '@/lib/server/logger'
+import { requireStepUp } from '@/lib/server/second-factor'
+import { purposes } from '@/lib/server/second-factor/purpose'
 import { withDbErrors } from '@/lib/server/services/admin/db-errors'
 import { cleanupDeletedResource } from '@/lib/server/services/admin/deleted-resource-cleanup'
 import {
@@ -24,6 +30,15 @@ import {
   resolveEmailChange,
   sharesGenerationWith,
 } from '@/lib/server/services/admin/authorize'
+import {
+  MEMBER_CHANGED,
+  refuseAppointment,
+  refuseLastOne,
+  refuseMemberDelete,
+  refuseRoleChange,
+  roleGuards,
+  type MemberTarget,
+} from '@/lib/server/services/admin/member-rules'
 import { authorizeAccess } from '@/lib/server/services/admin/authorize-access'
 import {
   UNACCEPTABLE_IMAGE,
@@ -201,15 +216,29 @@ export async function authorizeMemberEdit(
   })
   if (!gate.ok) return gate
 
-  const target = await db.query.users.findFirst({
+  const found = await db.query.users.findFirst({
     where: eq(users.id, memberId),
-    columns: { id: true, role: true, email: true, image: true },
+    columns: {
+      id: true,
+      role: true,
+      isSuperAdmin: true,
+      email: true,
+      image: true,
+    },
   })
-  if (!target) return fail('NOT_FOUND', NOT_FOUND)
+  if (!found) return fail('NOT_FOUND', NOT_FOUND)
+  const target = {
+    id: found.id,
+    role: roleOf(found),
+    email: found.email,
+    image: found.image ?? null,
+  }
   if (!canEditMember(actor, target)) {
     return fail(
       'FORBIDDEN',
-      'Only a LEAD can edit members whose role is CORE or LEAD.'
+      target.role === 'SUPER_ADMIN'
+        ? 'Only a super admin can edit a super admin.'
+        : 'Only a LEAD can edit members whose role is CORE or LEAD.'
     )
   }
   const access = await authorizeAccess(actor, 'put', 'members', {
@@ -218,7 +247,7 @@ export async function authorizeMemberEdit(
     generationDenied: 'You can only edit members of your own generations.',
   })
   if (!access.ok) return access
-  return ok({ ...target, image: target.image ?? null })
+  return ok(target)
 }
 
 /**
@@ -248,8 +277,47 @@ export async function cleanupReplacedProfileImage(
   }
 }
 
+/** 폼이 보낸 역할 중 실제로 바꿀 값. 권한이 없는 사람이 보낸 값과 그대로인 값은 무시한다. */
+function roleToWrite(
+  actor: Actor,
+  target: MemberTarget,
+  submitted: Role | null
+): Role | null {
+  return submitted &&
+    submitted !== target.role &&
+    authorize(actor, 'put', 'membersRole').ok
+    ? submitted
+    : null
+}
+
+/** `roleGuards`로 시작하는 batch를 실행한다. 그사이 대상이 바뀌었으면 아무것도 쓰지 않고 CONFLICT다. */
+async function runGuarded(
+  statements: readonly Statement[]
+): Promise<ServiceResult<void>> {
+  try {
+    await runBatch(statements)
+    return ok(undefined)
+  } catch (error) {
+    if (isGuardFailure(error)) return fail('CONFLICT', MEMBER_CHANGED)
+    throw error
+  }
+}
+
+/** 역할을 바꾸거나 계정을 지울 대상. */
+async function findMemberTarget(
+  userId: string
+): Promise<(MemberTarget & { image: string | null }) | null> {
+  const found = await db.query.users.findFirst({
+    where: eq(users.id, userId),
+    columns: { id: true, role: true, isSuperAdmin: true, image: true },
+  })
+  return found
+    ? { id: found.id, role: roleOf(found), image: found.image }
+    : null
+}
+
 /**
- * 멤버 정보를 갱신한다. 역할 필드는 역할 변경 권한이 있을 때만 반영한다.
+ * 멤버 정보를 갱신한다. 역할 필드는 역할 변경 권한이 있을 때만 반영하고, 규칙은 `member-rules.ts`가 정한다.
  * `renderedEmail`은 웹 폼이 그려질 때의 이메일이다. 이메일을 바꾸려면 저장된 값과 같아야 한다.
  * LEAD가 아닌 사람이 자기 기록의 이메일을 바꾸면 바로 쓰지 않고 확인 메일을 보낸다(`email-change.ts`).
  * 이때만 `emailChangePending`을 돌려준다.
@@ -267,7 +335,16 @@ export async function updateMember(
   const parsed = memberValidation.safeParse(input)
   if (!parsed.success) return fromZodError(parsed.error)
 
-  const emailChange = resolveEmailChange(actor, memberId, {
+  const nextRole = roleToWrite(actor, target, parsed.data.role)
+  if (nextRole) {
+    const refused =
+      refuseRoleChange(actor, target, nextRole) ??
+      (await refuseAppointment(target, nextRole)) ??
+      (await refuseLastOne(target, nextRole))
+    if (refused) return refused
+  }
+
+  const emailChange = resolveEmailChange(actor, target, {
     stored: target.email,
     submitted: parsed.data.email,
     rendered: renderedEmail,
@@ -280,6 +357,21 @@ export async function updateMember(
     return fail('VALIDATION', UNACCEPTABLE_IMAGE, {
       profileImage: [UNACCEPTABLE_IMAGE],
     })
+  }
+  // 남의 역할이나 로그인 이메일을 바꾸는 저장만 확인받는다. 사진을 새 키로 복사하기 전에 확인해야 다시 제출할 수 있다.
+  const newEmail =
+    emailChange.data?.kind === 'write'
+      ? emailChange.data.values.email
+      : undefined
+  if (memberId !== actor.userId && (nextRole || newEmail)) {
+    const confirmed = await requireStepUp(
+      actor,
+      purposes.updateMember(memberId, {
+        ...(nextRole ? { role: nextRole } : {}),
+        ...(newEmail ? { email: newEmail } : {}),
+      })
+    )
+    if (!confirmed.ok) return confirmed
   }
   const stored = await verifyUploadedImages(
     [parsed.data.profileImage],
@@ -309,11 +401,8 @@ export async function updateMember(
     major,
     studentId,
     telephone,
-    role,
     isForeigner,
   } = parsed.data
-
-  const canChangeRole = authorize(actor, 'put', 'membersRole').ok
 
   return withDbErrors(
     'admin.members.update',
@@ -323,7 +412,7 @@ export async function updateMember(
       if (emailChange.data?.kind === 'write') {
         await dropPendingEmailChange(memberId)
       }
-      await db
+      const update = db
         .update(users)
         .set({
           name,
@@ -344,12 +433,17 @@ export async function updateMember(
           telephone: telephone
             ? telephone.replaceAll('-', '').replaceAll(' ', '')
             : null,
-          ...(canChangeRole && role ? { role } : {}),
+          ...(nextRole ? storedRole(nextRole) : {}),
           updatedAt: new Date(),
           isForeigner,
           image: profileImage,
         })
         .where(eq(users.id, memberId))
+      const written = await runGuarded([
+        ...roleGuards(target, nextRole ?? target.role),
+        update,
+      ])
+      if (!written.ok) return written
       if (pendingEmail) await startEmailChange(memberId, pendingEmail)
 
       invalidateMemberPublicCache({
@@ -406,10 +500,14 @@ export async function updateMemberProfileImage(
     async () => {
       const generationNames = await getGenerationNamesForUserId(memberId)
 
-      await db
-        .update(users)
-        .set({ image: profileImage })
-        .where(eq(users.id, memberId))
+      const written = await runGuarded([
+        ...roleGuards(editable.data, editable.data.role),
+        db
+          .update(users)
+          .set({ image: profileImage })
+          .where(eq(users.id, memberId)),
+      ])
+      if (!written.ok) return written
 
       invalidateMemberPublicCache({ memberId, generationNames })
       await cleanupReplacedProfileImage(
@@ -426,16 +524,21 @@ export async function updateMemberProfileImage(
 }
 
 async function setRole(
-  userId: string,
+  target: MemberTarget,
   role: Role,
   scope: string
 ): Promise<ServiceResult<{ id: string; role: Role }>> {
+  const userId = target.id
   return withDbErrors(
     scope,
     async () => {
       const generationNames = await getGenerationNamesForUserId(userId)
 
-      await db.update(users).set({ role }).where(eq(users.id, userId))
+      const written = await runGuarded([
+        ...roleGuards(target, role),
+        db.update(users).set(storedRole(role)).where(eq(users.id, userId)),
+      ])
+      if (!written.ok) return written
 
       invalidateMemberPublicCache({
         memberId: userId,
@@ -460,23 +563,20 @@ export async function approveMember(
   const parsed = acceptMemberValidation.safeParse(input)
   if (!parsed.success) return fromZodError(parsed.error)
 
-  const target = await db.query.users.findFirst({
-    where: eq(users.id, parsed.data.userId),
-    columns: { id: true, role: true },
-  })
+  const target = await findMemberTarget(parsed.data.userId)
   if (!target) return fail('NOT_FOUND', NOT_FOUND)
   if (target.role !== 'UNVERIFIED') {
     return fail('CONFLICT', 'Only pending (UNVERIFIED) users can be approved.')
   }
 
   return setRole(
-    parsed.data.userId,
+    target,
     APPROVAL_ROLES[parsed.data.role],
     'admin.members.accept'
   )
 }
 
-/** 멤버 역할을 바꾼다(LEAD 전용). 자기 역할은 바꿀 수 없다. */
+/** 멤버 역할을 바꾼다. 누가 누구를 바꿀 수 있는지는 `member-rules.ts`가 정한다. */
 export async function updateMemberRole(
   actor: Actor,
   { userId, role }: { userId: string; role: Role }
@@ -484,21 +584,26 @@ export async function updateMemberRole(
   const authorization = authorize(actor, 'put', 'membersRole')
   if (!authorization.ok) return authorization
 
-  // 자기 역할을 바꾸면 마지막 LEAD 가 스스로 권한을 잃을 수 있다.
-  if (userId === actor.userId) {
-    return fail('CONFLICT', 'You cannot change your own role.')
-  }
-
-  const target = await db.query.users.findFirst({
-    where: eq(users.id, userId),
-    columns: { id: true },
-  })
+  const target = await findMemberTarget(userId)
   if (!target) return fail('NOT_FOUND', NOT_FOUND)
+  const refused =
+    refuseRoleChange(actor, target, role) ??
+    (await refuseAppointment(target, role)) ??
+    (await refuseLastOne(target, role))
+  if (refused) return refused
+  const confirmed = await requireStepUp(
+    actor,
+    purposes.changeRole(userId, role)
+  )
+  if (!confirmed.ok) return confirmed
 
-  return setRole(userId, role, 'admin.members.role')
+  return setRole(target, role, 'admin.members.role')
 }
 
-// 가입 거절은 계정 삭제다. LEAD만 가능하며 자기 자신은 지울 수 없다.
+/**
+ * 계정을 지운다(가입 거절 포함). 그 사람이 쓴 세션과 프로젝트는 남기고 지우는 사람을 작성자로 바꾼다.
+ * 작성자 외래 키가 삭제를 막으므로 한 batch로 실행한다.
+ */
 export async function deleteMember(
   actor: Actor,
   userId: string
@@ -507,27 +612,44 @@ export async function deleteMember(
   if (!authorization.ok) return authorization
 
   if (!userId.trim()) return fail('VALIDATION', 'User Id is required')
-  if (userId === actor.userId) {
-    return fail('CONFLICT', 'You cannot delete your own account here.')
-  }
+  const target = await findMemberTarget(userId)
+  if (!target) return fail('NOT_FOUND', NOT_FOUND)
+  const refused =
+    refuseMemberDelete(actor, target) ?? (await refuseLastOne(target, null))
+  if (refused) return refused
+  const confirmed = await requireStepUp(actor, purposes.deleteMember(userId))
+  if (!confirmed.ok) return confirmed
 
   return withDbErrors(
-    'admin.members.delete-pending',
+    'admin.members.delete',
     async () => {
       const generationNames = await getGenerationNamesForUserId(userId)
-      const deleted = await db.query.users.findFirst({
-        where: eq(users.id, userId),
-        columns: { image: true },
-      })
 
-      await db.delete(users).where(eq(users.id, userId))
+      const deleted = await runGuarded([
+        ...roleGuards(target, null),
+        db
+          .update(sessions)
+          .set({ authorId: actor.userId })
+          .where(eq(sessions.authorId, userId)),
+        db
+          .update(projects)
+          .set({ authorId: actor.userId })
+          .where(eq(projects.authorId, userId)),
+        // 이 사람의 브라우저에서 등록된 AI 클라이언트는 다른 사람도 연결해 쓰고 있을 수 있다.
+        db
+          .update(oauthClient)
+          .set({ userId: null })
+          .where(eq(oauthClient.userId, userId)),
+        db.delete(users).where(eq(users.id, userId)),
+      ])
+      if (!deleted.ok) return deleted
       await dropPendingEmailChange(userId)
 
       invalidateMemberPublicCache({
         memberId: userId,
         generationNames,
       })
-      await cleanupReplacedProfileImage(userId, deleted?.image, null)
+      await cleanupReplacedProfileImage(userId, target.image, null)
 
       return ok({ id: userId })
     },

@@ -10,11 +10,16 @@ import { parts } from '@/db/schema/parts'
 import { projects } from '@/db/schema/projects'
 import { sessions } from '@/db/schema/sessions'
 import { userToSession } from '@/db/schema/user-to-session'
-import { users } from '@/db/schema/users'
+import { effectiveRole, users } from '@/db/schema/users'
 import { usersToParts } from '@/db/schema/users-to-parts'
 import { usersToProjects } from '@/db/schema/users-to-projects'
 import type { ConfirmationTarget } from '@/lib/mcp/registry'
 import { authorize, authorizeRole } from '@/lib/server/services/admin/authorize'
+import {
+  refuseLastOne,
+  refuseMemberDelete,
+  refuseRoleChange,
+} from '@/lib/server/services/admin/member-rules'
 import { authorizeAccess } from '@/lib/server/services/admin/authorize-access'
 import {
   fail,
@@ -33,23 +38,16 @@ const APPROVAL_ROLES = {
   alumni: 'ALUMNUS',
 } as const satisfies Record<string, Role>
 
-async function memberTarget(
-  actor: Actor,
-  userId: string,
-  ownAccountDenied?: string
-) {
+async function memberTarget(actor: Actor, userId: string) {
   const authorization = authorize(actor, 'put', 'membersRole')
   if (!authorization.ok) return authorization
-  if (ownAccountDenied && userId === actor.userId) {
-    return fail('CONFLICT', ownAccountDenied)
-  }
 
   const [member] = await db
     .select({
       id: users.id,
       name: users.name,
       email: users.email,
-      role: users.role,
+      role: effectiveRole,
       createdAt: users.createdAt,
     })
     .from(users)
@@ -74,23 +72,25 @@ export async function confirmMemberRoleChange(
   actor: Actor,
   input: { userId: string; role: Role }
 ): Promise<ServiceResult<ConfirmationTarget>> {
-  const member = await memberTarget(
-    actor,
-    input.userId,
-    'You cannot change your own role.'
-  )
+  const member = await memberTarget(actor, input.userId)
   if (!member.ok) return member
+  const refused =
+    refuseRoleChange(actor, member.data, input.role) ??
+    (await refuseLastOne(member.data, input.role))
+  if (refused) return refused
   return ok({ ...member.data, nextRole: input.role })
 }
 
-export function confirmDeleteMember(
+export async function confirmDeleteMember(
   actor: Actor,
   input: { userId: string }
 ): Promise<ServiceResult<ConfirmationTarget>> {
-  return memberTarget(
-    actor,
-    input.userId,
-    'You cannot delete your own account here.'
+  const member = await memberTarget(actor, input.userId)
+  if (!member.ok) return member
+  return (
+    refuseMemberDelete(actor, member.data) ??
+    (await refuseLastOne(member.data, null)) ??
+    member
   )
 }
 

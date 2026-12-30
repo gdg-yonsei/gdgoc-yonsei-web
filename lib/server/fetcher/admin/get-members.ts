@@ -6,7 +6,7 @@ import { and, asc, desc, eq, ne, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { generations } from '@/db/schema/generations'
 import { parts } from '@/db/schema/parts'
-import { users } from '@/db/schema/users'
+import { effectiveRole, users } from '@/db/schema/users'
 import { usersToParts } from '@/db/schema/users-to-parts'
 import { type AdminGenerationScope } from '@/lib/server/admin-generation-scope'
 
@@ -48,7 +48,7 @@ export const getMembers = cache(async (scope: AdminGenerationScope | null) => {
       firstNameKo: users.firstNameKo,
       lastName: users.lastName,
       lastNameKo: users.lastNameKo,
-      role: users.role,
+      role: effectiveRole,
       image: users.image,
       part: parts.name,
       generationId: generations.id,
