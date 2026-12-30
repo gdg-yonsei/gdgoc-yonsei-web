@@ -178,6 +178,7 @@ test('an email change is confirmed from the new address and reported to the old 
     )!
   expect(confirmation.html).toBe(expectedHtml('email-change', { confirmUrl }))
   expect(confirmation.html).toContain('변경 확인하기')
+  expect(confirmation.text).toContain(confirmUrl)
 
   await page.goto(confirmUrl, { waitUntil: 'networkidle' })
   await page.getByRole('button', { name: 'Confirm the change' }).click()

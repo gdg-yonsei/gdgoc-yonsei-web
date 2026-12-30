@@ -15,6 +15,8 @@ export type EmailMessage = {
 /** Cloudflare는 한꺼번에 몰리는 발송을 거절한다. 한도는 공개하지 않으므로 조금씩 보내고, 거절되면 쉬었다가 다시 보낸다. */
 const BATCH_SIZE = 10
 const RETRY_DELAYS_MS = [1_000, 3_000]
+/** 응답 뒤의 작업은 30초가 지나면 로그도 없이 끊긴다. 그 전에 멈추고 남은 수를 남긴다. */
+const TIME_LIMIT_MS = 20_000
 
 const errorCode = (error: unknown) => (error as { code?: string } | null)?.code
 
@@ -37,7 +39,7 @@ async function send(
   }
 }
 
-// 실패해도 던지지 않고 이유만 로그에 남긴다. 오류의 글에는 받는 주소가 있을 수 있어 코드가 있으면 코드만 남긴다.
+// 실패해도 던지지 않고 이유만 로그에 남긴다. 오류의 글에는 받는 주소가 있을 수 있어 코드만 남기거나 주소를 지운다.
 // 하나가 실패해도 나머지를 끝까지 기다린다. 응답 뒤에 도는 작업이라 먼저 끝나면 보내던 메일이 끊길 수 있다.
 export async function sendEmails(
   messages: readonly EmailMessage[]
@@ -51,14 +53,22 @@ export async function sendEmails(
     return
   }
 
+  const deadline = Date.now() + TIME_LIMIT_MS
   for (let i = 0; i < messages.length; i += BATCH_SIZE) {
+    if (Date.now() > deadline) {
+      logger.error('email.send', new Error('Ran out of time'), {
+        unsent: messages.length - i,
+      })
+      return
+    }
     await Promise.all(
       messages.slice(i, i + BATCH_SIZE).map(async (message) => {
         try {
           await send(mailer, message)
         } catch (error) {
-          const code = errorCode(error)
-          logger.error('email.send', code ? new Error(code) : error)
+          const reason =
+            errorCode(error) ?? String(error).replaceAll(message.to, '[to]')
+          logger.error('email.send', new Error(reason))
         }
       })
     )

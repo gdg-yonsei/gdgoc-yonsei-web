@@ -77,8 +77,8 @@ describe('sendEmails', () => {
     finish()
     await sending
     expect(error.mock.calls).toEqual([
-      ['email.send', expect.objectContaining({ message: 'template' })],
-      ['email.send', expect.objectContaining({ message: 'network' })],
+      ['email.send', expect.objectContaining({ message: 'Error: template' })],
+      ['email.send', expect.objectContaining({ message: 'Error: network' })],
     ])
   })
 
@@ -118,6 +118,40 @@ describe('sendEmails', () => {
     await sending
     expect(send).toHaveBeenCalledTimes(60)
     expect(most).toBeLessThanOrEqual(10)
+  })
+
+  it('keeps the recipient out of the log when an error has no code', async () => {
+    send.mockRejectedValueOnce(new TypeError('member@example.com is not valid'))
+    await sendEmails([message])
+    expect(error.mock.calls).toEqual([
+      [
+        'email.send',
+        expect.objectContaining({ message: 'TypeError: [to] is not valid' }),
+      ],
+    ])
+  })
+
+  // 응답 뒤의 작업은 30초에 끊긴다. 끊기면 몇 명이 못 받았는지 아무 데도 남지 않는다.
+  it('stops in time and logs how many were not sent', async () => {
+    send.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      throw refused('E_RATE_LIMIT_EXCEEDED')
+    })
+    const start = Date.now()
+    let finished = 0
+    const sending = sendEmails(Array.from({ length: 60 }, () => message)).then(
+      () => {
+        finished = Date.now() - start
+      }
+    )
+    await vi.advanceTimersByTimeAsync(60_000)
+    await sending
+    expect(finished).toBeLessThan(30_000)
+    expect(error).toHaveBeenLastCalledWith(
+      'email.send',
+      expect.objectContaining({ message: 'Ran out of time' }),
+      { unsent: 60 - send.mock.calls.length / 3 }
+    )
   })
 
   it('sends nothing from a deployment without the mail binding', async () => {
