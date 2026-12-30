@@ -6,9 +6,9 @@ import SignInCheck from '@/app/(admin)/auth/second-factor/sign-in-check'
 import GDGoCYonseiLogo from '@/app/components/svg/gdgoc-yonsei-logo'
 import { getAuthSession } from '@/auth'
 import { getAdminLocale } from '@/lib/admin-i18n/server'
-import { hasSecondFactor } from '@/lib/server/second-factor'
 import { secondFactorReturnPath } from '@/lib/server/second-factor/return-path'
 import { isSecondFactorPending } from '@/lib/server/second-factor/web-session'
+import { listSecondFactors } from '@/lib/server/services/admin/second-factor-settings'
 
 export const metadata: Metadata = {
   title: 'Verify',
@@ -25,7 +25,8 @@ export default async function SecondFactorPage({
 
   const locale = await getAdminLocale()
   const t = SECOND_FACTOR_MESSAGES[locale]
-  const registered = await hasSecondFactor(session.user.id)
+  const factors = await listSecondFactors(session.user.id)
+  const registered = factors.passkeys.length > 0 || factors.totpSince !== null
 
   return (
     <div

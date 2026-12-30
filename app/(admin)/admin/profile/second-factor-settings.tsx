@@ -48,6 +48,7 @@ export default async function SecondFactorSettings() {
           id: key.id,
           name: key.name || t.passkeyUnnamed,
           registered: date(key.createdAt),
+          usable: key.usable,
         }))}
         totpSince={factors.totpSince ? date(factors.totpSince) : null}
       />

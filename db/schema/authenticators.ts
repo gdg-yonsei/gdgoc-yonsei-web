@@ -22,6 +22,11 @@ export const passkeys = sqliteTable(
     transports: text('transports'),
     createdAt: timestamp('createdAt').default(NOW),
     aaguid: text('aaguid'),
+    /**
+     * 기기가 본인 확인(지문·얼굴·PIN)을 한 마지막 시각. 비어 있으면 최고관리자의 2차 인증 수단으로 세지 않는다.
+     * 등록은 본인 확인을 못 하는 보안 키로도 되지만 2차 인증 확인은 통과하지 못한다.
+     */
+    userVerifiedAt: timestamp('userVerifiedAt'),
 
     // Better Auth는 더 이상 쓰지 않는다. Auth.js에서 옮긴 자격 증명을 되돌릴 때
     // 계정 참조를 잃지 않도록 nullable로 남겨 둔다.

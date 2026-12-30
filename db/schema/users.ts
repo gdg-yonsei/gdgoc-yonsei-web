@@ -67,14 +67,14 @@ export const users = sqliteTable(
 )
 
 /** 조회 결과에 담을 실제 역할. 화면과 권한 판단은 `users.role` 대신 이 값을 읽는다. */
-export const effectiveRole = sql<Role>`case when ${users.isSuperAdmin} then 'SUPER_ADMIN' else ${users.role} end`
+export const effectiveRole = sql<Role>`case when ${users.isSuperAdmin} and ${users.role} = 'LEAD' then 'SUPER_ADMIN' else ${users.role} end`
 
 /** `db.query`로 두 열을 읽었을 때의 실제 역할. */
 export function roleOf(user: {
   role: StoredRole
   isSuperAdmin: boolean
 }): Role {
-  return user.isSuperAdmin ? 'SUPER_ADMIN' : user.role
+  return user.isSuperAdmin && user.role === 'LEAD' ? 'SUPER_ADMIN' : user.role
 }
 
 /** 역할을 저장할 때 쓰는 열 값. 두 열은 늘 함께 바꾼다. */

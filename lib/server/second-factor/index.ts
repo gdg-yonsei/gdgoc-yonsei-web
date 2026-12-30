@@ -2,7 +2,7 @@
 // `auth.ts`가 이 모듈을 가져다 쓰므로 `@/auth`를 import하지 않는다.
 import 'server-only'
 
-import { and, count, eq, isNotNull } from 'drizzle-orm'
+import { and, eq, isNotNull, ne, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/db'
 import { authSessions } from '@/db/schema/auth-sessions'
 import { passkeys } from '@/db/schema/authenticators'
@@ -18,26 +18,33 @@ import {
 
 export type LoginSession = { id: string; userId: string }
 
-/** 등록한 수단. 설정을 마치지 않은 인증 앱은 `totp_factor`에 없어 세지 않는다. */
-export async function secondFactorMethods(
-  userId: string
-): Promise<{ passkeys: number; totp: boolean }> {
-  const [[registered], confirmed] = await db.batch([
-    db
-      .select({ passkeys: count() })
-      .from(passkeys)
-      .where(eq(passkeys.userId, userId)),
-    db
-      .select({ userId: totpFactors.userId })
-      .from(totpFactors)
-      .where(eq(totpFactors.userId, userId)),
-  ])
-  return { passkeys: registered!.passkeys, totp: confirmed.length > 0 }
+/**
+ * 2차 인증에 쓸 수 있는 수단이 있다는 조건. `without`은 지우려는 수단이다. 쓰기와 같은 batch나 문장에 넣으면 동시에
+ * 다른 수단이 지워져도 하나는 남는다. 본인 확인을 한 적이 없는 패스키는 확인을 통과하지 못하므로 세지 않는다.
+ */
+export function holdsSecondFactor(
+  userId: string,
+  without: { passkeyId?: string; totp?: true } = {}
+): SQL {
+  const passkey = sql`exists (select 1 from ${passkeys} where ${and(
+    eq(passkeys.userId, userId),
+    isNotNull(passkeys.userVerifiedAt),
+    without.passkeyId === undefined
+      ? undefined
+      : ne(passkeys.id, without.passkeyId)
+  )})`
+  return without.totp
+    ? passkey
+    : sql`(${passkey} or exists (select 1 from ${totpFactors} where ${eq(totpFactors.userId, userId)}))`
 }
 
-export async function hasSecondFactor(userId: string): Promise<boolean> {
-  const methods = await secondFactorMethods(userId)
-  return methods.passkeys > 0 || methods.totp
+export async function hasSecondFactor(
+  ...args: Parameters<typeof holdsSecondFactor>
+): Promise<boolean> {
+  const [found] = await db
+    .select({ held: sql<number>`${holdsSecondFactor(...args)}` })
+    .from(sql`(select 1)`)
+  return Boolean(found?.held)
 }
 
 /** 이 로그인에서 2차 인증을 마쳤는지. 모르는 세션은 마치지 않은 것으로 본다. */

@@ -4,6 +4,7 @@
  * 거치지 않는 인증 엔드포인트와 서버 액션도 함께 본다.
  */
 import { eq } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createOTP } from '@better-auth/utils/otp'
 import { base32 } from '@better-auth/utils/base32'
@@ -11,8 +12,15 @@ import { authSessions } from '@/db/schema/auth-sessions'
 import { passkeys } from '@/db/schema/authenticators'
 import type { Role } from '@/db/schema/users'
 import { signInTestUser } from '@/tests/helpers/auth-test-db'
-import { getTestDb } from '@/tests/helpers/d1-test-db'
-import { registerPasskey } from '@/tests/lib/server/second-factor/fixtures'
+import {
+  getTestDb,
+  interleave,
+  takePendingInterleave,
+} from '@/tests/helpers/d1-test-db'
+import {
+  createAuthenticator,
+  registerPasskey,
+} from '@/tests/lib/server/second-factor/fixtures'
 
 const browser = vi.hoisted(() => ({ cookie: '' }))
 
@@ -36,7 +44,9 @@ import {
   startPasskeyCheck,
   submitCode,
 } from '@/app/(admin)/auth/second-factor/actions'
+import { hasApprovedSession } from '@/lib/server/admin-route-exists'
 import { getUserRole } from '@/lib/server/fetcher/admin/get-user-role'
+import { hasSecondFactor } from '@/lib/server/second-factor'
 import { requirePermission } from '@/lib/server/permission/require-permission'
 import { purposes, SIGN_IN } from '@/lib/server/second-factor/purpose'
 import { saveGrant, takeGrant } from '@/lib/server/second-factor/store'
@@ -85,6 +95,30 @@ async function verifySession(sessionId: string) {
     .where(eq(authSessions.id, sessionId))
 }
 
+/** 다음 세션 조회 한 번만 실패시킨다. Better Auth는 이 오류를 "로그인하지 않음"으로 돌려준다. */
+const failNextSessionLookup = () =>
+  interleave(/from "session"/i, () => Promise.reject(new Error('db down')))
+
+/** 실제 등록 절차. 화면처럼 요청을 받아 인증기가 답한다. */
+async function addPasskey(
+  authenticator: ReturnType<typeof createAuthenticator>,
+  { userVerified = true, beforeVerify = () => {} } = {}
+) {
+  const started = await call('/passkey/generate-register-options', {
+    headers: { cookie: browser.cookie },
+  })
+  const { challenge } = (await started.json()) as { challenge: string }
+  const cookies = [browser.cookie, ...started.headers.getSetCookie()]
+  beforeVerify()
+  return call(
+    '/passkey/verify-registration',
+    post(
+      { response: authenticator.attest({ challenge, userVerified }) },
+      cookies.map((cookie) => cookie.split(';')[0]).join('; ')
+    )
+  )
+}
+
 const passkeysOf = async (userId: string) =>
   (await getTestDb()).db
     .select({ id: passkeys.id })
@@ -115,6 +149,21 @@ describe('a super admin who only passed the social sign-in', () => {
     browser.cookie = `${context.authCookies.sessionToken.name}=${encodeURIComponent(`${second.token}.${signature}`)}`
 
     expect(await getUserRole(userId)).toBe('UNVERIFIED')
+  })
+
+  it('cannot tell existing admin pages from missing ones', async () => {
+    const { sessionId } = await signIn('SUPER_ADMIN')
+    const approved = () =>
+      hasApprovedSession(
+        new NextRequest(`${ORIGIN}/admin/members/x`, {
+          headers: { cookie: browser.cookie },
+        })
+      )
+    expect(await approved()).toBe(false)
+    await verifySession(sessionId)
+    expect(await approved()).toBe(true)
+    await signIn('LEAD')
+    expect(await approved()).toBe(true)
   })
 
   it('does not change anything for a LEAD', async () => {
@@ -221,6 +270,52 @@ describe('signing in with a passkey', () => {
   })
 })
 
+describe('a passkey as a second factor', () => {
+  it('counts when the device verified the person at registration', async () => {
+    const { userId } = await signIn('LEAD')
+    expect((await addPasskey(createAuthenticator())).status).toBe(200)
+    expect(await hasSecondFactor(userId)).toBe(true)
+  })
+
+  it('counts only after a sign-in that verified the person', async () => {
+    const { userId } = await signIn('LEAD')
+    const authenticator = createAuthenticator()
+    expect(
+      (await addPasskey(authenticator, { userVerified: false })).status
+    ).toBe(200)
+    expect(await hasSecondFactor(userId)).toBe(false)
+
+    const signInAgain = async (userVerified: boolean) => {
+      const started = await call('/passkey/generate-authenticate-options')
+      const { challenge } = (await started.json()) as { challenge: string }
+      const response = await call(
+        '/passkey/verify-authentication',
+        post(
+          { response: authenticator.respond({ challenge, userVerified }) },
+          started.headers.getSetCookie().join('; ')
+        )
+      )
+      expect(response.status).toBe(200)
+    }
+    await signInAgain(false)
+    expect(await hasSecondFactor(userId)).toBe(false)
+    await signInAgain(true)
+    expect(await hasSecondFactor(userId)).toBe(true)
+  })
+
+  it('is not marked by a registration that failed', async () => {
+    const { userId } = await signIn('LEAD')
+    const { id } = await registerPasskey(userId, { userVerified: false })
+    const forged = { ...createAuthenticator().attest({ challenge: 'x' }), id }
+    const response = await call(
+      '/passkey/verify-registration',
+      post({ response: forged })
+    )
+    expect(response.ok).toBe(false)
+    expect(await hasSecondFactor(userId)).toBe(false)
+  })
+})
+
 describe('changing the passkeys of a super admin', () => {
   it('cannot add one without confirming, before or after the sign-in check', async () => {
     const { userId, sessionId } = await signIn('SUPER_ADMIN')
@@ -261,6 +356,60 @@ describe('changing the passkeys of a super admin', () => {
     await saveGrant(sessionId, purposes.deletePasskey(second!.id))
     expect((await remove(second!.id)).status).toBe(409)
     expect(await passkeysOf(userId)).toHaveLength(1)
+  })
+
+  it('refuses when the session cannot be read', async () => {
+    const { userId } = await signIn('SUPER_ADMIN')
+    await registerPasskey(userId)
+    await registerPasskey(userId)
+    const [first] = await passkeysOf(userId)
+
+    failNextSessionLookup()
+    const removed = await call(
+      '/passkey/delete-passkey',
+      post({ id: first!.id })
+    )
+    expect(takePendingInterleave()).toBe(false)
+    expect(removed.status).toBe(401)
+
+    const added = await addPasskey(createAuthenticator(), {
+      beforeVerify: failNextSessionLookup,
+    })
+    expect(takePendingInterleave()).toBe(false)
+    expect(added.status).toBe(401)
+    expect(await passkeysOf(userId)).toHaveLength(2)
+  })
+
+  it('can delete one that never verified the person, but not the usable one', async () => {
+    const { userId, sessionId } = await signIn('SUPER_ADMIN')
+    await verifySession(sessionId)
+    await registerPasskey(userId, { userVerified: false })
+    const [unusable] = await passkeysOf(userId)
+    await registerPasskey(userId)
+    const usable = (await passkeysOf(userId)).find(
+      ({ id }) => id !== unusable!.id
+    )
+    const remove = async (id: string) => {
+      await saveGrant(sessionId, purposes.deletePasskey(id))
+      return call('/passkey/delete-passkey', post({ id }))
+    }
+
+    expect((await remove(usable!.id)).status).toBe(409)
+    expect((await remove(unusable!.id)).status).toBe(200)
+  })
+
+  it('cannot rename one', async () => {
+    const { userId } = await signIn('SUPER_ADMIN')
+    await registerPasskey(userId)
+    const [passkey] = await passkeysOf(userId)
+    expect(
+      (
+        await call(
+          '/passkey/update-passkey',
+          post({ id: passkey!.id, name: 'other' })
+        )
+      ).status
+    ).toBe(404)
   })
 
   it('leaves everyone else as before', async () => {
@@ -313,6 +462,9 @@ describe('connecting an AI client', () => {
     const screen = await authorize(clientId)
     expect(screen.pathname).toBe('/auth/mcp-consent')
     expect((await consent(screen)).status).toBe(403)
+    failNextSessionLookup()
+    expect((await consent(screen)).status).toBe(401)
+    expect(takePendingInterleave()).toBe(false)
 
     await verifySession(sessionId)
     expect((await consent(screen)).status).toBe(200)

@@ -8,7 +8,7 @@ import { authClient } from '@/lib/auth-client'
 import { purposes } from '@/lib/server/second-factor/purpose'
 
 /**
- * 이미 등록된 인증기는 ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED에 맞는 별도 문구로 안내한다. 최고관리자는 지금 쓰는
+ * 이미 등록된 인증기와 로그인한 지 하루가 지난 세션은 다시 눌러도 되지 않으므로 별도 문구로 안내한다. 최고관리자는 지금 쓰는
  * 수단으로 확인한 뒤에만 더할 수 있다(auth-hooks.ts).
  */
 export default function RegisterPasskeyButton({
@@ -32,12 +32,14 @@ export default function RegisterPasskeyButton({
           return
         }
 
+        const code = 'code' in result.error ? result.error.code : undefined
         alert(
           t(
-            'code' in result.error &&
-              result.error.code === 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED'
+            code === 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED'
               ? 'registerPasskeyAlreadyRegistered'
-              : 'registerPasskeyError'
+              : code === 'SESSION_NOT_FRESH'
+                ? 'registerPasskeySignInAgain'
+                : 'registerPasskeyError'
           )
         )
       } catch {

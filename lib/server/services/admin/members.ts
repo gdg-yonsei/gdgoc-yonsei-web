@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm'
 import type { z } from 'zod'
 import { db } from '@/db'
 import { isGuardFailure, runBatch, type Statement } from '@/db/batch'
+import { oauthClient } from '@/db/schema/oauth'
 import { projects } from '@/db/schema/projects'
 import { sessions } from '@/db/schema/sessions'
 import { roleOf, storedRole, users } from '@/db/schema/users'
@@ -438,15 +439,11 @@ export async function updateMember(
           image: profileImage,
         })
         .where(eq(users.id, memberId))
-      if (nextRole) {
-        const written = await runGuarded([
-          ...roleGuards(target, nextRole),
-          update,
-        ])
-        if (!written.ok) return written
-      } else {
-        await update
-      }
+      const written = await runGuarded([
+        ...roleGuards(target, nextRole ?? target.role),
+        update,
+      ])
+      if (!written.ok) return written
       if (pendingEmail) await startEmailChange(memberId, pendingEmail)
 
       invalidateMemberPublicCache({
@@ -503,10 +500,14 @@ export async function updateMemberProfileImage(
     async () => {
       const generationNames = await getGenerationNamesForUserId(memberId)
 
-      await db
-        .update(users)
-        .set({ image: profileImage })
-        .where(eq(users.id, memberId))
+      const written = await runGuarded([
+        ...roleGuards(editable.data, editable.data.role),
+        db
+          .update(users)
+          .set({ image: profileImage })
+          .where(eq(users.id, memberId)),
+      ])
+      if (!written.ok) return written
 
       invalidateMemberPublicCache({ memberId, generationNames })
       await cleanupReplacedProfileImage(
@@ -634,6 +635,11 @@ export async function deleteMember(
           .update(projects)
           .set({ authorId: actor.userId })
           .where(eq(projects.authorId, userId)),
+        // 이 사람의 브라우저에서 등록된 AI 클라이언트는 다른 사람도 연결해 쓰고 있을 수 있다.
+        db
+          .update(oauthClient)
+          .set({ userId: null })
+          .where(eq(oauthClient.userId, userId)),
         db.delete(users).where(eq(users.id, userId)),
       ])
       if (!deleted.ok) return deleted

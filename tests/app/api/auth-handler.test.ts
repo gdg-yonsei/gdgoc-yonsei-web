@@ -95,6 +95,7 @@ describe('endpoints the app does not use', () => {
   it.each([
     '/link-social',
     '/unlink-account',
+    '/passkey/update-passkey',
     '/oauth2/create-client',
     '/oauth2/update-client',
     '/oauth2/delete-client',

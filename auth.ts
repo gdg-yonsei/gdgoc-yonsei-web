@@ -40,6 +40,7 @@ import {
   awaitsSecondFactor,
   guardConsent,
   guardPasskeyChange,
+  recordPasskeyRegistration,
   recordPasskeySignIn,
 } from '@/lib/server/second-factor/auth-hooks'
 import { secondFactorPath } from '@/lib/server/second-factor/return-path'
@@ -130,6 +131,7 @@ function createAuth() {
       '/update-user',
       '/link-social',
       '/unlink-account',
+      '/passkey/update-passkey',
       '/oauth2/create-client',
       '/oauth2/update-client',
       '/oauth2/delete-client',
@@ -211,6 +213,14 @@ function createAuth() {
         if (ctx.path === '/passkey/verify-authentication') {
           const { response } = (ctx.body ?? {}) as { response?: unknown }
           return recordPasskeySignIn(ctx.context.newSession?.session, response)
+        }
+        if (ctx.path === '/passkey/verify-registration') {
+          if (ctx.context.returned instanceof Error) return
+          const { response } = (ctx.body ?? {}) as { response?: unknown }
+          return recordPasskeyRegistration(
+            await getSessionFromCtx(ctx),
+            response
+          )
         }
         if (ctx.path !== '/oauth2/authorize') return
         const redirect = pendingRedirect(

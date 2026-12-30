@@ -32,6 +32,8 @@ export const ko = {
   registerPasskeySuccess: '패스키가 등록되었습니다.',
   registerPasskeyAlreadyRegistered: '이미 등록된 패스키입니다.',
   registerPasskeyError: '패스키를 등록하지 못했습니다. 다시 시도해 주세요.',
+  registerPasskeySignInAgain:
+    '로그인한 지 하루가 지났습니다. 로그아웃한 뒤 다시 로그인하고 패스키를 등록해 주세요.',
   deleteMember: '계정 삭제',
   deleteMemberConfirm:
     '정말로 {name} 계정을 삭제하시겠습니까? 되돌릴 수 없습니다. 이 멤버가 쓴 세션 {sessions}개와 프로젝트 {projects}개는 지우지 않고 작성자를 나로 바꿉니다.',
@@ -40,6 +42,12 @@ export const ko = {
     '패스키를 등록하면 소셜 계정 없이도 로그인할 수 있습니다. 인증 앱은 최고관리자가 되면 로그인할 때 씁니다.',
   secondFactorIntroSuperAdmin:
     '최고관리자는 로그인할 때와 위험한 작업을 할 때 패스키나 인증 앱으로 확인합니다. 기기를 잃어버릴 때를 대비해 두 가지 이상 등록해 두세요.',
+  appointmentTitle: '최고관리자로 올리기 전에 본인에게 확인하세요',
+  appointmentIntro:
+    '최고관리자가 되면 아래 수단으로 로그인을 확인합니다. 본인이 모두 직접 등록했는지 물어보고, 모르는 수단이 있으면 본인이 프로필에서 지운 뒤에 올려 주세요.',
+  appointmentNone:
+    '등록한 패스키나 인증 앱이 없어 아직 최고관리자로 올릴 수 없습니다.',
+  passkeyNotUsable: '한 번 로그인해야 2차 인증에 쓸 수 있음',
   secondFactorLastOne:
     '최고관리자는 확인 수단이 하나 이상 있어야 하므로 마지막 하나는 지울 수 없습니다.',
   secondFactorFailed: '처리하지 못했습니다. 다시 시도해 주세요.',

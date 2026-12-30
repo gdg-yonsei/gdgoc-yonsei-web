@@ -106,7 +106,7 @@ export async function verifyPasskey(
 
   await db
     .update(passkeys)
-    .set({ counter: newCounter })
+    .set({ counter: newCounter, userVerifiedAt: new Date() })
     .where(eq(passkeys.id, passkey.id))
   return true
 }

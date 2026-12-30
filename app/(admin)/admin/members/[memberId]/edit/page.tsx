@@ -13,6 +13,7 @@ import { refuseRoleChange } from '@/lib/server/services/admin/member-rules'
 import { getWebActor } from '@/lib/server/services/admin/web-actor'
 import ImageUpload from '@/app/(admin)/admin/members/[memberId]/edit/image-upload'
 import SubmitButton from '@/app/components/admin/submit-button'
+import AppointmentCheck from '@/app/(admin)/admin/members/[memberId]/edit/appointment-check'
 import MemberRoleManager from '@/app/(admin)/admin/members/[memberId]/edit/member-role-manager'
 import DataInput from '@/app/components/admin/data-input'
 import DataForm from '@/app/components/admin/data-form'
@@ -206,6 +207,10 @@ export default async function EditMemberPage({
               roles={selectableRoles}
             />
           )}
+          {memberData.role !== 'SUPER_ADMIN' &&
+            selectableRoles.includes('SUPER_ADMIN') && (
+              <AppointmentCheck memberId={memberId} />
+            )}
           <SubmitButton />
         </DataForm>
       </div>

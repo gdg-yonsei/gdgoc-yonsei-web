@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { createHmac } from 'node:crypto'
+import { eq } from 'drizzle-orm'
 import {
   afterEach,
   beforeAll,
@@ -15,6 +16,7 @@ import {
   rows,
   takePendingInterleave,
 } from '@/tests/helpers/d1-test-db'
+import { totpFactors } from '@/db/schema/totp-factors'
 import { createUser } from '@/tests/lib/server/second-factor/fixtures'
 
 vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
@@ -270,10 +272,9 @@ describe('시도 제한', () => {
   }
 
   it('10번 이어서 틀리면 맞는 코드도 15분 동안 막는다', async () => {
-    const { secret, recoveryCodes } = await setUp()
+    const { secret } = await setUp()
     await failTimes(secret, 10)
     expect(await verifyCode(userId, appCode(secret))).toBe('locked')
-    expect(await verifyCode(userId, recoveryCodes[0]!)).toBe('locked')
 
     wait(15 * MINUTE - 1)
     expect(await verifyCode(userId, appCode(secret))).toBe('locked')
@@ -281,12 +282,44 @@ describe('시도 제한', () => {
     expect(await verifyCode(userId, appCode(secret))).toBe('ok')
   })
 
-  it('풀린 뒤에는 다시 10번까지 시도할 수 있다', async () => {
+  it('풀린 뒤 다시 10번 틀리면 두 배로 막는다', async () => {
     const { secret } = await setUp()
+    for (const minutes of [15, 30, 60]) {
+      await failTimes(secret, 10)
+      wait(minutes * MINUTE - 1)
+      expect(await verifyCode(userId, appCode(secret))).toBe('locked')
+      wait(1)
+    }
+    expect(await verifyCode(userId, appCode(secret))).toBe('ok')
+    // 본인이 확인하면 처음 길이로 돌아온다.
     await failTimes(secret, 10)
     wait(15 * MINUTE)
+    expect(await verifyCode(userId, wrongCode(secret))).toBe('wrong')
+  })
+
+  it.each([79, 9_999])(
+    '%i번 틀린 뒤에도 하루 넘게 막지는 않는다',
+    async (failed) => {
+      const { secret } = await setUp()
+      const { db } = await getTestDb()
+      await db
+        .update(totpFactors)
+        .set({ failedCount: failed })
+        .where(eq(totpFactors.userId, userId))
+      await failTimes(secret, 1)
+      wait(24 * 60 * MINUTE - 1)
+      expect(await verifyCode(userId, appCode(secret))).toBe('locked')
+      wait(1)
+      expect(await verifyCode(userId, appCode(secret))).toBe('ok')
+    }
+  )
+
+  it('막힌 동안에도 복구 코드는 받고 잠금을 푼다', async () => {
+    const { secret, recoveryCodes } = await setUp()
     await failTimes(secret, 10)
-    expect(await verifyCode(userId, appCode(secret))).toBe('locked')
+    expect(await verifyCode(userId, 'aaaa-bbbb-cccc-dddd')).toBe('wrong')
+    expect(await verifyCode(userId, recoveryCodes[0]!)).toBe('ok')
+    expect(await verifyCode(userId, appCode(secret))).toBe('ok')
   })
 
   it('맞는 코드를 넣으면 횟수를 처음부터 센다', async () => {

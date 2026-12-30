@@ -183,7 +183,12 @@ describe('confirming an MCP request', () => {
 })
 
 describe('passkeys and authenticator app in the profile', () => {
-  const key = (id: string) => ({ id, name: `Key ${id}`, registered: 'Jan 1' })
+  const key = (id: string, usable = true) => ({
+    id,
+    name: `Key ${id}`,
+    registered: 'Jan 1',
+    usable,
+  })
 
   it('sets up an authenticator app and shows the recovery codes', async () => {
     const user = userEvent.setup()
@@ -254,6 +259,18 @@ describe('passkeys and authenticator app in the profile', () => {
       />
     )
     expect(screen.getByRole('button', { name: 'Delete: Key 1' })).toBeDisabled()
+  })
+
+  it('does not count a passkey that cannot verify the person', () => {
+    render(
+      <SecondFactorManager
+        isSuperAdmin={true}
+        passkeys={[key('1'), key('2', false)]}
+        totpSince={null}
+      />
+    )
+    expect(screen.getByRole('button', { name: 'Delete: Key 1' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Delete: Key 2' })).toBeEnabled()
   })
 
   it('deletes a passkey of anyone else right away', async () => {

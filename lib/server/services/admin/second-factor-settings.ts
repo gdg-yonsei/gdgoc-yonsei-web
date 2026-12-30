@@ -5,7 +5,11 @@ import { eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { passkeys } from '@/db/schema/authenticators'
 import { totpFactors } from '@/db/schema/totp-factors'
-import { requireStepUp, secondFactorMethods } from '@/lib/server/second-factor'
+import {
+  hasSecondFactor,
+  holdsSecondFactor,
+  requireStepUp,
+} from '@/lib/server/second-factor'
 import { purposes } from '@/lib/server/second-factor/purpose'
 import {
   beginTotpSetup,
@@ -29,6 +33,7 @@ export async function listSecondFactors(userId: string) {
         id: passkeys.id,
         name: passkeys.name,
         createdAt: passkeys.createdAt,
+        userVerifiedAt: passkeys.userVerifiedAt,
       })
       .from(passkeys)
       .where(eq(passkeys.userId, userId))
@@ -38,7 +43,14 @@ export async function listSecondFactors(userId: string) {
       .from(totpFactors)
       .where(eq(totpFactors.userId, userId)),
   ])
-  return { passkeys: keys, totpSince: totp?.confirmedAt ?? null }
+  return {
+    passkeys: keys.map(({ userVerifiedAt, ...key }) => ({
+      ...key,
+      /** 최고관리자의 2차 인증에 쓸 수 있는지. */
+      usable: userVerifiedAt !== null,
+    })),
+    totpSince: totp?.confirmedAt ?? null,
+  }
 }
 
 function authorizeOwnFactors(actor: Actor): ServiceResult<unknown> {
@@ -84,17 +96,20 @@ export async function confirmTotpSetup(
 export async function disableTotp(actor: Actor): Promise<ServiceResult<void>> {
   const authorization = authorizeOwnFactors(actor)
   if (!authorization.ok) return authorization
-  if (actor.role === 'SUPER_ADMIN') {
-    const { passkeys: remaining } = await secondFactorMethods(actor.userId)
-    if (remaining === 0) {
-      return fail(
-        'CONFLICT',
-        'A super admin must keep at least one second factor. Register a passkey first.'
-      )
-    }
+  if (actor.role !== 'SUPER_ADMIN') {
+    await removeTotp(actor.userId)
+    return ok(undefined)
   }
+  const last = fail(
+    'CONFLICT',
+    'A super admin must keep at least one second factor. Register a passkey first.'
+  )
+  if (!(await hasSecondFactor(actor.userId, { totp: true }))) return last
   const confirmed = await requireStepUp(actor, purposes.removeTotp())
   if (!confirmed.ok) return confirmed
-  await removeTotp(actor.userId)
-  return ok(undefined)
+  const removed = await removeTotp(
+    actor.userId,
+    holdsSecondFactor(actor.userId, { totp: true })
+  )
+  return removed ? ok(undefined) : last
 }

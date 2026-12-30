@@ -18,7 +18,8 @@ export const SECOND_FACTOR_MESSAGES = {
     cancel: 'Cancel',
     wrong: 'The code is not correct. Check it and try again.',
     used: 'That code was already used. Wait for the next code and enter it.',
-    locked: 'Too many wrong codes. Try again in 15 minutes or use a passkey.',
+    locked:
+      'Too many wrong codes, so authenticator codes are blocked for a while. Use a passkey or a recovery code.',
     noPasskey: 'This account has no passkey. Use a code instead.',
     failed: 'Verification failed. Try again.',
   },
@@ -38,7 +39,7 @@ export const SECOND_FACTOR_MESSAGES = {
     wrong: '코드가 맞지 않습니다. 확인하고 다시 입력해 주세요.',
     used: '이미 사용한 코드입니다. 다음 코드가 나오면 입력해 주세요.',
     locked:
-      '코드를 여러 번 틀렸습니다. 15분 뒤에 다시 시도하거나 패스키를 사용해 주세요.',
+      '코드를 여러 번 틀려 인증 앱 코드를 잠시 받지 않습니다. 패스키나 복구 코드를 사용해 주세요.',
     noPasskey: '등록된 패스키가 없습니다. 코드로 확인해 주세요.',
     failed: '확인하지 못했습니다. 다시 시도해 주세요.',
   },

@@ -11,4 +11,5 @@ CREATE TABLE `totp_factor` (
 );
 --> statement-breakpoint
 ALTER TABLE `session` ADD `secondFactorAt` integer;--> statement-breakpoint
+ALTER TABLE `authenticator` ADD `userVerifiedAt` integer;--> statement-breakpoint
 ALTER TABLE `user` ADD `isSuperAdmin` integer DEFAULT false NOT NULL;

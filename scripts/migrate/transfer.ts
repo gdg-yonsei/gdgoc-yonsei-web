@@ -78,6 +78,7 @@ const ONLY_IN_D1 = [
   'totp_factor',
   'user.isSuperAdmin',
   'session.secondFactorAt',
+  'authenticator.userVerifiedAt',
 ]
 
 const quoted = (name: string) => `"${name}"`

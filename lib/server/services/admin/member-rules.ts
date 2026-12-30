@@ -7,9 +7,9 @@ import 'server-only'
 import { and, eq, ne, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/db'
 import { guard, type Statement } from '@/db/batch'
-import { storedRole, users } from '@/db/schema/users'
+import { effectiveRole, users } from '@/db/schema/users'
 import { isLeadOrAbove } from '@/lib/server/permission/policy'
-import { hasSecondFactor } from '@/lib/server/second-factor'
+import { hasSecondFactor, holdsSecondFactor } from '@/lib/server/second-factor'
 import { authorize } from '@/lib/server/services/admin/authorize'
 import {
   fail,
@@ -73,7 +73,7 @@ export async function refuseAppointment(
     ? null
     : fail(
         'CONFLICT',
-        'This member must register a passkey or an authenticator app before becoming a super admin.'
+        'This member needs an authenticator app or a passkey that checks a fingerprint, face or PIN before becoming a super admin. An older passkey counts after signing in with it once.'
       )
 }
 
@@ -91,14 +91,13 @@ export function refuseMemberDelete(
   return refuseManaging(actor, target)
 }
 
-const holds = ({ role, isSuperAdmin }: ReturnType<typeof storedRole>) =>
-  and(eq(users.role, role), eq(users.isSuperAdmin, isSuperAdmin))
+const holds = (role: Role) => sql`${effectiveRole} = ${role}`
 
 /** 대상 말고도 같은 역할인 사람이 있는지. 한 명 이상 남아야 하는 역할에서 빠질 때만 조건이 있다. */
 function anotherRemains(target: MemberTarget, next: Role | null): SQL | null {
   if (!isLeadOrAbove(target.role) || next === target.role) return null
   return sql`exists (select 1 from ${users} where ${and(
-    holds(storedRole(target.role)),
+    holds(target.role),
     ne(users.id, target.id)
   )})`
 }
@@ -123,8 +122,8 @@ export async function refuseLastOne(
 }
 
 /**
- * 역할 변경·삭제 batch의 맨 앞에 넣는 문장들. 확인한 뒤에 대상의 역할이 바뀌었거나, 동시에 온 요청 때문에 그
- * 역할이 0명이 되면 batch 전체를 되돌린다(`isGuardFailure`).
+ * 대상을 고치거나 지우는 batch의 맨 앞에 넣는 문장들. 확인한 뒤에 대상의 역할이 바뀌었거나, 동시에 온 요청 때문에 그
+ * 역할이 0명이 되거나, 임명할 사람의 2차 인증 수단이 없어지면 batch 전체를 되돌린다(`isGuardFailure`).
  */
 export function roleGuards(
   target: MemberTarget,
@@ -132,8 +131,16 @@ export function roleGuards(
 ): Statement[] {
   const unchanged = sql`exists (select 1 from ${users} where ${and(
     eq(users.id, target.id),
-    holds(storedRole(target.role))
+    holds(target.role)
   )})`
-  const remains = anotherRemains(target, next)
-  return [guard(remains ? sql`${unchanged} and ${remains}` : unchanged)]
+  const appointing = next === 'SUPER_ADMIN' && next !== target.role
+  return [
+    guard(
+      and(
+        unchanged,
+        anotherRemains(target, next) ?? undefined,
+        appointing ? holdsSecondFactor(target.id) : undefined
+      )!
+    ),
+  ]
 }

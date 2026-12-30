@@ -10,7 +10,7 @@ import {
   symmetricDecrypt,
   symmetricEncrypt,
 } from 'better-auth/crypto'
-import { and, eq, gt, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import { and, eq, gt, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/db'
 import { guard, isGuardFailure, runBatch } from '@/db/batch'
 import { totpFactors } from '@/db/schema/totp-factors'
@@ -22,6 +22,7 @@ const ISSUER = 'GDGoC Yonsei'
 const STEP_MS = 30 * 1000
 const MAX_FAILURES = 10
 const LOCK_MS = 15 * 60 * 1000
+const MAX_LOCK_MS = 24 * 60 * 60 * 1000
 const RECOVERY_CODES = 10
 const SETUP_TTL_MS = 10 * 60 * 1000
 
@@ -126,16 +127,20 @@ export async function finishTotpSetup(
   }
 }
 
-/** 시도를 한 번 쓰고 비교할 값을 읽는다. 등록한 인증 앱이 없거나 막혀 있으면 `null`이다. */
+/**
+ * 시도를 한 번 쓰고 비교할 값을 읽는다. 등록한 인증 앱이 없거나 막혀 있으면 `null`이다. 횟수는 맞는 코드가 나올 때까지
+ * 이어서 세고, 10번마다 두 배로(하루까지) 막는다. 같은 길이로만 막으면 소셜 로그인을 훔친 사람이 1년쯤 추측해 맞힐 수 있다.
+ */
 async function reserveAttempt(userId: string) {
   const now = new Date()
-  // 막힌 시간이 지났으면 처음부터 다시 센다.
-  const attempts = sql`(case when ${totpFactors.lockedUntil} is null then ${totpFactors.failedCount} else 0 end + 1)`
+  const attempts = sql`(${totpFactors.failedCount} + 1)`
+  // 시프트가 64를 넘으면 0이 되므로 하루를 넘는 7에서 멈춘다.
+  const lock = sql`min(${LOCK_MS} * (1 << min(${attempts} / ${MAX_FAILURES} - 1, 7)), ${MAX_LOCK_MS})`
   const [factor] = await db
     .update(totpFactors)
     .set({
       failedCount: attempts,
-      lockedUntil: sql`case when ${attempts} >= ${MAX_FAILURES} then ${now.getTime() + LOCK_MS} end`,
+      lockedUntil: sql`case when ${attempts} % ${MAX_FAILURES} = 0 then ${now.getTime()} + ${lock} end`,
     })
     .where(
       and(
@@ -171,12 +176,18 @@ async function spendRecoveryCode(
 
 /**
  * 인증 앱 코드나 복구 코드를 확인한다. `used`는 맞지만 이미 쓴 코드라 다음 코드를 기다려야 한다는 뜻이다. 엿본
- * 코드를 다시 넣어 제한을 풀지 못하게, `used`는 실패 횟수를 되돌리지 않는다.
+ * 코드를 다시 넣어 제한을 풀지 못하게, `used`는 실패 횟수를 되돌리지 않는다. 복구 코드는 추측할 수 없을 만큼 길어 시도를
+ * 세지 않는다. 남이 코드를 일부러 틀려 막아 두어도 본인은 복구 코드로 들어온다.
  */
 export async function verifyCode(
   userId: string,
   code: string
 ): Promise<'ok' | 'wrong' | 'used' | 'locked'> {
+  const entered = normalize(code)
+  if (!/^\d{6}$/.test(entered)) {
+    return (await spendRecoveryCode(userId, entered)) ? 'ok' : 'wrong'
+  }
+
   const factor = await reserveAttempt(userId)
   if (!factor) {
     const [locked] = await db
@@ -184,11 +195,6 @@ export async function verifyCode(
       .from(totpFactors)
       .where(eq(totpFactors.userId, userId))
     return locked ? 'locked' : 'wrong'
-  }
-
-  const entered = normalize(code)
-  if (!/^\d{6}$/.test(entered)) {
-    return (await spendRecoveryCode(userId, entered)) ? 'ok' : 'wrong'
   }
 
   const step = await matchingStep(factor.secret, entered)
@@ -208,7 +214,14 @@ export async function verifyCode(
   return accepted ? 'ok' : 'used'
 }
 
-/** 인증 앱과 남은 복구 코드를 지운다. */
-export async function removeTotp(userId: string): Promise<void> {
-  await db.delete(totpFactors).where(eq(totpFactors.userId, userId))
+/** 인증 앱과 남은 복구 코드를 지운다. `condition`이 맞지 않으면 지우지 않고 `false`를 돌려준다. */
+export async function removeTotp(
+  userId: string,
+  condition?: SQL
+): Promise<boolean> {
+  const removed = await db
+    .delete(totpFactors)
+    .where(and(eq(totpFactors.userId, userId), condition))
+    .returning({ userId: totpFactors.userId })
+  return removed.length > 0
 }

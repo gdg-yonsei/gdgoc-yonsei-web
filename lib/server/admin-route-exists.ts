@@ -1,14 +1,14 @@
 // 스트리밍 중 notFound는 200을 보낼 수 있어 proxy가 없는 항목을 전역 404로 rewrite한다.
 // 로그인·승인 전에는 검사하지 않아 로그인 없이 ID 존재 여부가 드러나지 않게 한다.
 import type { NextRequest } from 'next/server'
-import { and, eq, gt, ne } from 'drizzle-orm'
+import { and, eq, gt, isNotNull, ne, or } from 'drizzle-orm'
 import { db } from '@/db'
 import { authSessions } from '@/db/schema/auth-sessions'
 import { generations } from '@/db/schema/generations'
 import { parts } from '@/db/schema/parts'
 import { projects } from '@/db/schema/projects'
 import { sessions } from '@/db/schema/sessions'
-import { users } from '@/db/schema/users'
+import { effectiveRole, users } from '@/db/schema/users'
 import { isUuid } from '@/lib/server/queries/public/uuid'
 
 export type AdminRouteIdentity = {
@@ -90,7 +90,12 @@ export async function hasApprovedSession(
       and(
         eq(authSessions.token, token),
         gt(authSessions.expiresAt, new Date()),
-        ne(users.role, 'UNVERIFIED')
+        ne(users.role, 'UNVERIFIED'),
+        // 2차 인증 전의 최고관리자에게 항목이 있는지 알려 주지 않는다.
+        or(
+          ne(effectiveRole, 'SUPER_ADMIN'),
+          isNotNull(authSessions.secondFactorAt)
+        )
       )
     )
     .limit(1)

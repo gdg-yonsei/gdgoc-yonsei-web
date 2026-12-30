@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto'
+import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { passkeys } from '@/db/schema/authenticators'
 import { totpFactors } from '@/db/schema/totp-factors'
 import type { Actor } from '@/lib/server/services/admin/types'
 import { getTestDb, queryLog } from '@/tests/helpers/d1-test-db'
@@ -17,7 +19,6 @@ import {
   isSessionVerified,
   recordSecondFactor,
   requireStepUp,
-  secondFactorMethods,
 } from '@/lib/server/second-factor'
 import { purposes, SIGN_IN } from '@/lib/server/second-factor/purpose'
 import { beginTotpSetup } from '@/lib/server/second-factor/totp'
@@ -37,36 +38,44 @@ describe('등록한 수단', () => {
   it('없으면 없다고 한다', async () => {
     const userId = await createUser()
     await registerPasskey(await createUser())
-    expect(await secondFactorMethods(userId)).toEqual({
-      passkeys: 0,
-      totp: false,
-    })
     expect(await hasSecondFactor(userId)).toBe(false)
   })
 
-  it('패스키 수와 켜 둔 인증 앱을 센다', async () => {
-    const userId = await createUser()
-    await registerPasskey(userId)
-    await registerPasskey(userId)
-    expect(await hasSecondFactor(userId)).toBe(true)
-    await addTotp(userId)
-    expect(await secondFactorMethods(userId)).toEqual({
-      passkeys: 2,
-      totp: true,
-    })
+  it('패스키나 인증 앱이 하나라도 있으면 있다', async () => {
+    const withPasskey = await createUser()
+    await registerPasskey(withPasskey)
+    expect(await hasSecondFactor(withPasskey)).toBe(true)
+    const withTotp = await createUser()
+    await addTotp(withTotp)
+    expect(await hasSecondFactor(withTotp)).toBe(true)
   })
 
-  it('인증 앱만 있어도 수단이 있다', async () => {
+  it('본인 확인을 한 적이 없는 패스키는 확인 화면을 통과하지 못하므로 세지 않는다', async () => {
     const userId = await createUser()
-    await addTotp(userId)
-    expect(await hasSecondFactor(userId)).toBe(true)
+    await registerPasskey(userId, { userVerified: false })
+    expect(await hasSecondFactor(userId)).toBe(false)
   })
 
   it('설정 중인 인증 앱은 세지 않는다', async () => {
     const userId = await createUser()
     await beginTotpSetup(userId, 'user@example.com')
-    expect((await secondFactorMethods(userId)).totp).toBe(false)
     expect(await hasSecondFactor(userId)).toBe(false)
+  })
+
+  it('지우려는 수단을 빼고 남는지 본다', async () => {
+    const userId = await createUser()
+    await registerPasskey(userId)
+    const { db } = await getTestDb()
+    const [passkey] = await db
+      .select({ id: passkeys.id })
+      .from(passkeys)
+      .where(eq(passkeys.userId, userId))
+    expect(await hasSecondFactor(userId, { passkeyId: passkey!.id })).toBe(
+      false
+    )
+    expect(await hasSecondFactor(userId, { totp: true })).toBe(true)
+    await addTotp(userId)
+    expect(await hasSecondFactor(userId, { passkeyId: passkey!.id })).toBe(true)
   })
 })
 

@@ -2,7 +2,9 @@
 // LEAD와 최고관리자 사이의 규칙은 동시에 온 쓰기까지 지켜야 하므로 실제 D1로 확인한다.
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { passkeys } from '@/db/schema/authenticators'
 import { generations } from '@/db/schema/generations'
+import { oauthClient } from '@/db/schema/oauth'
 import { projects } from '@/db/schema/projects'
 import { sessions } from '@/db/schema/sessions'
 import { roleOf, storedRole, users, type Role } from '@/db/schema/users'
@@ -27,8 +29,10 @@ import { memberValidation } from '@/lib/validations/member'
 import {
   deleteMember,
   updateMember,
+  updateMemberProfileImage,
   updateMemberRole,
 } from '@/lib/server/services/admin/members'
+import { readUserRole } from '@/lib/server/fetcher/admin/read-user-role'
 import { purposes } from '@/lib/server/second-factor/purpose'
 import { saveGrant } from '@/lib/server/second-factor/store'
 import type { Actor, ServiceResult } from '@/lib/server/services/admin/types'
@@ -227,9 +231,46 @@ describe('appointing a super admin', () => {
     expect(await appoint()).toMatchObject({ ok: false, code: 'CONFLICT' })
     expect(await roles()).toMatchObject({ lead: 'LEAD' })
 
+    await registerPasskey('lead', { userVerified: false })
+    expect(await appoint()).toMatchObject({ ok: false, code: 'CONFLICT' })
+
     await registerPasskey('lead')
     expect((await appoint()).ok).toBe(true)
     expect(await roles()).toMatchObject({ lead: 'SUPER_ADMIN' })
+  })
+
+  it('does not appoint someone who removes the last method meanwhile', async () => {
+    await add('super', 'SUPER_ADMIN')
+    await registerPasskey('lead')
+    const actor = web('super', 'SUPER_ADMIN')
+    interleave(/update "user"/i, async () => {
+      const { db } = await getTestDb()
+      await db.delete(passkeys).where(eq(passkeys.userId, 'lead'))
+    })
+    expect(
+      await confirming(actor, () =>
+        updateMember(actor, 'lead', form('SUPER_ADMIN'))
+      )
+    ).toMatchObject({ ok: false, code: 'CONFLICT' })
+    expect(takePendingInterleave()).toBe(false)
+    expect(await roles()).toMatchObject({ lead: 'LEAD' })
+  })
+})
+
+// 이 기능이 없는 옛 Worker로 되돌린 동안에는 `role`만 바뀐다.
+describe('a super admin whose role an older version lowered', () => {
+  it('is not a super admin and can be managed again', async () => {
+    await add('super', 'SUPER_ADMIN')
+    await add('old', 'SUPER_ADMIN')
+    const { db } = await getTestDb()
+    await db.update(users).set({ role: 'MEMBER' }).where(eq(users.id, 'old'))
+
+    expect(await roles()).toMatchObject({ old: 'MEMBER' })
+    expect(await readUserRole('old')).toBe('MEMBER')
+    const actor = web('lead', 'LEAD')
+    expect((await updateMember(actor, 'old', form('CORE'))).ok).toBe(true)
+    const [row] = await db.select().from(users).where(eq(users.id, 'old'))
+    expect(row).toMatchObject({ role: 'CORE', isSuperAdmin: false })
   })
 })
 
@@ -243,6 +284,39 @@ describe('editing members', () => {
       purpose: purposes.updateMember('lead2', { role: 'CORE' }),
     })
     expect(await roles()).toMatchObject({ lead2: 'LEAD' })
+  })
+
+  it('does not write over someone promoted meanwhile', async () => {
+    for (const edit of [
+      () =>
+        updateMember(
+          web('lead', 'LEAD'),
+          'member',
+          form(null, 'new@example.com'),
+          { renderedEmail: 'member@example.com' }
+        ),
+      () =>
+        updateMemberProfileImage(web('lead', 'LEAD'), 'member', {
+          profileImage: 'https://example.com/me.png',
+        }),
+    ]) {
+      const { db } = await getTestDb()
+      await db
+        .update(users)
+        .set({ ...storedRole('MEMBER'), image: 'https://example.com/me.png' })
+        .where(eq(users.id, 'member'))
+      interleave(/update "user"/i, async () => {
+        await db
+          .update(users)
+          .set(storedRole('SUPER_ADMIN'))
+          .where(eq(users.id, 'member'))
+      })
+      expect(await edit()).toMatchObject({ ok: false, code: 'CONFLICT' })
+      expect(takePendingInterleave()).toBe(false)
+    }
+    const { db } = await getTestDb()
+    const [row] = await db.select().from(users).where(eq(users.id, 'member'))
+    expect(row!.email).toBe('member@example.com')
   })
 
   it('does not let a LEAD edit a super admin', async () => {
@@ -332,6 +406,20 @@ describe('deleting members', () => {
       ok: false,
       code: 'NOT_FOUND',
     })
+  })
+
+  it('keeps the AI clients they registered, which others may use', async () => {
+    const { db } = await getTestDb()
+    await db.insert(oauthClient).values({
+      id: 'c1',
+      clientId: 'client-1',
+      userId: 'member',
+      redirectUris: ['https://client.example/callback'],
+    })
+    expect((await deleteMember(web('lead', 'LEAD'), 'member')).ok).toBe(true)
+    expect(
+      await db.select({ userId: oauthClient.userId }).from(oauthClient)
+    ).toEqual([{ userId: null }])
   })
 
   it('keeps what the member wrote and hands it to the person deleting them', async () => {

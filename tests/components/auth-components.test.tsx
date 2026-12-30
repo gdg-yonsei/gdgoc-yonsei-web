@@ -75,6 +75,24 @@ describe('auth components', () => {
     })
   })
 
+  it('asks to sign in again when the sign-in is too old', async () => {
+    mockedAddPasskey.mockResolvedValue({
+      data: null,
+      error: { code: 'SESSION_NOT_FRESH', message: 'Session is not fresh' },
+    } as never)
+
+    const user = userEvent.setup()
+    render(<RegisterPasskeyButton />)
+
+    await user.click(screen.getByRole('button', { name: 'Register Passkey' }))
+
+    await waitFor(() => {
+      expect(globalThis.alert).toHaveBeenCalledWith(
+        'Your sign-in is more than a day old. Sign out, sign in again, then register the passkey.'
+      )
+    })
+  })
+
   it('shows a generic alert for non-duplicate passkey errors', async () => {
     mockedAddPasskey.mockResolvedValue({
       data: null,

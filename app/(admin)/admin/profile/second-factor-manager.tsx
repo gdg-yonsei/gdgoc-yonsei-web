@@ -14,7 +14,13 @@ import RegisterPasskeyButton from '@/app/components/auth/register-passkey-button
 import { authClient } from '@/lib/auth-client'
 import { purposes } from '@/lib/server/second-factor/purpose'
 
-type Passkey = { id: string; name: string; registered: string }
+/** `usable`이 거짓이면 본인 확인을 한 적이 없어 2차 인증 수단으로 세지 않는다. */
+type Passkey = {
+  id: string
+  name: string
+  registered: string
+  usable: boolean
+}
 
 /** 확인을 받은 뒤 이어서 할 일. 최고관리자만 거친다. */
 type StepUp = { purpose: string; run: () => void }
@@ -37,7 +43,9 @@ export default function SecondFactorManager({
   )
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
   const [error, setError] = useState('')
-  const isLast = isSuperAdmin && passkeys.length + (totpSince ? 1 : 0) <= 1
+  const usable =
+    passkeys.filter((passkey) => passkey.usable).length + (totpSince ? 1 : 0)
+  const isLast = isSuperAdmin && usable <= 1
 
   function start(run: () => Promise<void>) {
     setError('')
@@ -113,7 +121,9 @@ export default function SecondFactorManager({
               <button
                 type={'button'}
                 className={'admin-btn-danger min-h-9 px-3'}
-                disabled={isPending || isLast}
+                disabled={
+                  isPending || (isLast && (passkey.usable || usable === 0))
+                }
                 aria-label={`${t('delete')}: ${passkey.name}`}
                 onClick={() => deletePasskey(passkey.id)}
               >

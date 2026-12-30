@@ -6,7 +6,10 @@ import {
   randomUUID,
   sign,
 } from 'node:crypto'
-import type { AuthenticationResponseJSON } from '@simplewebauthn/server'
+import type {
+  AuthenticationResponseJSON,
+  RegistrationResponseJSON,
+} from '@simplewebauthn/server'
 import { authSessions } from '@/db/schema/auth-sessions'
 import { passkeys } from '@/db/schema/authenticators'
 import { storedRole, users, type Role } from '@/db/schema/users'
@@ -65,6 +68,47 @@ export function createAuthenticator() {
   return {
     id,
     cosePublicKey,
+    /** 등록 요청에 답한다. attestation은 플러그인이 요구하는 `none`이다. */
+    attest({
+      challenge,
+      userVerified = true,
+      origin = 'http://localhost:3000',
+      rpId = 'localhost',
+    }: Assertion): RegistrationResponseJSON {
+      const clientData = Buffer.from(
+        JSON.stringify({ type: 'webauthn.create', challenge, origin })
+      )
+      const credentialId = Buffer.from(id, 'base64url')
+      // 플래그 0x40은 뒤에 자격 증명(aaguid, id, 공개 키)이 붙는다는 뜻이다.
+      const authenticatorData = Buffer.concat([
+        sha256(rpId),
+        Buffer.from([userVerified ? 0x45 : 0x41]),
+        Buffer.alloc(4 + 16),
+        Buffer.from([0, credentialId.length]),
+        credentialId,
+        cosePublicKey,
+      ])
+      // CBOR: {"fmt": "none", "attStmt": {}, "authData": bytes}
+      const attestationObject = Buffer.concat([
+        Buffer.from(
+          'a363666d74646e6f6e656761747453746d74a068617574684461746158',
+          'hex'
+        ),
+        Buffer.from([authenticatorData.length]),
+        authenticatorData,
+      ])
+      return {
+        id,
+        rawId: id,
+        type: 'public-key',
+        clientExtensionResults: {},
+        response: {
+          clientDataJSON: clientData.toString('base64url'),
+          attestationObject: attestationObject.toString('base64url'),
+          authenticatorData: authenticatorData.toString('base64url'),
+        },
+      }
+    },
     respond({
       challenge,
       counter = 0,
@@ -100,8 +144,14 @@ export function createAuthenticator() {
   }
 }
 
-/** 패스키를 등록해 둔다. 저장 형식은 Better Auth 패스키 플러그인과 같다. */
-export async function registerPasskey(userId: string, counter = 0) {
+/**
+ * 패스키를 등록해 둔다. 저장 형식은 Better Auth 패스키 플러그인과 같다. `userVerified`가 거짓이면 본인 확인(지문·얼굴·PIN)을
+ * 한 적이 없는 패스키다.
+ */
+export async function registerPasskey(
+  userId: string,
+  { counter = 0, userVerified = true } = {}
+) {
   const { db } = await getTestDb()
   const authenticator = createAuthenticator()
   await db.insert(passkeys).values({
@@ -112,6 +162,7 @@ export async function registerPasskey(userId: string, counter = 0) {
     deviceType: 'multiDevice',
     backedUp: false,
     transports: 'internal,hybrid',
+    userVerifiedAt: userVerified ? new Date() : null,
   })
   return authenticator
 }

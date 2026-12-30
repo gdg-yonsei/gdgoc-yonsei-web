@@ -1,9 +1,16 @@
 // @vitest-environment node
 import { createOTP } from '@better-auth/utils/otp'
 import { base32 } from '@better-auth/utils/base32'
+import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { passkeys } from '@/db/schema/authenticators'
 import type { Role } from '@/db/schema/users'
-import { emptyTables, getTestDb } from '@/tests/helpers/d1-test-db'
+import {
+  emptyTables,
+  getTestDb,
+  interleave,
+  takePendingInterleave,
+} from '@/tests/helpers/d1-test-db'
 import {
   createSession,
   createUser,
@@ -12,7 +19,6 @@ import {
 
 vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 
-import { secondFactorMethods } from '@/lib/server/second-factor'
 import { purposes } from '@/lib/server/second-factor/purpose'
 import { saveGrant } from '@/lib/server/second-factor/store'
 import {
@@ -59,10 +65,7 @@ describe('the authenticator app of a member', () => {
     expect(JSON.stringify(listed)).not.toContain(started.data.secret)
 
     expect((await disableTotp(actor)).ok).toBe(true)
-    expect(await secondFactorMethods(actor.userId)).toEqual({
-      passkeys: 0,
-      totp: false,
-    })
+    expect((await listSecondFactors(actor.userId)).totpSince).toBeNull()
   })
 
   it('cannot be started from an old sign-in, over MCP or before approval', async () => {
@@ -108,6 +111,21 @@ describe('the authenticator app of a super admin', () => {
     expect((await disableTotp(actor)).ok).toBe(true)
   })
 
+  it('stays when the passkey is deleted at the same time', async () => {
+    const actor = await actorOf('SUPER_ADMIN')
+    await saveGrant(actor.sessionId, purposes.setTotp())
+    await register(actor)
+    await registerPasskey(actor.userId)
+    await saveGrant(actor.sessionId, purposes.removeTotp())
+    interleave(/delete from "totp_factor"/, async () => {
+      const { db } = await getTestDb()
+      await db.delete(passkeys).where(eq(passkeys.userId, actor.userId))
+    })
+    expect(await disableTotp(actor)).toMatchObject({ code: 'CONFLICT' })
+    expect(takePendingInterleave()).toBe(false)
+    expect((await listSecondFactors(actor.userId)).totpSince).not.toBeNull()
+  })
+
   it('stays when it is the only method', async () => {
     const actor = await actorOf('SUPER_ADMIN')
     await saveGrant(actor.sessionId, purposes.setTotp())
@@ -117,6 +135,9 @@ describe('the authenticator app of a super admin', () => {
       ok: false,
       code: 'CONFLICT',
     })
-    expect((await secondFactorMethods(actor.userId)).totp).toBe(true)
+    // 본인 확인을 못 하는 패스키는 대신할 수 없다.
+    await registerPasskey(actor.userId, { userVerified: false })
+    expect(await disableTotp(actor)).toMatchObject({ code: 'CONFLICT' })
+    expect((await listSecondFactors(actor.userId)).totpSince).not.toBeNull()
   })
 })

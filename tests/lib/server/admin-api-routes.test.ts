@@ -42,6 +42,8 @@ vi.mock('@/lib/server/storage/r2-client', () => ({
 vi.mock('@/db', () => ({
   db: {
     update: mockDbUpdate,
+    select: () => ({ from: () => ({}) }),
+    batch: () => Promise.resolve([]),
     query: { users: { findFirst: mockUserFindFirst } },
   },
 }))

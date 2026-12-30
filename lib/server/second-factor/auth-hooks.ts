@@ -2,16 +2,28 @@
 import 'server-only'
 
 import { APIError, type getSessionFromCtx } from 'better-auth/api'
+import { and, eq } from 'drizzle-orm'
+import { db } from '@/db'
+import { passkeys } from '@/db/schema/authenticators'
 import { readUserRole } from '@/lib/server/fetcher/admin/read-user-role'
 import {
+  hasSecondFactor,
   isSessionVerified,
   recordSecondFactor,
-  secondFactorMethods,
 } from '@/lib/server/second-factor'
 import { purposes, SIGN_IN } from '@/lib/server/second-factor/purpose'
 import { takeGrant } from '@/lib/server/second-factor/store'
 
 type SessionInfo = Awaited<ReturnType<typeof getSessionFromCtx>>
+
+/**
+ * 막아야 하는 경로에서 세션을 읽는다. Better Auth는 DB 오류도 "로그인하지 않음"(`null`)으로 돌려주고 엔드포인트는 세션을
+ * 다시 읽는다. 여기서 `null`을 통과시키면 조회가 한 번 실패한 사이 확인 없이 실행되므로 거절한다.
+ */
+function requireSession(session: SessionInfo): NonNullable<SessionInfo> {
+  if (!session) throw new APIError('UNAUTHORIZED')
+  return session
+}
 
 const REQUIRED = {
   code: 'SECOND_FACTOR_REQUIRED',
@@ -31,7 +43,7 @@ export async function awaitsSecondFactor(
 
 /** MCP 연결 동의는 토큰을 내주는 일이라, 2차 인증 전의 최고관리자에게는 받지 않는다. */
 export async function guardConsent(session: SessionInfo): Promise<void> {
-  if (await awaitsSecondFactor(session)) {
+  if (await awaitsSecondFactor(requireSession(session))) {
     throw new APIError('FORBIDDEN', REQUIRED)
   }
 }
@@ -41,16 +53,15 @@ export async function guardConsent(session: SessionInfo): Promise<void> {
  * 훔친 사람이 자기 패스키를 등록해 2차 인증을 통과한다. 마지막 남은 수단은 지울 수 없다.
  */
 export async function guardPasskeyChange(
-  session: SessionInfo,
+  found: SessionInfo,
   change: { deleteId?: unknown }
 ): Promise<void> {
-  if (!session || (await readUserRole(session.user.id)) !== 'SUPER_ADMIN') {
-    return
-  }
+  const session = requireSession(found)
+  if ((await readUserRole(session.user.id)) !== 'SUPER_ADMIN') return
   const deleting = 'deleteId' in change
   if (deleting) {
-    const { passkeys, totp } = await secondFactorMethods(session.user.id)
-    if (passkeys <= 1 && !totp) {
+    const passkeyId = String(change.deleteId)
+    if (!(await hasSecondFactor(session.user.id, { passkeyId }))) {
       throw new APIError('CONFLICT', {
         code: 'LAST_SECOND_FACTOR',
         message: 'A super admin must keep at least one second factor.',
@@ -89,5 +100,31 @@ export async function recordPasskeySignIn(
       { id: session.id, userId: session.userId },
       SIGN_IN
     )
+    await recordUserVerified(session.userId, response)
   }
+}
+
+/**
+ * 패스키 등록이 끝난 뒤 부른다. 등록할 때 본인 확인을 했으면 그 패스키를 2차 인증 수단으로 센다. 등록 응답은 서명되지
+ * 않지만, 거짓으로 적으면 자기 계정이 확인을 통과하지 못할 뿐이다.
+ */
+export async function recordPasskeyRegistration(
+  session: SessionInfo,
+  response: unknown
+): Promise<void> {
+  if (session && userWasVerified(response)) {
+    await recordUserVerified(session.user.id, response)
+  }
+}
+
+async function recordUserVerified(userId: string, response: unknown) {
+  await db
+    .update(passkeys)
+    .set({ userVerifiedAt: new Date() })
+    .where(
+      and(
+        eq(passkeys.userId, userId),
+        eq(passkeys.credentialID, String((response as { id?: unknown }).id))
+      )
+    )
 }

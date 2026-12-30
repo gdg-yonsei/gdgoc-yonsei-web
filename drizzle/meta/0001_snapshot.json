@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ecfa35ba-7cb9-40da-9990-d0c413260392",
+  "id": "5f7c2749-fb0d-4311-bc42-6adbd243a653",
   "prevId": "05dac7f7-1480-4e53-a1dd-7352b8ed1b63",
   "tables": {
     "account": {
@@ -947,6 +947,13 @@
         "aaguid": {
           "name": "aaguid",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "userVerifiedAt": {
+          "name": "userVerifiedAt",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
