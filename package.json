@@ -106,7 +106,7 @@
     "miniflare": "5.20261217.1",
     "oxc-transform-react": "^0.164.0",
     "postcss": "8.5.35",
-    "postgres": "^3.4.11",
+    "postgres": "^4.4.0",
     "prettier": "^3.10.3",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "sharp": "0.35.6",
