@@ -1,16 +1,14 @@
 import AdminDefaultLayout from '@/app/components/admin/admin-default-layout'
-import DataForm from '@/app/components/admin/data-form'
-import SubmitButton from '@/app/components/admin/submit-button'
+import AdminPageHeader from '@/app/components/admin/page-header'
+import ChooseGeneration from '@/app/components/admin/choose-generation'
 import { createProjectAction } from '@/app/(admin)/admin/projects/create/actions'
-import AdminNavigationButton from '@/app/components/admin/admin-navigation-button'
-import { ChevronLeftIcon } from '@heroicons/react/24/outline'
-import { getProjectMemberOptions } from '@/lib/server/fetcher/admin/get-project-member-options'
+import { getParticipantOptions } from '@/lib/server/fetcher/admin/get-participant-options'
 import { getTagNames } from '@/lib/server/services/admin/project-tags'
 import { Metadata } from 'next'
 import { getAdminLocale, getAdminMessages } from '@/lib/admin-i18n/server'
 import { getAuthSession } from '@/auth'
 import { resolveAdminGenerationScope } from '@/lib/server/admin-generation-scope'
-import ProjectFormFields from '@/app/(admin)/admin/projects/_components/project-form-fields'
+import ProjectForm from '@/app/(admin)/admin/projects/_components/project-form'
 import { requirePermission } from '@/lib/server/permission/require-permission'
 
 export const metadata: Metadata = {
@@ -27,55 +25,39 @@ export default async function CreateProjectPage() {
   const resolvedScope = session?.user?.id
     ? await resolveAdminGenerationScope(session.user.id)
     : null
+  const generation = resolvedScope?.selectedGeneration
 
-  if (
-    resolvedScope?.scope?.kind !== 'generation' ||
-    !resolvedScope.selectedGeneration
-  ) {
+  if (!generation) {
     return (
       <AdminDefaultLayout>
-        <AdminNavigationButton href={'/admin/projects'}>
-          <ChevronLeftIcon className={'size-8'} />
-          <p className={'text-lg'}>{t.projects}</p>
-        </AdminNavigationButton>
-        <div className={'admin-title'}>
-          {t.create} {t.project}
-        </div>
-        <div className={'admin-panel'}>
-          <div className={'font-semibold'}>
-            {t.selectSpecificGenerationToCreate}
-          </div>
-        </div>
+        <AdminPageHeader
+          title={t.createProject}
+          backHref={'/admin/projects'}
+          backLabel={t.projects}
+        />
+        <ChooseGeneration t={t} options={resolvedScope?.options ?? []} />
       </AdminDefaultLayout>
     )
   }
 
-  const [membersList, tagNames] = await Promise.all([
-    getProjectMemberOptions(),
+  const [members, tagNames] = await Promise.all([
+    getParticipantOptions(),
     getTagNames(),
   ])
 
   return (
     <AdminDefaultLayout>
-      <AdminNavigationButton href={'/admin/projects'}>
-        <ChevronLeftIcon className={'size-8'} />
-        <p className={'text-lg'}>{t.projects}</p>
-      </AdminNavigationButton>
-      <div className={'admin-title'}>
-        {t.create} {t.project}
-      </div>
-      <DataForm
+      <AdminPageHeader
+        title={`${t.createProject} · ${generation.name}`}
+        backHref={'/admin/projects'}
+        backLabel={t.projects}
+      />
+      <ProjectForm
         action={createProjectAction}
-        className={'admin-form-grid gap-2'}
-      >
-        <ProjectFormFields
-          t={t}
-          generation={resolvedScope.selectedGeneration}
-          members={membersList}
-          tagNames={tagNames}
-        />
-        <SubmitButton />
-      </DataForm>
+        generation={generation}
+        members={members}
+        tagNames={tagNames}
+      />
     </AdminDefaultLayout>
   )
 }

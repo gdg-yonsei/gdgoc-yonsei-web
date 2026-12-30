@@ -34,12 +34,9 @@ const membershipPriority = sql<number>`
   END
 `
 
-// 승인 멤버는 (멤버, 기수)마다 한 행이다. 선택 기수 소속만 또는 전체 기수를 반환한다.
-// 정렬은 최신 기수, 파트 이름, 이름 순이다.
-// 범위가 null이면 접근할 수 있는 기수가 없다는 뜻이라 빈 목록이다. 전체 조회는 { kind: 'all' }을 명시해야 한다.
-export const getMembers = cache(async (scope: AdminGenerationScope | null) => {
-  if (!scope) return []
-
+// 승인 멤버의 소속을 (멤버, 기수)마다 대표 한 행과 나머지로 나눠 읽는다.
+// 대표 행의 정렬은 최신 기수, 파트 이름, 이름 순이다.
+async function readMemberships(scope: AdminGenerationScope) {
   const rows = await db
     .select({
       id: users.id,
@@ -78,12 +75,14 @@ export const getMembers = cache(async (scope: AdminGenerationScope | null) => {
 
   // 앞선 행이 그 멤버의 그 기수를 대표한다. SQLite에는 DISTINCT ON이 없어 여기서 고른다.
   const representatives = new Map<string, (typeof rows)[number]>()
+  const others: typeof rows = []
   for (const row of rows) {
     const key = `${row.id} ${row.generationId}`
-    if (!representatives.has(key)) representatives.set(key, row)
+    if (representatives.has(key)) others.push(row)
+    else representatives.set(key, row)
   }
 
-  return [...representatives.values()].sort((left, right) => {
+  const sorted = [...representatives.values()].sort((left, right) => {
     const generationDifference =
       (right.generationId ?? 0) - (left.generationId ?? 0)
     if (generationDifference !== 0) {
@@ -97,4 +96,18 @@ export const getMembers = cache(async (scope: AdminGenerationScope | null) => {
 
     return (left.name ?? '').localeCompare(right.name ?? '')
   })
-})
+
+  return { representatives: sorted, others }
+}
+
+// 승인 멤버는 (멤버, 기수)마다 한 행이다. 선택 기수 소속만 또는 전체 기수를 반환한다.
+// 범위가 null이면 접근할 수 있는 기수가 없다는 뜻이라 빈 목록이다. 전체 조회는 { kind: 'all' }을 명시해야 한다.
+export const getMembers = cache(async (scope: AdminGenerationScope | null) =>
+  scope ? (await readMemberships(scope)).representatives : []
+)
+
+/** 전체 기수의 승인 멤버를 소속마다 한 행씩. 한 기수에 파트가 여럿이면 대표 행이 앞에 온다. */
+export async function getAllMemberships() {
+  const { representatives, others } = await readMemberships({ kind: 'all' })
+  return [...representatives, ...others]
+}

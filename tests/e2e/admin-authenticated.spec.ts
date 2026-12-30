@@ -91,7 +91,7 @@ test.describe('authenticated admin routes', () => {
       await test.step(route, async () => {
         await expectAdminRoutesReachable(page, [route])
         await expect(
-          page.getByRole('button', { name: /Submit|Register/i }).first()
+          page.getByRole('button', { name: 'Save' }).first()
         ).toBeVisible()
       })
     }

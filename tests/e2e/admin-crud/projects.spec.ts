@@ -15,28 +15,16 @@ async function createProject(
 ) {
   await page.goto('/admin/projects/create', { waitUntil: 'domcontentloaded' })
   await page.locator('input[name="name"]').fill(projectName)
-  await page
-    .getByRole('tab', { name: /^(Korean|한국어)/ })
-    .nth(0)
-    .click()
   await page.locator('input[name="nameKo"]').fill(projectNameKo)
   await page
     .locator('textarea[name="description"]')
     .fill('One-line description for project')
-  await page
-    .getByRole('tab', { name: /^(Korean|한국어)/ })
-    .nth(1)
-    .click()
   await page
     .locator('textarea[name="descriptionKo"]')
     .fill('프로젝트 한 줄 설명')
   await page
     .locator('textarea[name="content"]')
     .fill('## Project English Content')
-  await page
-    .getByRole('tab', { name: /^(Korean|한국어)/ })
-    .nth(2)
-    .click()
   await page
     .locator('textarea[name="contentKo"]')
     .fill('## 프로젝트 한국어 내용')
@@ -58,7 +46,7 @@ async function createProject(
     JSON.stringify(['/project-default.png'])
   )
 
-  await page.getByRole('button', { name: 'Submit' }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
   await expect(page).toHaveURL(localizedProjectsListPath)
 }
 
@@ -95,13 +83,9 @@ test.describe('projects CRUD', () => {
       await page.getByRole('link', { name: /^(Edit|수정)$/ }).click()
       await expect(page).toHaveURL(/\/admin\/projects\/.+\/edit$/)
       await page
-        .getByRole('tab', { name: /^English/ })
-        .nth(0)
-        .click()
-      await page
         .getByRole('textbox', { name: /^(Name \(English\)|영문 이름)$/ })
         .fill(updatedProjectName)
-      await page.getByRole('button', { name: 'Submit' }).click()
+      await page.getByRole('button', { name: 'Save' }).click()
 
       await expect(
         page.getByText(updatedProjectName, { exact: true }).first()
@@ -162,20 +146,12 @@ test.describe('projects CRUD', () => {
       await page.getByRole('link', { name: /^(Edit|수정)$/ }).click()
       await expect(page).toHaveURL(/\/admin\/projects\/.+\/edit$/)
       await page
-        .getByRole('tab', { name: /^English/ })
-        .nth(0)
-        .click()
-      await page
         .getByRole('textbox', { name: /^(Name \(English\)|영문 이름)$/ })
         .fill(updatedProjectName)
       await page
-        .getByRole('tab', { name: /^(Korean|한국어)/ })
-        .nth(0)
-        .click()
-      await page
         .getByRole('textbox', { name: /^(Name \(Korean\)|한글 이름)$/ })
         .fill(updatedProjectNameKo)
-      await page.getByRole('button', { name: /^(Submit|저장)$/ }).click()
+      await page.getByRole('button', { name: /^(Save|저장)$/ }).click()
 
       await expect(
         page.getByText(updatedProjectName, { exact: true }).first()

@@ -195,7 +195,7 @@ describe('admin upload components', () => {
     expect(fetch).toHaveBeenCalledTimes(1)
 
     expect(
-      screen.getByRole('button', { name: 'Upload main image' })
+      screen.getByRole('button', { name: 'Main Image Upload main image' })
     ).toBeEnabled()
   })
 
@@ -305,7 +305,7 @@ describe('admin upload components', () => {
 
       await waitFor(() =>
         expect(
-          screen.getByRole('button', { name: 'Upload images' })
+          screen.getByRole('button', { name: 'Images Upload images' })
         ).toBeEnabled()
       )
       expect(

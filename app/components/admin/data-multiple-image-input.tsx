@@ -1,7 +1,7 @@
 'use client'
 
 /** 미리보기·공개 URL을 같은 항목으로 관리해 업로드 중 삭제도 같은 이미지를 가리킨다. */
-import { ReactNode, useRef, useState } from 'react'
+import { ReactNode, useRef, useState, useId } from 'react'
 import SiteImage from '@/app/components/site-image'
 import { TrashIcon } from '@heroicons/react/24/outline'
 import { useAtom } from 'jotai'
@@ -9,6 +9,13 @@ import { uploadMultipleImagesState } from '@/lib/admin/atoms'
 import { uploadMultipleImages } from '@/lib/upload-image'
 import { readImagePreview } from '@/lib/read-image-preview'
 import { useAdminI18n } from '@/app/components/admin/admin-i18n-provider'
+import {
+  FieldError,
+  Hint,
+  RequiredMark,
+  useDescription,
+} from '@/app/components/admin/record-form/fields'
+import HiddenValue from '@/app/components/admin/record-form/hidden-value'
 
 type ImageEntry = {
   id: number
@@ -23,14 +30,23 @@ export default function DataMultipleImageInput({
   title,
   baseUrl,
   defaultValue = [],
+  required = false,
+  hint,
 }: {
   children?: ReactNode
   name: string
   title: string
   baseUrl: string
   defaultValue?: string[] | undefined
+  required?: boolean
+  hint?: string
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const id = useId()
+  const { 'aria-describedby': describedBy } = useDescription(
+    name,
+    Boolean(hint)
+  )
 
   const nextImageId = useRef(defaultValue.length)
   const [images, setImages] = useState<ImageEntry[]>(() =>
@@ -87,8 +103,11 @@ export default function DataMultipleImageInput({
   )
 
   return (
-    <div className={'admin-form-grid-full flex flex-col gap-2'}>
-      <div className={'admin-field-label px-0.5'}>{title}</div>
+    <div id={`field-${name}`} className={'flex min-w-0 flex-col gap-2'}>
+      <div id={`${id}-title`} className={'admin-field-label'}>
+        {title}
+        {required && <RequiredMark />}
+      </div>
       <input
         ref={inputRef}
         type={'file'}
@@ -98,15 +117,10 @@ export default function DataMultipleImageInput({
 
         onChange={() => void uploadSelectedImages()}
       />
-      <input
-        name={name}
-        hidden={true}
-        value={JSON.stringify(imageUrls)}
-        readOnly={true}
-      />
+      <HiddenValue name={name} value={JSON.stringify(imageUrls)} />
       {images.length > 0 && (
-        <div className={'grid w-full grid-cols-1 gap-2'}>
-          {images.map((image) => (
+        <div className={'grid w-full grid-cols-2 gap-2 lg:grid-cols-3'}>
+          {images.map((image, index) => (
             <div
               key={image.id}
               className={'notice-scale-enter relative w-full'}
@@ -128,10 +142,12 @@ export default function DataMultipleImageInput({
               </button>
               <SiteImage
                 src={image.previewUrl}
-                alt={'Project Main Image'}
+                alt={`${title} ${index + 1}`}
                 width={600}
                 height={400}
-                className={'w-full'}
+                className={
+                  'border-hairline bg-canvas aspect-3/2 w-full rounded-lg border object-contain'
+                }
               />
             </div>
           ))}
@@ -139,7 +155,11 @@ export default function DataMultipleImageInput({
       )}
       <button
         type={'button'}
-        className={'admin-btn-primary w-fit'}
+        id={`${id}-choose`}
+        data-field-focus
+        aria-labelledby={`${id}-title ${id}-choose`}
+        aria-describedby={describedBy}
+        className={'admin-btn-secondary w-fit'}
         onClick={() => inputRef.current?.click()}
         disabled={isLoading}
         aria-busy={isLoading}
@@ -151,6 +171,8 @@ export default function DataMultipleImageInput({
           {t('uploadFailed')}
         </p>
       )}
+      <FieldError name={name} />
+      {hint && <Hint name={name}>{hint}</Hint>}
     </div>
   )
 }

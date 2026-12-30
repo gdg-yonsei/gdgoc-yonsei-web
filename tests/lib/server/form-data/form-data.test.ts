@@ -282,6 +282,13 @@ describe('form-data parsers', () => {
     expect(parseSessionForm(formData).type).toBe('Part Session')
   })
 
+  it('leaves a missing or unknown category for the schema to reject', () => {
+    expect(parseSessionForm(createFormData({})).category).toBeNull()
+    expect(
+      parseSessionForm(createFormData({ category: 'unknown' })).category
+    ).toBe('unknown')
+  })
+
   it('returns empty participant array when participantId is invalid json', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const formData = createFormData({

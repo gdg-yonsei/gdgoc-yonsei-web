@@ -45,39 +45,26 @@ test.describe('public generation pages after admin edits', () => {
       waitUntil: 'domcontentloaded',
     })
     await page.locator('input[name="name"]').fill(sessionName)
-    await page
-      .getByRole('tab', { name: /^(Korean|한국어)/ })
-      .nth(0)
-      .click()
     await page.locator('input[name="nameKo"]').fill('신선도 세션')
     await page.locator('input[name="location"]').fill('Room 301')
-    await page
-      .getByRole('tab', { name: /^(Korean|한국어)/ })
-      .nth(1)
-      .click()
     await page.locator('input[name="locationKo"]').fill('301호')
     await page.locator('textarea[name="description"]').fill('Fresh session')
-    await page
-      .getByRole('tab', { name: /^(Korean|한국어)/ })
-      .nth(2)
-      .click()
     await page.locator('textarea[name="descriptionKo"]').fill('신선도 세션')
     await page.locator('input[name="maxCapacity"]').fill('20')
     // 공개 기록은 끝난 세션만 보여 주므로 지난 날짜로 만든다.
     await page.locator('input[name="startAt"]').fill('2026-03-20T10:00')
     await page.locator('input[name="endAt"]').fill('2026-03-20T12:00')
     await page.locator('input[name="displayOnWebsite"]').check()
-    await setHiddenInputValue(
-      page,
-      'partId',
-      seededData.secondPartId.toString()
-    )
+    await page.getByRole('radio', { name: 'Tech Talk (T19)' }).check()
+    await page
+      .locator(`input[name="partId"][value="${seededData.secondPartId}"]`)
+      .check()
     await setHiddenInputValue(
       page,
       'participantId',
       JSON.stringify([seededData.adminUserId])
     )
-    await page.getByRole('button', { name: 'Submit' }).click()
+    await page.getByRole('button', { name: 'Save' }).click()
     await expect(page).toHaveURL(adminSessionsListPath)
 
     try {

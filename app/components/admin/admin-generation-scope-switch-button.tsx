@@ -8,9 +8,11 @@ import { setAdminGenerationScopeAction } from '@/app/components/admin/admin-gene
 export default function AdminGenerationScopeSwitchButton({
   scopeValue,
   children,
+  className = 'admin-btn-primary min-h-9',
 }: {
   scopeValue: string
   children: ReactNode
+  className?: string
 }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -18,7 +20,7 @@ export default function AdminGenerationScopeSwitchButton({
   return (
     <button
       type={'button'}
-      className={'admin-btn-primary min-h-9'}
+      className={className}
       disabled={isPending}
       onClick={() => {
         startTransition(async () => {

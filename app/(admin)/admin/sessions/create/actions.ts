@@ -22,5 +22,6 @@ export async function createSessionAction(
       })
     },
     redirectTo: '/admin/sessions',
+    isRecordForm: true,
   })
 }

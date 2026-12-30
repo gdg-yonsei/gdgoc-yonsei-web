@@ -1,10 +1,5 @@
 import { formatUserName } from '@/lib/format/user-name'
 
-/** id 기준으로 중복을 제거한다. 먼저 나온 항목이 남는다. */
-export function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
-  return Array.from(new Map(items.map((item) => [item.id, item])).values())
-}
-
 export type MemberMembership = {
   generationId: number | null
   generation: string | null
@@ -12,7 +7,7 @@ export type MemberMembership = {
   partId?: number | null
 }
 
-/** getMembers는 (멤버, 기수)마다 한 행을 돌려주므로, 멤버별로 소속 기수·파트를 모은다. */
+/** 소속마다 한 행인 목록을 멤버별로 묶는다. 멤버와 소속의 순서는 처음 나온 순서다. */
 export function groupMemberships<T extends { id: string } & MemberMembership>(
   rows: readonly T[]
 ): Array<
@@ -48,6 +43,12 @@ export type NamedMember = {
   firstNameKo: string | null
   lastNameKo: string | null
   isForeigner: boolean
+}
+
+/** 세션·프로젝트 참여자 선택기의 후보 한 명. */
+export type ParticipantOption = NamedMember & {
+  id: string
+  memberships: MemberMembership[]
 }
 
 // 한글 이름을 우선하고 없으면 영문 이름을 쓴다. 외국인은 이름 성 순서다.

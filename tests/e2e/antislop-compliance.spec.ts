@@ -265,16 +265,7 @@ for (const theme of ['light', 'dark'] as const) {
     test('selected navigation and completed language tabs remain readable', async ({
       page,
     }) => {
-      await page.goto('/admin/projects/create')
-      const english = page.getByRole('tab', { name: /^English/ }).first()
-      await expect(english).toBeVisible()
-      await english.click()
-      await page.locator('input[name="name"]').fill('Readable project')
-      await page
-        .getByRole('tab', { name: /^(Korean|한국어)/ })
-        .first()
-        .click()
-      await page.locator('input[name="nameKo"]').fill('읽을 수 있는 프로젝트')
+      await page.goto('/admin/profile/edit')
       const tabs = page.getByRole('tab').filter({ hasText: /Done/ })
       await expect(tabs).toHaveCount(2)
       for (const tab of await tabs.all()) {
@@ -290,6 +281,25 @@ for (const theme of ['light', 'dark'] as const) {
         await expectTouchTarget(link)
       await expectTouchTarget(
         page.getByRole('link', { name: 'GYMS', exact: true })
+      )
+    })
+
+    test('record form errors and the save bar stay readable', async ({
+      page,
+    }) => {
+      await page.goto('/admin/sessions/create', { waitUntil: 'networkidle' })
+      const submit = page.getByRole('button', { name: 'Save' })
+      await expect(submit).toBeInViewport()
+      await submit.click()
+      await expect(page.locator('input[name="nameKo"]')).toBeFocused()
+      for (const error of await page.getByText('Fill this in.').all())
+        await expectTextContrast(error)
+      await expectTextContrast(page.getByText('left to fill in'))
+      await expectTextContrast(
+        page.getByRole('link', { name: 'Name (English)' })
+      )
+      await expectTextContrast(
+        page.getByRole('radio', { name: 'Part Session' }).first().locator('..')
       )
     })
 
@@ -455,7 +465,7 @@ test.describe('admin loading and gallery accessibility', () => {
       const loading = page.getByRole('status').filter({ hasText: /loading/i })
       await expect(loading.first()).toBeVisible()
       held.release()
-      await expect(page.getByRole('button', { name: 'Submit' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
       await expect(loading).toHaveCount(0)
     } finally {
       await held.close()
@@ -471,22 +481,14 @@ test.describe('admin loading and gallery accessibility', () => {
     const generationId = await page
       .locator('input[name="generationId"]')
       .inputValue()
-    for (const [index, english, korean] of [
-      [0, 'name', 'nameKo'],
-      [1, 'description', 'descriptionKo'],
-      [2, 'content', 'contentKo'],
+    for (const [english, korean] of [
+      ['name', 'nameKo'],
+      ['description', 'descriptionKo'],
+      ['content', 'contentKo'],
     ] as const) {
-      await page
-        .getByRole('tab', { name: /^English/ })
-        .nth(index)
-        .click()
       await page
         .locator(`input[name="${english}"], textarea[name="${english}"]`)
         .fill(name)
-      await page
-        .getByRole('tab', { name: /^(Korean|한국어)/ })
-        .nth(index)
-        .click()
       await page
         .locator(`input[name="${korean}"], textarea[name="${korean}"]`)
         .fill('접근성 갤러리 테스트')
@@ -502,7 +504,7 @@ test.describe('admin loading and gallery accessibility', () => {
       'contentImages',
       JSON.stringify(['/gdgoc-logo.png', '/default-user-profile.png'])
     )
-    await page.getByRole('button', { name: 'Submit' }).click()
+    await page.getByRole('button', { name: 'Save' }).click()
     await expect(page).toHaveURL(/\/admin\/projects$/)
     await page.getByRole('link', { name }).click()
     await expect(page).toHaveURL(/\/admin\/projects\/[^/]+$/)

@@ -70,29 +70,20 @@ export async function createSession(
   }: { partId: number; participantId: string; mainImage?: string }
 ) {
   await page.goto('/admin/sessions/create', { waitUntil: 'domcontentloaded' })
-  await page.locator('input[name="name"]').fill(sessionName)
-  await page
-    .getByRole('tab', { name: /^(Korean|한국어)/ })
-    .nth(0)
-    .click()
   await page.locator('input[name="nameKo"]').fill('CRUD 세션')
-  await page.locator('input[name="location"]').fill('Room 501')
-  await page
-    .getByRole('tab', { name: /^(Korean|한국어)/ })
-    .nth(1)
-    .click()
-  await page.locator('input[name="locationKo"]').fill('501호')
-  await page.locator('textarea[name="description"]').fill('Session description')
-  await page
-    .getByRole('tab', { name: /^(Korean|한국어)/ })
-    .nth(2)
-    .click()
-  await page.locator('textarea[name="descriptionKo"]').fill('세션 설명입니다.')
-  await page.locator('input[name="maxCapacity"]').fill('20')
+  await page.locator('input[name="name"]').fill(sessionName)
+  await page.getByRole('radio', { name: 'Tech Talk (T19)' }).check()
   await page.locator('input[name="startAt"]').fill('2027-03-20T10:00')
   await page.locator('input[name="endAt"]').fill('2027-03-20T12:00')
+  await page.locator('input[name="locationKo"]').fill('501호')
+  await page.locator('input[name="location"]').fill('Room 501')
+  await page
+    .locator(`input[name="partId"][value="${partId.toString()}"]`)
+    .check()
+  await page.locator('input[name="maxCapacity"]').fill('20')
+  await page.locator('textarea[name="descriptionKo"]').fill('세션 설명입니다.')
+  await page.locator('textarea[name="description"]').fill('Session description')
 
-  await setHiddenInputValue(page, 'partId', partId.toString())
   await setHiddenInputValue(
     page,
     'participantId',
@@ -100,6 +91,6 @@ export async function createSession(
   )
   if (mainImage) await setHiddenInputValue(page, 'mainImage', mainImage)
 
-  await page.getByRole('button', { name: 'Submit' }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
   await expect(page).toHaveURL(localizedSessionsListPath)
 }

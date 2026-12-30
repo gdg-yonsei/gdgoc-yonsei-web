@@ -25,6 +25,17 @@ describe('TagsInput', () => {
     ).toBeInTheDocument()
   })
 
+  it('never makes a tag with a pipe, which the server rejects', async () => {
+    const user = userEvent.setup()
+    const { container } = render(
+      <TagsInput defaultValue={[]} suggestions={[]} />
+    )
+
+    await user.type(field(), 'A|B{Enter}')
+
+    expect(hiddenTags(container)).toEqual(['A', 'B'])
+  })
+
   it('splits a pasted list', async () => {
     const user = userEvent.setup()
     const { container } = render(

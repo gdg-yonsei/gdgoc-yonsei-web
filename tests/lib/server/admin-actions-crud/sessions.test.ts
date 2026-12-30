@@ -69,6 +69,11 @@ vi.mock('@/lib/server/admin-generation-scope', () => ({
   resolveAdminGenerationScope: mockResolveAdminGenerationScope,
 }))
 
+vi.mock('@/lib/admin-i18n/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/admin-i18n/server')>()),
+  getAdminLocale: async () => 'en',
+}))
+
 vi.mock('@/lib/server/env', () => ({
   getR2BucketEnv: () => ({ R2_BUCKET_NAME: 'test-bucket' }),
   getSiteEnv: () => ({ NEXT_PUBLIC_SITE_URL: 'https://gdgoc.test' }),
@@ -195,12 +200,16 @@ describe('sessions CRUD server actions', () => {
       partId: '2',
       participantId: JSON.stringify(['user-a']),
       type: 'Part Session',
+      category: 'tech_talk',
       displayOnWebsite: 'true',
     })
 
     const result = await createSessionAction({ error: '' }, formData)
 
-    expect(result).toEqual({ error: 'Start time must be before end time' })
+    expect(result).toEqual({
+      error: 'Not saved. Fix the marked fields.',
+      fieldErrors: { endAt: 'Start time must be before end time' },
+    })
     expect(mockInsert).not.toHaveBeenCalled()
   })
 
@@ -236,6 +245,7 @@ describe('sessions CRUD server actions', () => {
       partId: '2',
       participantId: JSON.stringify(['user-a']),
       type: 'Part Session',
+      category: 'tech_talk',
       displayOnWebsite: 'true',
     })
 
@@ -313,6 +323,7 @@ describe('sessions CRUD server actions', () => {
         partId: '2',
         participantId: JSON.stringify(['user-a']),
         type: 'Part Session',
+        category: 'tech_talk',
         displayOnWebsite: 'true',
       })
     )
@@ -368,6 +379,7 @@ describe('sessions CRUD server actions', () => {
       partId: '2',
       participantId: JSON.stringify(['user-a', 'user-b']),
       type: 'General Session',
+      category: 'tech_talk',
       displayOnWebsite: 'false',
     })
 
@@ -447,6 +459,7 @@ describe('sessions CRUD server actions', () => {
         partId: '2',
         participantId: JSON.stringify(['user-a']),
         type: 'Part Session',
+        category: 'tech_talk',
         displayOnWebsite: 'true',
       })
     )

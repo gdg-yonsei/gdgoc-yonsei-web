@@ -22,5 +22,6 @@ export async function createProjectAction(
       return scope.ok ? createProject(actor, input) : scope
     },
     redirectTo: '/admin/projects',
+    isRecordForm: true,
   })
 }

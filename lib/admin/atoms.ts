@@ -19,6 +19,9 @@ export const uploadMultipleImagesState = atom(false)
 
 export const uploadProfileImageState = atom(false)
 
+/** 저장하지 않은 입력이 있는 세션·프로젝트 폼이 열려 있는지. 폼을 없애는 폼 밖의 조작이 먼저 확인한다. */
+export const hasUnsavedInputState = atom(false)
+
 /** 확인 모달 상태: 보여 줄 문구와 확인을 눌렀을 때 실행할 동작. 문구가 비어 있으면 닫힌 상태다. */
 export const modalState = atom({
   text: '',
