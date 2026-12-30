@@ -7,8 +7,6 @@ import 'server-only'
 import { env } from 'cloudflare:workers'
 import { logger } from '@/lib/server/logger'
 
-const KEPT_BACKUPS = 90
-const BACKUP_KEY = /^\d{4}-\d{2}-\d{2}\.sql\.gz$/
 const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000
 
 /** D1의 문장 하나는 100,000바이트까지다. 표와 열의 이름이 들어갈 자리를 남긴다. */
@@ -153,7 +151,7 @@ export async function* databaseStatements(database: D1Database) {
   yield* sqlOf((type) => type !== 'table' && type !== 'index')
 }
 
-/** 오늘(서울)의 백업을 저장하고, 저장된 뒤에만 오래된 것을 지운다. 백업이 멈춰도 남은 파일은 사라지지 않는다. */
+/** 오늘(서울)의 백업을 저장한다. 오래된 것은 버킷의 만료 규칙이 지운다(docs/handoff.md의 "백업"). */
 export async function backUpDatabase(now: Date): Promise<void> {
   const statements = databaseStatements(env.DB)
   const encoder = new TextEncoder()
@@ -175,12 +173,4 @@ export async function backUpDatabase(now: Date): Promise<void> {
   logger.info('maintenance.backup', 'Saved the database', {
     bytes: file.byteLength,
   })
-
-  const { objects } = await env.BACKUPS.list()
-  const old = objects
-    .map(({ key }) => key)
-    .filter((key) => BACKUP_KEY.test(key))
-    .sort()
-    .slice(0, -KEPT_BACKUPS)
-  if (old.length > 0) await env.BACKUPS.delete(old)
 }

@@ -24,6 +24,7 @@
 npx wrangler d1 create gdgoc-yonsei-db-preview --location apac
 npx wrangler r2 bucket create gdgoc-yonsei-preview-response-store
 npx wrangler r2 bucket create gdgoc-yonsei-preview-db-backup
+npx wrangler r2 bucket lifecycle add gdgoc-yonsei-preview-db-backup expire-backups --expire-days 89
 npx cf d1 migrations apply <새 D1의 ID> --dir drizzle
 ```
 
