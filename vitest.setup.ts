@@ -16,7 +16,6 @@ process.env.CLOUDFLARE_ACCOUNT_ID ??= 'test-account'
 process.env.R2_ACCESS_KEY ??= 'test-access-key'
 process.env.R2_SECRET_KEY ??= 'test-secret-key'
 process.env.R2_BUCKET_NAME ??= 'test-bucket'
-process.env.RESEND_API_KEY ??= 'test-resend-key'
 
 type SiteImageMockProps = React.ImgHTMLAttributes<HTMLImageElement> & {
   fill?: boolean

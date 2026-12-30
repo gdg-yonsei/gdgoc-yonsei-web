@@ -14,6 +14,12 @@ export const CANONICAL_HOST = 'gdgoc.yonsei.ac.kr'
 /** 학교 도메인이 CNAME으로 가리키는 호스트. 사이트의 주소로 쓰지 않는다. */
 export const ALIAS_HOST = 'gdgoc.moveto.kr'
 
+/** 모든 메일의 발신자. Cloudflare Email Service에 등록한 도메인이어야 한다. */
+export const EMAIL_SENDER = {
+  name: 'GDGoC Yonsei',
+  email: 'gdgoc.yonsei@moveto.kr',
+}
+
 /** 배포용이 아닌 빌드(로컬, e2e)의 이름. 실수로 올려도 운영 Worker를 덮어쓰지 않게 다르게 둔다. */
 export const LOCAL_WORKER = 'gdgoc-yonsei-web-local'
 
@@ -21,6 +27,7 @@ export type DeploymentTarget = {
   worker: string
   database: { name: string; id?: string }
   responseBucket: string
+  backupBucket: string
   imageBucket: string
   imageUrl: string
   siteUrl: string
@@ -30,6 +37,7 @@ const PRODUCTION: DeploymentTarget = {
   worker: 'gdgoc-yonsei-web',
   database: D1_DATABASE,
   responseBucket: 'gdgoc-yonsei-response-store',
+  backupBucket: 'gdgoc-yonsei-db-backup',
   imageBucket: PRODUCTION_IMAGE_BUCKET,
   imageUrl: 'https://image.gdgyonsei.moveto.kr',
   siteUrl: `https://${CANONICAL_HOST}`,
@@ -42,6 +50,7 @@ const PREVIEW: DeploymentTarget = {
   worker: 'gdgoc-yonsei-web-preview',
   database: { name: 'gdgoc-yonsei-db-preview' },
   responseBucket: 'gdgoc-yonsei-preview-response-store',
+  backupBucket: 'gdgoc-yonsei-preview-db-backup',
   imageBucket: 'gdgoc-yonsei-dev',
   imageUrl: 'https://dev.image.gdgyonsei.moveto.kr',
   siteUrl: `https://${PREVIEW_HOST}`,

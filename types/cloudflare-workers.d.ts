@@ -21,6 +21,11 @@ interface ImageTransformer {
 
 interface WorkerBindings {
   DB: D1Database
+  BACKUPS: {
+    put: (key: string, file: ArrayBuffer) => Promise<unknown>
+  }
+  /** 시험 배포에는 없다. */
+  EMAIL?: import('@cloudflare/workers-types').SendEmail
   RATE_LIMITER: {
     idFromName: (name: string) => DurableObjectId
     idFromString: (id: string) => DurableObjectId

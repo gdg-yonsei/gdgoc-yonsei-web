@@ -3,6 +3,7 @@
  * 않는다. 이미지는 로컬 R2에 두고 앱과 같은 S3 요청으로 확인한다. 메일은 mails.spec.ts에 있다.
  */
 import { randomUUID } from 'node:crypto'
+import { gunzipSync } from 'node:zlib'
 import { eq } from 'drizzle-orm'
 import { createDatabase } from '../../db/client'
 import { analyticsSessions } from '../../db/schema/analytics'
@@ -192,6 +193,15 @@ test('the daily job finishes every cleanup', async () => {
       `${origin}/cdn-cgi/local/scheduled?time=${time}`
     )
     expect(await response.text()).toBe('ok')
+
+    // 백업은 정리하기 전의 것이다. 지운 행도 들어 있다.
+    const backups = imagesAt(origin, 'gdgoc-yonsei-db-backup')
+    const [backup, ...others] = await backups.keys()
+    expect(backup).toMatch(/^\d{4}-\d{2}-\d{2}\.sql\.gz$/)
+    expect(others).toEqual([])
+    const sql = gunzipSync(await backups.get(backup!)).toString()
+    expect(sql).toContain('member@example.com')
+    expect(sql).toContain('unused-client')
 
     expect(await db.select().from(analyticsSessions)).toEqual([])
     expect(await db.select().from(oauthClient)).toEqual([])

@@ -2,17 +2,18 @@
 
 운영과 아무것도 나눠 쓰지 않는 Worker를 `https://gdgoc-preview.moveto.kr`에 올린다. 만든 데이터만 넣는다. 운영에서 복사한 데이터는 넣지 않는다.
 
-|                | 시험 배포                                | 운영                                    |
-| -------------- | ---------------------------------------- | --------------------------------------- |
-| 빌드 모드      | `preview`                                | `production`(기본값)                    |
-| Worker         | `gdgoc-yonsei-web-preview`               | `gdgoc-yonsei-web`                      |
-| 주소           | `gdgoc-preview.moveto.kr`                | `gdgoc.yonsei.ac.kr`, `gdgoc.moveto.kr` |
-| D1             | `gdgoc-yonsei-db-preview`                | `gdgoc-yonsei-db`                       |
-| 캐시 버킷      | `gdgoc-yonsei-preview-response-store`    | `gdgoc-yonsei-response-store`           |
-| 이미지 버킷    | `gdgoc-yonsei-dev`                       | `gdgoc-yonsei`                          |
-| 메일           | 보내지 않는다(키가 있어도 코드가 막는다) | 보낸다                                  |
-| Search Console | 연결하지 않는다                          | 연결한다                                |
-| 검색 노출      | 모든 응답에 noindex                      | `gdgoc.yonsei.ac.kr`만 노출             |
+|                | 시험 배포                             | 운영                                    |
+| -------------- | ------------------------------------- | --------------------------------------- |
+| 빌드 모드      | `preview`                             | `production`(기본값)                    |
+| Worker         | `gdgoc-yonsei-web-preview`            | `gdgoc-yonsei-web`                      |
+| 주소           | `gdgoc-preview.moveto.kr`             | `gdgoc.yonsei.ac.kr`, `gdgoc.moveto.kr` |
+| D1             | `gdgoc-yonsei-db-preview`             | `gdgoc-yonsei-db`                       |
+| 캐시 버킷      | `gdgoc-yonsei-preview-response-store` | `gdgoc-yonsei-response-store`           |
+| 이미지 버킷    | `gdgoc-yonsei-dev`                    | `gdgoc-yonsei`                          |
+| 백업 버킷      | `gdgoc-yonsei-preview-db-backup`      | `gdgoc-yonsei-db-backup`                |
+| 메일           | 보내지 않는다(메일 바인딩이 없다)     | 보낸다                                  |
+| Search Console | 연결하지 않는다                       | 연결한다                                |
+| 검색 노출      | 모든 응답에 noindex                   | `gdgoc.yonsei.ac.kr`만 노출             |
 
 값은 모두 [`lib/deployment-targets.ts`](../lib/deployment-targets.ts)에 있다. 번들에 박히는 주소와 Worker 설정이 같은 표를 읽으므로 섞인 빌드는 나오지
 않는다. 다른 모드로 만든 빌드를 올리려고 하면 `cf`가 거절한다(`The Build Output was created with mode …`). 그래서 `--mode`를 언제나 적는다.
@@ -22,6 +23,8 @@
 ```bash
 npx wrangler d1 create gdgoc-yonsei-db-preview --location apac
 npx wrangler r2 bucket create gdgoc-yonsei-preview-response-store
+npx wrangler r2 bucket create gdgoc-yonsei-preview-db-backup
+npx wrangler r2 bucket lifecycle add gdgoc-yonsei-preview-db-backup expire-backups --expire-days 89
 npx cf d1 migrations apply <새 D1의 ID> --dir drizzle
 ```
 

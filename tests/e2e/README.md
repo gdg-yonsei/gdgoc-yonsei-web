@@ -32,7 +32,7 @@ No test needs anything outside this computer:
 - State lives in `.cloudflare/e2e/<port>` and is emptied at each start. The development database is not touched.
 - The browser resolves no host but `localhost`. The Worker itself is not blocked, so never seed an image or link on a real service that the Worker
   would fetch.
-- Mail goes to a fake Resend on `<port> + 400` (`setup/fake-resend.ts`). `mails.spec.ts` reads what arrived.
+- Local workerd keeps mail instead of sending it. `mails.spec.ts` reads it from the Local Explorer API (`helpers/received-mail.ts`).
 - Images are uploaded to a local R2 bucket through its S3 address (`R2_LOCAL_ENDPOINT`). Never set that variable in a deployment.
 
 ## Errors in the Worker log

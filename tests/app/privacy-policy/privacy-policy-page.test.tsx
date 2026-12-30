@@ -21,4 +21,23 @@ describe('privacy policy page', () => {
     expect(container.querySelector('#analytics')).not.toBeNull()
     expect(strayPunctuation(container)).toEqual([])
   })
+
+  it.each([
+    ['ko', '최대 90일', '국외 이전', '2026년 12월 30일'],
+    ['en', 'up to 90 days', 'Overseas Transfer', 'December 30, 2026'],
+  ])(
+    'names the company that stores the data and how long backups stay in %s',
+    async (lang, period, transfer, date) => {
+      setRootParams({ lang })
+      const { container } = render(await PrivacyPolicyPage())
+      const text = (id: string) =>
+        container.querySelector(id)!.textContent.replace(/\s+/g, ' ')
+      expect(text('#retention')).toContain(period)
+      expect(text('#outsourcing')).toContain(transfer)
+      expect(text('#outsourcing')).toContain('Cloudflare, Inc.')
+      expect(text('#outsourcing')).toContain(period)
+      expect(text('#change').split(date)).toHaveLength(3)
+      expect(container.textContent).not.toMatch(/Oracle|오라클/)
+    }
+  )
 })

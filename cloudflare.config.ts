@@ -14,6 +14,7 @@ import { D1_DATABASE } from './db/d1-database.ts'
 import {
   ALIAS_HOST,
   CANONICAL_HOST,
+  EMAIL_SENDER,
   LOCAL_WORKER,
   deploymentTarget,
 } from './lib/deployment-targets.ts'
@@ -79,6 +80,10 @@ export default defineConfig(async ({ mode }) => {
         // 공유 카드의 사진 축소와 JPEG 인코딩(lib/seo/social-image.tsx).
         IMAGES: bindings.images(),
         DB: bindings.d1(target?.database ?? D1_DATABASE),
+        // 매일 만드는 DB 백업(lib/server/backup.ts). 회원 정보가 들어 있으므로 공개 주소를 붙이지 않는다.
+        BACKUPS: bindings.r2({
+          name: target?.backupBucket ?? 'gdgoc-yonsei-db-backup',
+        }),
         // 모든 isolate가 함께 세는 호출 제한(lib/server/rate-limit).
         RATE_LIMITER: bindings.durableObject({
           worker,
@@ -103,8 +108,8 @@ export default defineConfig(async ({ mode }) => {
               CLOUDFLARE_ACCOUNT_ID: text('CLOUDFLARE_ACCOUNT_ID'),
               R2_BUCKET_NAME: text('R2_BUCKET_NAME'),
             }),
-        // 학교 도메인이 이 Worker를 가리킨 뒤에 'on'으로 바꾼다(worker/index.ts). 그 전에는 옛 사이트로 보내게 된다.
-        ALIAS_REDIRECT: bindings.text('off'),
+        // gdgoc.moveto.kr로 온 방문을 대표 주소로 보낸다(worker/index.ts). 학교 도메인이 이 Worker를 가리킬 때만 켠다.
+        ALIAS_REDIRECT: bindings.text('on'),
         BETTER_AUTH_SECRET: bindings.secret(),
         GITHUB_CLIENT_ID: bindings.secret(),
         GITHUB_CLIENT_SECRET: bindings.secret(),
@@ -112,13 +117,15 @@ export default defineConfig(async ({ mode }) => {
         GOOGLE_CLIENT_SECRET: bindings.secret(),
         R2_ACCESS_KEY: bindings.secret(),
         R2_SECRET_KEY: bindings.secret(),
-        // 시험 배포에는 이름도 두지 않는다. 실제 회원에게 메일이 나가는 일이 없다.
+        // 시험 배포에는 두지 않는다. 실제 회원에게 메일이 나가는 일이 없다. 로컬에서는 보내지 않고 파일로 남긴다.
         ...(mode === 'preview'
           ? {}
           : {
-              // Search Console을 설정할 때 GSC_* 세 개를 여기에 더한다(docs/architecture/analytics.md).
+              EMAIL: bindings.sendEmail({
+                allowedSenderAddresses: [EMAIL_SENDER.email],
+              }),
+              // Search Console을 설정할 때 GSC_* 세 개를 bindings.secret()으로 여기에 더한다(docs/architecture/analytics.md).
               // 여기 적은 이름은 값이 없으면 배포가 거절되고, 빈 값은 앱의 환경 변수 검사에 걸린다.
-              RESEND_API_KEY: bindings.secret(),
             }),
       },
     }),

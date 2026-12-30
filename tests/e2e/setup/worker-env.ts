@@ -1,8 +1,8 @@
 import path from 'node:path'
 
 /**
- * e2e Worker의 설정값. 모두 가짜이고 셸이나 .env의 값보다 우선한다. 진짜 Resend·R2 키가 테스트에 섞이면 실제
- * 메일이 나가거나 운영 버킷을 고칠 수 있기 때문이다.
+ * e2e Worker의 설정값. 모두 가짜이고 셸이나 .env의 값보다 우선한다. 진짜 R2 키가 테스트에 섞이면
+ * 운영 버킷을 고칠 수 있기 때문이다.
  */
 export const E2E_PORT = Number(process.env.PORT ?? 3100)
 
@@ -14,9 +14,6 @@ export const E2E_STATE_DIR = path.resolve(
   '.cloudflare/e2e',
   E2E_PORT.toString()
 )
-
-export const FAKE_RESEND_PORT = E2E_PORT + 400
-export const FAKE_RESEND_URL = `http://localhost:${FAKE_RESEND_PORT.toString()}`
 
 export const E2E_AUTH_SECRET = 'test-secret-at-least-32-characters-long'
 
@@ -38,9 +35,6 @@ export const E2E_WORKER_ENV = {
   R2_SECRET_KEY: 'test-secret-key',
   R2_BUCKET_NAME: 'test-bucket',
   R2_LOCAL_ENDPOINT: localR2Endpoint(E2E_BASE_URL),
-  RESEND_API_KEY: 'test-resend-key',
-  // resend SDK가 읽는 이름이다. 배포 설정에는 없다(build-worker.ts가 e2e 빌드에만 더한다).
-  RESEND_BASE_URL: FAKE_RESEND_URL,
   // Search Console은 연결하지 않는다. 셸에 값이 있어도 넘기지 않는다.
   GSC_CLIENT_EMAIL: undefined,
   GSC_PRIVATE_KEY: undefined,

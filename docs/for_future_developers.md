@@ -16,7 +16,7 @@ Cloudflare Workers: 웹사이트는 Cloudflare의 Worker `gdgoc-yonsei-web`에�
 
 Dokploy(이전 서버): 2026년 12월 30일 Cloudflare로 옮기기 전까지는 저의 개인 Oracle Server에서 Dokploy라는 Open Source CI/CD 툴로 웹사이트와 PostgreSQL을 운영했습니다. Cloudflare로 옮긴 기록과 되돌리는 방법은 [`cloudflare-cutover.md`](./cloudflare-cutover.md)에 있습니다.
 
-Cloudflare R2 Bucket: 이미지 저장(`gdgoc-yonsei`)과 공개 페이지의 캐시 저장(`gdgoc-yonsei-response-store`)에 사용되고 있습니다. 이전 서버의 Dokploy 세팅 정보와 PostgreSQL 백업(하루에 한 번, 30개 유지)은 `gdgoc-yonsei-backup`에 있습니다. D1은 백업 파일을 따로 만들지 않고, Cloudflare의 Time Travel로 최근 30일 안의 시점으로 되돌릴 수 있습니다. 직접 백업하는 방법은 [`handoff.md`](./handoff.md)의 "백업"에 있습니다.
+Cloudflare R2 Bucket: 이미지 저장(`gdgoc-yonsei`)과 공개 페이지의 캐시 저장(`gdgoc-yonsei-response-store`)에 사용되고 있습니다. 이전 서버의 Dokploy 세팅 정보와 PostgreSQL 백업(하루에 한 번, 30개 유지)은 `gdgoc-yonsei-backup`에 있습니다. D1은 매일 `gdgoc-yonsei-db-backup`에 백업하고(최대 90일 유지), Cloudflare의 Time Travel로 최근 30일 안의 시점으로 되돌릴 수도 있습니다. 되살리는 방법은 [`handoff.md`](./handoff.md)의 "백업"에 있습니다.
 
 yonsei.ac.kr 도메인: 연세대학교 정보통신처에서 제공하는 yonsei.ac.kr 도메인을 사용하고 있습니다. 2025년 3월 신청하여 2026년 11월까지 아무 문제 없이 사용하고 있습니다. 원래 학교 도메인 신청 후 1년 후에 갱신을 해야하지만 갱신을 하지 않았음에도 계속 사용할 수 있는것 같습니다. 만약 문제가 생길 경우 4기 오거나이저 전현우에게 문의해주세요. (웹사이트 구성원 정보 참조)
 
@@ -26,7 +26,7 @@ Naver Search Advisor: 4기 오거나이저 개인 계정으로 등록되어 있�
 
 Sentry: 4기 오거나이저 개인 계정으로 등록되어 있습니다. 관련 설정이 필요한 경우 4기 오거나이저에게 문의해주세요.
 
-Resend: 4기 오거나이저 개인 계정으로 등록되어 있습니다. 관련 설정이 필요한 경우 4기 오거나이저에게 문의해주세요.
+메일: Cloudflare Email Service로 `gdgoc.yonsei@moveto.kr`에서 보냅니다. 2026년 12월 30일 Resend에서 옮겼습니다. 발신 도메인 `moveto.kr`은 웹사이트와 같은 Cloudflare 계정에 등록되어 있습니다.
 
 Github Auth: 4기 오거나이저 개인 계정으로 등록되어 있습니다. 관련 설정이 필요한 경우 4기 오거나이저에게 문의해주세요.
 
