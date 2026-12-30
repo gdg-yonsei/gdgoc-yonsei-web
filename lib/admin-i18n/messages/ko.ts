@@ -140,7 +140,8 @@ export const ko = {
   viewPublishedKo: '게시 페이지 보기 (KO)',
   viewPublishedEn: '게시 페이지 보기 (EN)',
   notification: '안내',
-  profilePrivacyNotice: '공개를 원하지 않는 정보는 비워 두어도 됩니다.',
+  profilePrivacyNotice:
+    '이름, 이메일, 전공, 학번, 전화번호는 필수 항목입니다. SNS 계정은 공개되므로 원하지 않으면 비워 두어도 됩니다.',
   profilePrivacyNoticeStrong: '전공, 학번, 전화번호는 비공개로 유지됩니다.',
   emailChangeSent:
     '이 주소로 확인 메일을 보냈습니다. 메일의 링크를 열어 확인하면 로그인 이메일이 바뀝니다. 몇 분 안에 오지 않으면 다른 계정이 쓰는 주소일 수 있으니 LEAD에게 문의하세요.',
