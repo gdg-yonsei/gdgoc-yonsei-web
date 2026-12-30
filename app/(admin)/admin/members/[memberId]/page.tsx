@@ -73,6 +73,13 @@ export default async function MemberPage({
     ? (await authorizeMemberEdit(actor, memberId)).ok
     : false
 
+  const displayName = formatUserName(
+    memberData.name,
+    memberData.firstName,
+    memberData.lastName,
+    memberData.isForeigner
+  )
+
   return (
     <AdminDefaultLayout>
       <AdminNavigationButton href={'/admin/members'}>
@@ -80,14 +87,7 @@ export default async function MemberPage({
         <p className={'text-lg'}>{t.members}</p>
       </AdminNavigationButton>
       <div className={'flex w-full items-center justify-start gap-2 py-1'}>
-        <div className={'admin-title'}>
-          {formatUserName(
-            memberData.name,
-            memberData.firstName,
-            memberData.lastName,
-            memberData.isForeigner
-          )}
-        </div>
+        <div className={'admin-title'}>{displayName}</div>
 
         <DataEditLink
           session={currentSession}
@@ -99,7 +99,7 @@ export default async function MemberPage({
         {/* 가입 승인 화면 밖의 계정 삭제는 최고관리자만 한다. */}
         {actor?.role === 'SUPER_ADMIN' &&
           !refuseMemberDelete(actor, memberData) && (
-            <DeleteMember memberId={memberId} name={memberData.name} />
+            <DeleteMember memberId={memberId} name={displayName} />
           )}
       </div>
       <div className={'admin-form-grid w-full gap-2 py-2'}>

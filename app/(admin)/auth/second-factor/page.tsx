@@ -39,7 +39,7 @@ export default async function SecondFactorPage({
           'border-hairline bg-surface shadow-soft flex w-full max-w-md flex-col gap-6 rounded-xl border p-6 sm:p-8'
         }
       >
-        <GDGoCYonseiLogo className={'h-8 w-auto self-start'} />
+        <GDGoCYonseiLogo className={'self-start'} />
         <div className={'flex flex-col gap-1'}>
           <h1 className={'type-heading-2 text-ink'}>{t.signInTitle}</h1>
           <p className={'type-body-sm text-ink-muted'}>
