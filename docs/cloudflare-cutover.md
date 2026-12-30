@@ -61,5 +61,5 @@ npx wrangler d1 time-travel restore gdgoc-yonsei-db --timestamp 2027-01-01T00:00
 - [x] `gdgoc.moveto.kr`로 온 방문을 진짜 주소로 보낸다(301, `cloudflare.config.ts`의 `ALIAS_REDIRECT`)
 - [ ] 쓰지 않은 넘기기 코드([`worker/cutover-proxy.ts`](../worker/cutover-proxy.ts)와 `worker/index.ts`의 호출)를 지운다. 비밀값 `CUTOVER_PROXY_SECRET`은 넣은 적이 없다
 - [x] D1을 매일 파일로 백업한다([`handoff.md`](./handoff.md)의 "백업")
-- [ ] 백업을 Cloudflare 계정 밖에도 둘지 정한다
+- [x] 백업은 Cloudflare 계정 안에만 둔다(2026-12-30 소유자 결정)
 - [ ] 옛 PostgreSQL, Dokploy 앱, `dev` 사이트와 그 데이터베이스를 언제 지울지 소유자가 정한다

@@ -174,6 +174,11 @@ export default async function PrivacyPolicyPage() {
                       <strong>파기 절차:</strong> 기간 경과 또는 목적 달성 시
                       지체 없이 파기
                     </li>
+                    <li>
+                      <strong>백업 보관:</strong> 장애에 대비해 데이터베이스를
+                      매일 백업합니다. 파기한 개인정보도 백업에는 최대 90일 동안
+                      남으며, 90일이 지난 백업은 자동으로 삭제합니다.
+                    </li>
                   </ul>
                 </section>
                 {}
@@ -184,11 +189,50 @@ export default async function PrivacyPolicyPage() {
                     않습니다. 다만, 법률에 특별한 규정이 있는 경우는 예외입니다.
                   </p>
                   <div className="policy-note">
-                    <h3>가. 개인정보 국내 처리 위탁</h3>
+                    <h3>가. 개인정보 처리 위탁 및 국외 이전</h3>
+                    <p>
+                      웹사이트 서버와 데이터 보관을 아래 업체에 맡기며, 이에
+                      따라 개인정보가 국외로 이전됩니다.
+                    </p>
                     <ul>
-                      <li>수탁업체: 한국오라클 유한회사</li>
-                      <li>업무 내용: 클라우드 서버 운영 및 관리</li>
-                      <li>보유 기간: 회원 탈퇴 시 또는 계약 종료 시까지</li>
+                      <li>
+                        수탁업체(이전받는 자): Cloudflare, Inc.
+                        (privacyquestions@cloudflare.com)
+                      </li>
+                      <li>
+                        업무 내용(이용 목적): 웹사이트 서버와 데이터베이스 운영,
+                        파일 저장, 백업
+                      </li>
+                      <li>
+                        이전 항목: 회원이 입력한 정보(이름, 학번, 학과, 이메일
+                        주소, 전화번호, 프로필 사진, SNS 계정), 활동 기록,
+                        로그인 정보(연동 계정, IP 주소, 브라우저 정보), 8번
+                        항목의 방문 기록
+                      </li>
+                      <li>
+                        이전 국가: 일본 등 아시아·태평양 지역(저장), 미국 등
+                        Cloudflare가 서버를 운영하는 국가(전송 및 처리)
+                      </li>
+                      <li>
+                        이전 시기 및 방법: 웹사이트를 이용하거나 정보를 입력할
+                        때 암호화된 통신으로 전송
+                      </li>
+                      <li>
+                        보유 기간: 회원 정보는 회원 탈퇴 시까지, 방문 기록은
+                        수집일로부터 26개월까지, 백업은 최대 90일(위탁 계약이
+                        먼저 끝나면 그때까지)
+                      </li>
+                      <li>
+                        이전 근거: 개인정보 보호법 제28조의8 제1항 제3호(계약
+                        이행을 위한 처리위탁·보관)
+                      </li>
+                      <li>
+                        이전 거부: 7번 항목의 개인정보 보호책임자에게 요청할 수
+                        있습니다. 웹사이트 전체가 Cloudflare에서 운영되므로,
+                        거부하면 회원 정보를 삭제하며 회원 기능을 이용할 수
+                        없습니다. 방문 기록은 8번 항목의 방법으로 거부할 수
+                        있습니다.
+                      </li>
                     </ul>
                   </div>
                 </section>
@@ -244,8 +288,8 @@ export default async function PrivacyPolicyPage() {
                       <li>페이지 로딩 성능 지표, 외부 링크와 주요 버튼 클릭</li>
                     </ul>
                     <p>
-                      IP 주소는 비정상적인 대량 요청을 막는 데에만 잠시 사용하고
-                      저장하지 않습니다.
+                      방문 기록에는 IP 주소를 저장하지 않으며, 비정상적인 대량
+                      요청을 막는 데에만 잠시 사용합니다.
                     </p>
                   </div>
                   <div>
@@ -281,10 +325,10 @@ export default async function PrivacyPolicyPage() {
                   <p>법령 및 방침 변경 시 공지사항을 통해 고지합니다.</p>
                   <div className="policy-note">
                     <p>
-                      <strong>공고일자:</strong> 2026년 10월 14일
+                      <strong>공고일자:</strong> 2026년 12월 30일
                     </p>
                     <p>
-                      <strong>시행일자:</strong> 2026년 10월 14일
+                      <strong>시행일자:</strong> 2026년 12월 30일
                     </p>
                   </div>
                 </section>
@@ -438,6 +482,12 @@ export default async function PrivacyPolicyPage() {
                       information is destroyed without delay when the retention
                       period expires or the purpose of processing is achieved.
                     </li>
+                    <li>
+                      <strong>Backups:</strong> We back up the database every
+                      day in case of failure. Destroyed personal information
+                      remains in backups for up to 90 days, and backups are
+                      deleted automatically after 90 days.
+                    </li>
                   </ul>
                 </section>
                 {}
@@ -453,16 +503,57 @@ export default async function PrivacyPolicyPage() {
                   </p>
                   <div className="policy-note">
                     <h3>
-                      a. Domestic Outsourcing of Personal Information Processing
+                      a. Outsourcing and Overseas Transfer of Personal
+                      Information
                     </h3>
+                    <p>
+                      The company below runs the website servers and stores the
+                      data for us, so personal information is transferred
+                      outside Korea.
+                    </p>
                     <ul>
-                      <li>Trustee: Oracle Korea Ltd.</li>
                       <li>
-                        Scope of Work: Cloud server operation and management.
+                        Trustee (Recipient): Cloudflare, Inc.
+                        (privacyquestions@cloudflare.com)
                       </li>
                       <li>
-                        Retention Period: Until membership withdrawal or
-                        termination of the contract.
+                        Scope of Work (Purpose of Use): Operation of the website
+                        servers and database, file storage, and backups.
+                      </li>
+                      <li>
+                        Items Transferred: Information entered by members (name,
+                        student ID, major, email address, phone number, profile
+                        photo, social media accounts), activity records, sign-in
+                        information (linked account, IP address, browser
+                        information), and the visit records in Section 8.
+                      </li>
+                      <li>
+                        Countries: Japan and other countries in the Asia-Pacific
+                        region (storage), and the United States and other
+                        countries where Cloudflare operates servers
+                        (transmission and processing).
+                      </li>
+                      <li>
+                        Time and Method: Sent over an encrypted connection when
+                        you use the website or enter information.
+                      </li>
+                      <li>
+                        Retention Period: Member information until membership
+                        withdrawal, visit records for 26 months after
+                        collection, and backups for up to 90 days (or until the
+                        contract with the trustee ends, if earlier).
+                      </li>
+                      <li>
+                        Legal Basis: Article 28-8(1)3 of the Personal
+                        Information Protection Act (outsourcing and storage
+                        needed to perform a contract).
+                      </li>
+                      <li>
+                        Refusing the Transfer: You can ask the Data Protection
+                        Officer in Section 7. The whole website runs on
+                        Cloudflare, so if you refuse, we delete your member
+                        information and you cannot use member features. You can
+                        refuse visit records as described in Section 8.
                       </li>
                     </ul>
                   </div>
@@ -538,8 +629,8 @@ export default async function PrivacyPolicyPage() {
                       </li>
                     </ul>
                     <p>
-                      Your IP address is used only briefly to block abusive
-                      request floods and is never stored.
+                      Your IP address is not stored in visit records. It is used
+                      only briefly to block abusive request floods.
                     </p>
                   </div>
                   <div>
@@ -578,10 +669,10 @@ export default async function PrivacyPolicyPage() {
                   </p>
                   <div className="policy-note">
                     <p>
-                      <strong>Announcement Date:</strong> October 14, 2026
+                      <strong>Announcement Date:</strong> December 30, 2026
                     </p>
                     <p>
-                      <strong>Effective Date:</strong> October 14, 2026
+                      <strong>Effective Date:</strong> December 30, 2026
                     </p>
                   </div>
                 </section>

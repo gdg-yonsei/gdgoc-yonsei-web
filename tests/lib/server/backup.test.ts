@@ -146,29 +146,3 @@ it('keeps one readable file for each day in Seoul', async () => {
     restored.prepare("select body from announcements where id = 'long'").get()
   ).toEqual({ body: LONG })
 })
-
-it('removes the oldest backups only after a new one is saved', async () => {
-  const day = (index: number) =>
-    `${new Date(Date.UTC(2026, 0, 1 + index)).toISOString().slice(0, 10)}.sql.gz`
-  for (let i = 0; i < 91; i++) await bucket.put(day(i), 'old')
-  await bucket.put('by-hand/2020-01-01.sql.gz', 'kept')
-  const keys = async () => (await bucket.list()).objects.map(({ key }) => key)
-
-  const down = { put: () => Promise.reject(new Error('down')) }
-  Object.assign(env, { BACKUPS: down })
-  await expect(backUpDatabase(NOW)).rejects.toThrow('down')
-  expect(await keys()).toContain(day(0))
-
-  Object.assign(env, { BACKUPS: bucket })
-  await backUpDatabase(NOW)
-  const left = await keys()
-  expect(left).toHaveLength(91)
-  expect(left).not.toContain(day(1))
-  expect(left).toEqual(
-    expect.arrayContaining([
-      day(2),
-      '2026-12-31.sql.gz',
-      'by-hand/2020-01-01.sql.gz',
-    ])
-  )
-})

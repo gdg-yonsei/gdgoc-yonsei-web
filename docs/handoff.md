@@ -32,7 +32,8 @@ Cloudflare로 옮긴 뒤 아직 확인하지 않은 것은 [`cloudflare-cutover.
 
 - **[Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/):** D1에 늘 켜져 있다. 최근 30일 안의 원하는 시점으로 DB 전체를 되돌린다.
 - **매일 백업:** 03:17(서울)에 Cron이 D1 전체를 SQL 파일로 만들어 비공개 버킷 `gdgoc-yonsei-db-backup`에 `YYYY-MM-DD.sql.gz`로 넣는다(`lib/server/backup.ts`).
-  최근 90개를 남긴다. 새 백업이 저장된 뒤에만 오래된 것을 지우므로, 백업이 멈춰도 있던 파일은 그대로다.
+  개인정보처리방침이 백업을 최대 90일 둔다고 약속한다. 지우는 것은 코드가 아니라 버킷의 만료 규칙(89일, 만료되면 24시간 안에 지워진다)이 하므로 Worker가 멈춰도 지켜진다.
+  백업이 89일 넘게 멈춰 있으면 남는 파일이 없다.
 
 | 상황                          | 되살리는 방법                                                                                                                  |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -58,6 +59,7 @@ rm "$D.sql"
 ```
 
 - 사이트가 되살린 DB를 쓰게 하려면 `db/d1-database.ts`의 이름과 ID를 바꿔 배포한다.
+- 다 쓴 `gdgoc-yonsei-db-restored`는 직접 지운다. 되살린 DB를 사이트에 쓰면 백업한 뒤에 탈퇴한 회원도 돌아오므로 다시 지운다.
 - 파일에는 회원 정보, 로그인 세션, 연결 토큰이 들어 있다. 버킷에 공개 도메인이나 `r2.dev` 주소를 붙이지 않고, 파일을 저장소나 메신저에 두지 않는다.
 - 2026-12-30에 확인했다. 운영 DB의 백업을 SQLite에 되살렸을 때와, 시험 배포의 Cron이 만든 백업을 위 명령으로 새 D1에 되살렸을 때 모든 표의 모든 행이 같았다.
 
@@ -71,11 +73,17 @@ npx cf r2 objects list --bucket-name gdgoc-yonsei-db-backup | grep '"key"' | tai
 
 없는 날이 있으면 Worker 로그에서 `maintenance.backup`을 찾는다.
 
-### 소유자가 정할 것
+### 소유자가 정한 것 (2026-12-30)
 
-- [ ] 계정을 잃는 경우에 대비해 Cloudflare 밖에도 사본을 둘지.
-- [ ] 보관 기간과 개인정보처리방침. 방침은 탈퇴하면 "지체 없이 파기"한다고 하지만, 지운 정보도 백업에는 최대 90일 남는다. 방침에 이 기간을 적거나
-      `lib/server/backup.ts`의 `KEPT_BACKUPS`를 줄인다. 30일을 넘겨 남는 것은 2027-01-29부터다.
+- 백업은 Cloudflare에만 둔다. 계정을 잃으면 백업도 함께 잃는다.
+- 백업은 최대 90일 두고, 이를 개인정보처리방침(`app/(home)/[lang]/privacy-policy/page.tsx`)에 적는다. 기간은 방침과 두 백업 버킷의 만료 규칙을 함께 바꾼다.
+
+```bash
+npx wrangler r2 bucket lifecycle list gdgoc-yonsei-db-backup
+npx wrangler r2 bucket lifecycle add gdgoc-yonsei-db-backup expire-backups --expire-days 89
+```
+
+방침에 적은 저장 국가는 2026-12-30에 확인했다. 운영 D1은 오사카(KIX)에서 응답했고, R2 버킷은 모두 `APAC`이다. APAC 안의 어느 나라인지는 Cloudflare가 정한다.
 
 ## 4. 주의
 
