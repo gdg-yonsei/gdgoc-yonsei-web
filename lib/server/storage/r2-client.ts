@@ -14,6 +14,8 @@ export const r2Client = new S3Client({
     localEndpoint ??
     `https://${r2Env.CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com`,
   forcePathStyle: localEndpoint !== undefined,
+  // 켜 두면 2MB 이상을 보낼 때마다 `100-continue`를 6초 기다린다. workerd의 node:https는 이 응답을 알려 주지 않는다.
+  expectContinueHeader: false,
   credentials: {
     accessKeyId: r2Env.R2_ACCESS_KEY,
     secretAccessKey: r2Env.R2_SECRET_KEY,

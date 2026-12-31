@@ -78,9 +78,8 @@ export function isPublicAddress(address: string): boolean {
 /** 호스트 이름의 주소를 돌려준다. 여러 개면 모두 공인 주소여야 한다. */
 type LookupFn = (hostname: string) => Promise<string | readonly string[]>
 
-// Worker의 node:dns는 1.1.1.1에 DNS over HTTPS로 묻는다.
-const DNS_TIMEOUT_MS = 2_000
-const resolver = new Resolver({ timeout: DNS_TIMEOUT_MS, tries: 2 })
+// Worker의 node:dns는 1.1.1.1에 DNS over HTTPS로 묻는다. `timeout`과 `tries`는 무시하므로 호출자의 signal로 끊는다.
+const resolver = new Resolver()
 
 const defaultLookup: LookupFn = async (hostname) => {
   const [v4, v6] = await Promise.allSettled([
@@ -99,7 +98,11 @@ const TRANSFER_TIMEOUT_MS = 10 * 60 * 1000
 
 // fetch는 응답이 선언한 Content-Encoding을 한도 없이 풀어 준다. 작은 압축 응답으로 CPU를
 // 쓰게 만들 수 없도록 압축하지 않은 응답만 요청하고, 그래도 압축해 보내면 본문을 읽지 않고 거부한다.
-const REQUEST_HEADERS = { 'accept-encoding': 'identity' }
+// Workers의 fetch는 User-Agent를 붙이지 않는다. 없으면 403으로 답하는 호스트(위키미디어 등)가 있어 직접 넣는다.
+const REQUEST_HEADERS = {
+  'accept-encoding': 'identity',
+  'user-agent': 'Mozilla/5.0 (compatible; image-import)',
+}
 
 /** signal이 먼저 중단되면 기다리지 않고 거절한다(시간 제한이 없는 DNS 조회용). */
 function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
