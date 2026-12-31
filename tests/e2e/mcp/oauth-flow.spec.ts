@@ -193,6 +193,64 @@ test.describe('GYMS MCP over OAuth', () => {
     expect(rows.every((row) => row.outcome === 'ok')).toBe(true)
   })
 
+  // Claude 앱처럼 파일을 직접 보낼 수 없는 클라이언트의 흐름. 브라우저가 로컬 R2로 바로 올린다.
+  test('images uploaded through the link can be saved in a session', async ({
+    browser,
+    baseURL,
+  }) => {
+    const seeded = await readSeededData()
+    const lead = await connectAs(
+      browser,
+      baseURL!,
+      ADMIN_STORAGE_STATE,
+      ALL_SCOPES
+    )
+    const link = (
+      await lead.call('get_image_upload_link', { target: 'sessions' })
+    ).structuredContent?.result as { uploadUrl: string; since: string }
+    expect(link.uploadUrl).toBe(`${baseURL}/auth/image-upload?target=sessions`)
+    const uploaded = async () =>
+      (
+        await lead.call('list_uploaded_images', {
+          target: 'sessions',
+          since: link.since,
+        })
+      ).structuredContent?.result as { images: { url: string }[] }
+    expect((await uploaded()).images).toEqual([])
+
+    const context = await browser.newContext({
+      storageState: ADMIN_STORAGE_STATE,
+    })
+    try {
+      const page = await context.newPage()
+      await page.goto(link.uploadUrl)
+      await page
+        .locator('input[type="file"]')
+        .setInputFiles(['public/session-default.png', 'public/gdgoc-logo.png'])
+      await expect(page.getByRole('status')).toContainText('2 images uploaded')
+    } finally {
+      await context.close()
+    }
+
+    const { images } = await uploaded()
+    expect(images).toHaveLength(2)
+    const created = await lead.call('create_session', {
+      name: 'Linked upload',
+      nameKo: '링크 업로드',
+      description: 'Images from the upload page',
+      descriptionKo: '업로드 화면에서 온 이미지',
+      location: 'Room 1',
+      locationKo: '1호',
+      startAt: '2027-05-02T19:00',
+      endAt: '2027-05-02T21:00',
+      maxCapacity: 10,
+      partId: seeded.secondPartId,
+      mainImage: images[0]!.url,
+      contentImages: [images[1]!.url],
+    })
+    expect(created.isError).toBeFalsy()
+  })
+
   test('a read-only token cannot call write tools', async ({
     browser,
     baseURL,

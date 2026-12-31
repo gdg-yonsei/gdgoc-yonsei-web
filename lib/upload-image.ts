@@ -145,36 +145,61 @@ function describeFile(file: File) {
   return { fileName: file.name, type: file.type, size: file.size }
 }
 
+/**
+ * 저장소의 응답을 받지 못해 저장됐는지 모르는 업로드. 같은 파일을 다시 올리면 같은 주소에 덮어쓴다. 새 주소를 받으면
+ * 같은 사진이 두 번 저장될 수 있다.
+ */
+const unconfirmed = new WeakMap<
+  File,
+  { request: string; upload: PresignedUpload; expiresAt: number }
+>()
+/** 주소는 발급한 뒤 15분 동안 쓸 수 있다. 그보다 조금 짧게 잡는다. */
+const REUSE_MS = 14 * 60 * 1000
+
+async function uploadOne(
+  apiUrl: string,
+  original: File,
+  extra: Record<string, string> = {}
+): Promise<string> {
+  const file = await withoutMetadata(original)
+  const body = { ...extra, ...describeFile(file) }
+  const request = JSON.stringify([apiUrl, body])
+  const known = unconfirmed.get(original)
+  unconfirmed.delete(original)
+  const issued =
+    known?.request === request && known.expiresAt > Date.now()
+      ? known
+      : {
+          request,
+          expiresAt: Date.now() + REUSE_MS,
+          upload: assertPresignedUpload(await postJson(apiUrl, body)),
+        }
+
+  try {
+    await putFile(issued.upload, file)
+  } catch (error) {
+    if (error instanceof ImageUploadError && error.status === undefined) {
+      unconfirmed.set(original, issued)
+    }
+    throw error
+  }
+
+  return toPublicImageUrl(issued.upload.fileName)
+}
+
 // baseUrl은 사전 서명 URL을 발급하는 API 경로다.
-export async function uploadSingleImage(
+export function uploadSingleImage(
   baseUrl: string,
   original: File
 ): Promise<string> {
-  const file = await withoutMetadata(original)
-  const upload = assertPresignedUpload(
-    await postJson(baseUrl, describeFile(file))
-  )
-
-  await putFile(upload, file)
-
-  return toPublicImageUrl(upload.fileName)
+  return uploadOne(baseUrl, original)
 }
 
-export async function uploadProfileImage(
+export function uploadProfileImage(
   memberId: string,
   original: File
 ): Promise<string> {
-  const file = await withoutMetadata(original)
-  const upload = assertPresignedUpload(
-    await postJson('/api/admin/members/profile-image', {
-      memberId,
-      ...describeFile(file),
-    })
-  )
-
-  await putFile(upload, file)
-
-  return toPublicImageUrl(upload.fileName)
+  return uploadOne('/api/admin/members/profile-image', original, { memberId })
 }
 
 // 여러 이미지의 공개 URL은 입력 순서대로 반환한다.

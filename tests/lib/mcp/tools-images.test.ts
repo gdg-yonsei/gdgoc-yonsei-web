@@ -4,6 +4,8 @@ const images = vi.hoisted(() => ({
   createImageUpload: vi.fn(async () => ({ ok: true, data: {} })),
   completeImageUpload: vi.fn(async () => ({ ok: true, data: {} })),
   importImageFromUrl: vi.fn(async () => ({ ok: true, data: {} })),
+  getImageUploadLink: vi.fn(async () => ({ ok: true, data: {} })),
+  listUploadedImages: vi.fn(async () => ({ ok: true, data: {} })),
 }))
 vi.mock('@/db', () => ({ db: {} }))
 vi.mock('@/lib/server/services/admin/images', () => ({
@@ -67,13 +69,18 @@ describe('image tools', () => {
       scopes: ['gyms:read', 'gyms:write'],
       via: 'mcp',
     }
-    expect(isToolVisible(alumnus, tool('import_image_from_url'))).toBe(true)
-    expect(
-      isToolVisible(
-        { ...alumnus, scopes: ['gyms:read'] },
-        tool('import_image_from_url')
-      )
-    ).toBe(false)
+    // 목록 조회도 올릴 권한이 있어야 하므로 읽기 전용 토큰에는 보이지 않는다.
+    for (const name of [
+      'import_image_from_url',
+      'get_image_upload_link',
+      'list_uploaded_images',
+    ]) {
+      expect(isToolVisible(alumnus, tool(name)), name).toBe(true)
+      expect(
+        isToolVisible({ ...alumnus, scopes: ['gyms:read'] }, tool(name)),
+        name
+      ).toBe(false)
+    }
   })
 
   it('passes the call to the image service', async () => {

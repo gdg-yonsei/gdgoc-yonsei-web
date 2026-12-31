@@ -125,7 +125,8 @@ async function copyVerifiedImage(copy: Copy): Promise<boolean> {
   return detectImageType(await readImageHead(copy.key)) === copy.type
 }
 
-async function inGroups<T, R>(
+/** R2 요청을 한꺼번에 몰아 보내지 않게 몇 개씩 나눠 돌린다. */
+export async function inGroups<T, R>(
   items: readonly T[],
   run: (item: T) => Promise<R>
 ): Promise<R[]> {

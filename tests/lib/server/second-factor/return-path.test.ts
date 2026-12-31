@@ -11,6 +11,7 @@ describe('secondFactorReturnPath', () => {
     '/ko/admin/members',
     '/auth/mcp-consent?client_id=a&sig=b%2Fc',
     '/auth/email-change?token=abc',
+    '/auth/image-upload?target=sessions',
     '/api/auth/oauth2/authorize?client_id=a&redirect_uri=https%3A%2F%2Fa.example',
   ])('goes back to %s', (path) => {
     expect(secondFactorReturnPath(path)).toBe(path)
