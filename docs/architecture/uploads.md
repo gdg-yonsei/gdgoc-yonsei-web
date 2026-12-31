@@ -124,7 +124,7 @@ sequenceDiagram
 
 ## 2. MCP 업로드 (최대 200MB)
 
-셸이 있는 클라이언트와 없는 클라이언트를 위해 두 경로가 있다.
+경로는 셋이다. 셸이 있으면 직접 올리고(2-1), 공개 주소가 있는 이미지는 서버가 가져오고(2-2), 둘 다 아니면 사용자가 링크에서 올린다(2-3).
 
 ### 2-1. 직접 업로드: `create_image_upload` → `complete_image_upload`
 
@@ -161,7 +161,18 @@ SSRF 방어가 핵심이다(`lib/server/uploads/remote-fetch.ts`).
   사유는 서버 로그(`mcp.images.import.fetch`)에만 남기고, URL은 쿼리를 뺀 origin과 경로만 기록한다.
 - 받은 스트림에서 메타데이터를 빼고 저장한다(`streamImageToR2`). 200MB 한도는 받은 바이트로 센다.
 
-### 2-3. 공통 규칙
+### 2-3. 링크로 올리기: `get_image_upload_link` → `list_uploaded_images`
+
+파일을 직접 보낼 수 없는 클라이언트(Claude 앱 등)를 위한 경로다(`lib/server/services/admin/images/upload-link.ts`).
+
+1. `get_image_upload_link`는 업로드 화면 주소(`/auth/image-upload?target=…`)와 지금 시각(`since`)을 준다. 링크에는 아무 권한도 비밀도 없다.
+2. 사용자가 화면에서 파일을 고른다. 화면이 로그인, 2차 인증, 대상별 권한을 확인하고, 업로드는 1절의 웹 업로드와 같은 API로 한 장씩 한다. 실패한 파일만 다시 올릴 수 있고,
+   저장소의 응답을 받지 못한 파일은 같은 주소에 다시 올려 두 번 저장되지 않게 한다.
+   로그인하지 않았으면 로그인한 뒤 이 화면으로 돌아온다(`image_upload` 쿼리. 정해진 대상 이름만 받는다).
+3. `list_uploaded_images`는 업로드 기록에서 본인이 `since` 뒤에 올린 웹 업로드를 찾아, 객체가 실제 이미지인 것만 돌려준다(최근 100개).
+   따로 요청을 저장하지 않으므로 관리자 폼에서 올린 이미지도 나온다. 프로필 이미지는 본인 폴더(`users/{본인 id}/`)만 본다.
+
+### 2-4. 공통 규칙
 
 - 허용 형식: jpg, jpeg, png, webp, gif, avif. **SVG는 거부**(스크립트를 담을 수 있다).
 - 생성·수정 도구의 이미지 필드에는 이 도구들이 돌려준 URL만, 그리고 맞는 접두사(`sessions/`, `projects/`, `users/`)만 받는다.

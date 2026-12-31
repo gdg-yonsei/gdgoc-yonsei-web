@@ -4,6 +4,10 @@ export {
   createImageUpload,
 } from '@/lib/server/services/admin/images/direct-upload'
 export { importImageFromUrl } from '@/lib/server/services/admin/images/url-import'
+export {
+  getImageUploadLink,
+  listUploadedImages,
+} from '@/lib/server/services/admin/images/upload-link'
 export { UPLOADS_PER_HOUR } from '@/lib/server/services/admin/images/lifecycle'
 export {
   IMAGE_TARGETS,

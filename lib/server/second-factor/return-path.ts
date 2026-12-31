@@ -3,7 +3,7 @@ const SECOND_FACTOR_PATH = '/auth/second-factor'
 const FALLBACK = '/admin'
 const RETURN_TO = [
   /^\/(?:ko\/|en\/)?admin(?:$|[/?])/,
-  /^\/auth\/(?:mcp-consent|email-change)\?/,
+  /^\/auth\/(?:mcp-consent|email-change|image-upload)\?/,
   /^\/api\/auth\/oauth2\/authorize\?/,
 ]
 

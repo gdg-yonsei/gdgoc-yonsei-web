@@ -162,3 +162,63 @@ describe('uploads strip metadata before the file leaves the browser', () => {
     }
   })
 })
+
+// 저장은 됐는데 응답만 잃을 수 있다. 새 주소에 다시 올리면 같은 사진이 두 번 저장된다.
+describe('uploading a file again', () => {
+  const failOnce = async (put: Response | Error) => {
+    const file = photo()
+    vi.mocked(fetch).mockResolvedValueOnce(json(presigned('projects/a.jpg')))
+    if (put instanceof Error) vi.mocked(fetch).mockRejectedValueOnce(put)
+    else vi.mocked(fetch).mockResolvedValueOnce(put)
+    await expect(
+      uploadSingleImage('/api/admin/projects/main-image', file)
+    ).rejects.toThrow()
+    vi.mocked(fetch).mockClear()
+    return file
+  }
+  const urls = () => vi.mocked(fetch).mock.calls.map(([url]) => url)
+  const accept = (fileName: string) =>
+    vi
+      .mocked(fetch)
+      .mockResolvedValueOnce(json(presigned(fileName)))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+
+  it('reuses the address when the storage never answered', async () => {
+    const file = await failOnce(new TypeError('network'))
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 200 }))
+    await expect(
+      uploadSingleImage('/api/admin/projects/main-image', file)
+    ).resolves.toBe('https://cdn.example/projects/a.jpg')
+    expect(urls()).toEqual(['https://upload.example/projects/a.jpg'])
+
+    // 끝난 뒤 같은 파일을 또 고르면 새로 올린다.
+    vi.mocked(fetch).mockClear()
+    accept('projects/b.jpg')
+    await uploadSingleImage('/api/admin/projects/main-image', file)
+    expect(urls()).toHaveLength(2)
+  })
+
+  it('asks for a new address when the storage refused the file', async () => {
+    const file = await failOnce(new Response(null, { status: 403 }))
+    accept('projects/b.jpg')
+    await expect(
+      uploadSingleImage('/api/admin/projects/main-image', file)
+    ).resolves.toBe('https://cdn.example/projects/b.jpg')
+  })
+
+  it('never reuses an address for another target or after it expired', async () => {
+    const other = await failOnce(new TypeError('network'))
+    accept('users/b.jpg')
+    await expect(uploadProfileImage('member-1', other)).resolves.toBe(
+      'https://cdn.example/users/b.jpg'
+    )
+
+    const late = await failOnce(new TypeError('network'))
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60 * 1000)
+    accept('projects/c.jpg')
+    await expect(
+      uploadSingleImage('/api/admin/projects/main-image', late)
+    ).resolves.toBe('https://cdn.example/projects/c.jpg')
+    vi.restoreAllMocks()
+  })
+})

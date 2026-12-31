@@ -133,7 +133,7 @@ MCP 클라이언트 ──► POST /api/mcp (토큰 없음) ─► 401 + WWW-Aut
 | 프로필   | `get_my_profile`, `update_my_profile`                                                                                                                        |
 | 프로젝트 | `list_projects`, `get_project`, `create_project`, `update_project`, `delete_project`                                                                         |
 | 세션     | `list_sessions`, `get_session`, `create_session`, `update_session`, `register_session`, `unregister_session`, `remove_session_participant`, `delete_session` |
-| 이미지   | `create_image_upload`, `complete_image_upload`, `import_image_from_url`                                                                                      |
+| 이미지   | `create_image_upload`, `complete_image_upload`, `import_image_from_url`, `get_image_upload_link`, `list_uploaded_images`                                     |
 | 분석     | `analytics_overview`, `analytics_report`, `analytics_page_detail`, `search_console_report`, `seo_opportunities` (모두 읽기 전용, 승인된 모든 역할)           |
 
 - 수정 도구는 부분 수정이다. 빠진 필드는 현재 값을 유지한다.
@@ -208,7 +208,10 @@ MCP 클라이언트 ──► POST /api/mcp (토큰 없음) ─► 401 + WWW-Aut
 자세한 흐름과 SSRF 방어는 [`uploads.md`](./uploads.md#2-mcp-업로드-최대-200mb).
 
 - 셸이 있는 클라이언트: `create_image_upload` → `curl`로 PUT → `complete_image_upload`(크기·매직 바이트 확인 후 공개 URL).
-- 셸이 없는 클라이언트: `import_image_from_url`이 공개 https 이미지를 R2로 스트리밍한다.
+- 공개 주소가 있는 이미지: `import_image_from_url`이 공개 https 이미지를 R2로 스트리밍한다.
+- 셸이 없는 클라이언트(Claude·ChatGPT 앱): `get_image_upload_link`가 업로드 화면 주소를 주고, 사용자가 거기서 올린 뒤 `list_uploaded_images`가 URL을 돌려준다.
+  대화에 붙인 파일은 바로 받을 수 없다. Claude는 디렉터리에 등록된 커넥터에만 파일을 넘기고, 주소로 추가한 커스텀 커넥터에는 넘기지 않는다
+  ([Claude 문서](https://claude.com/docs/connectors/building/directory-vs-custom), 2026-12-31 확인).
 - 허용 형식: jpg, jpeg, png, webp, gif, avif. SVG는 거부.
 - 한도: 사용자당 시간당 100회(실패·거절 포함), 24시간 합계 10GB(웹 업로드와 합산). 넘으면 `RATE_LIMITED`.
 

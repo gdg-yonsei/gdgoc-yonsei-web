@@ -2,8 +2,10 @@ import 'server-only'
 
 import {
   and,
+  desc,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -317,4 +319,38 @@ export async function findOpenUploadKeys(
   return new Set(
     open.flatMap(({ objectKey }) => (objectKey ? [objectKey] : []))
   )
+}
+
+/** `userId`가 `since` 뒤에 웹에서 올리기 시작한 이미지 가운데 최근 `limit`개. 오래된 것부터 돌려준다. */
+export async function findRecentWebUploads(request: {
+  userId: string
+  keyPrefix: string
+  since: Date
+  limit: number
+}): Promise<{ objectKey: string; createdAt: Date }[]> {
+  const recent = await db
+    .select({
+      objectKey: mcpImageUpload.objectKey,
+      createdAt: mcpImageUpload.createdAt,
+    })
+    .from(mcpImageUpload)
+    .where(
+      and(
+        eq(mcpImageUpload.userId, request.userId),
+        eq(mcpImageUpload.kind, 'web'),
+        gte(mcpImageUpload.createdAt, request.since),
+        sql`instr(${mcpImageUpload.objectKey}, ${request.keyPrefix}) = 1`,
+        // 정리가 잡았거나 끝낸 객체는 지워졌거나 곧 지워진다.
+        isNull(mcpImageUpload.claimedAt),
+        isNull(mcpImageUpload.rejectedAt)
+      )
+    )
+    // 함께 올린 여러 장은 시각이 같다. 넣은 순서(rowid)가 고른 순서다.
+    .orderBy(desc(mcpImageUpload.createdAt), sql`${mcpImageUpload}.rowid desc`)
+    .limit(request.limit)
+  return recent
+    .reverse()
+    .flatMap(({ objectKey, createdAt }) =>
+      objectKey ? [{ objectKey, createdAt }] : []
+    )
 }

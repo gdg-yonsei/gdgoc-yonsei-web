@@ -115,6 +115,6 @@ export function r2ImageUrl(prefix: 'sessions' | 'projects' | 'users') {
       }
     )
     .describe(
-      `Image URL returned by complete_image_upload or import_image_from_url (target "${prefix}").`
+      `Image URL returned by complete_image_upload, import_image_from_url or list_uploaded_images (target "${prefix}").`
     )
 }
