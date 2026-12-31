@@ -57,7 +57,8 @@ flowchart LR
 ```
 
 - **Worker**: 진입점은 `worker/index.ts`, 바인딩·라우트·Cron은 `cloudflare.config.ts`. 방문마다 다른 isolate가 받을 수 있고 메모리는 isolate마다
-  따로라, 모두가 함께 세거나 기억해야 하는 값은 메모리에 두지 않는다.
+  따로라, 모두가 함께 세거나 기억해야 하는 값은 메모리에 두지 않는다. 방문자가 연결을 끊으면 Workers는 요청을 그 자리에서 버리므로,
+  저장하는 요청은 `waitUntil`로 끝까지 돌린다.
 - **D1**(`gdgoc-yonsei-db`, 바인딩 `DB`): 모든 데이터. SQLite다. 스키마는 `db/schema/*`, 마이그레이션은 `drizzle/`.
 - **Response Store**: 페이지 응답과 `use cache: remote` 데이터를 모든 isolate가 공유한다. 본문은 R2(`gdgoc-yonsei-response-store`), 태그와 수명은 Durable Object에 있다([`caching.md`](./caching.md)).
 - **RateLimiter**: 로그인·등록·수집·MCP의 호출 제한을 함께 센다(`lib/server/rate-limit/`). 제한과 주소마다 Durable Object 하나다.

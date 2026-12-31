@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { insertValues, insert, findClient, deleteWhere, dbDelete } = vi.hoisted(
-  () => {
+const { insertValues, insert, findClient, deleteWhere, dbDelete, after } =
+  vi.hoisted(() => {
     const insertValues = vi.fn()
     const deleteWhere = vi.fn(async () => undefined)
     return {
@@ -10,9 +10,10 @@ const { insertValues, insert, findClient, deleteWhere, dbDelete } = vi.hoisted(
       findClient: vi.fn(),
       deleteWhere,
       dbDelete: vi.fn(() => ({ where: deleteWhere })),
+      after: vi.fn(),
     }
-  }
-)
+  })
+vi.mock('next/server', () => ({ after }))
 vi.mock('@/db', () => ({
   db: {
     insert,
@@ -49,6 +50,22 @@ describe('withAudit', () => {
     expect(insertValues).toHaveBeenCalledWith(
       expect.objectContaining({ clientName: 'Claude' })
     )
+  })
+
+  // MCP는 도구를 실행하기 전에 스트림으로 답한다. 연결이 끊기면 Workers는 `after`에 맡긴 일만 끝까지 한다.
+  it('keeps the call and its record alive when the client disconnects', async () => {
+    after.mockClear()
+    let finish = () => {}
+    const call = withAudit(actor, { tool: 'delete_session' }, {}, async () => {
+      await new Promise<void>((resolve) => (finish = resolve))
+      return { ok: true, data: null }
+    })
+    expect(after).toHaveBeenCalledOnce()
+    const [kept] = after.mock.lastCall as [Promise<unknown>]
+    finish()
+    await kept
+    expect(insertValues).toHaveBeenCalledOnce()
+    await call
   })
 
   it('records the target of a failed call from its input', async () => {

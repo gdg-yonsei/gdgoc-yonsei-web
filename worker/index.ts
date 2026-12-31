@@ -21,6 +21,8 @@ type WorkerEnv = {
   CUTOVER_PROXY_SECRET?: string
 }
 
+type WorkerContext = { waitUntil(work: Promise<unknown>): void }
+
 const BUILD_FILES = '/_next/static/'
 /** 이미지를 줄이는 주소. 뒤의 것은 vinext가 따로 여는 같은 기능이다. */
 const RESIZED_IMAGE = /^\/_(?:next|vinext)\/image\/?$/
@@ -89,9 +91,14 @@ async function buildFile(
   return missing
 }
 
+/** 저장하는 요청인지. 로그인 콜백은 GET이지만 사용자와 계정을 차례로 저장한다. */
+const isWrite = (request: Request) =>
+  !['GET', 'HEAD'].includes(request.method) ||
+  new URL(request.url).pathname.startsWith('/api/auth/')
+
 const worker = {
   ...vinext,
-  async fetch(received: Request, env: WorkerEnv, ctx: unknown) {
+  async fetch(received: Request, env: WorkerEnv, ctx: WorkerContext) {
     const { pathname } = new URL(received.url)
     if (env.ASSETS && pathname.startsWith(BUILD_FILES)) {
       return withoutIndexing(received, await buildFile(received, env.ASSETS))
@@ -101,10 +108,13 @@ const worker = {
       return withoutIndexing(received, await resizedImage(received))
     }
     const request = withForwardedClient(received, env.CUTOVER_PROXY_SECRET)
-    return (
-      aliasRedirect(request, env) ??
-      withoutIndexing(request, await vinext.fetch(request, env, ctx))
-    )
+    const redirect = aliasRedirect(request, env)
+    if (redirect) return redirect
+    const response = vinext.fetch(request, env, ctx)
+    // 방문자가 연결을 끊으면 Workers는 요청을 그 자리에서 버린다. 저장한 뒤의 정리(이미지 삭제 등)가 빠지지 않게
+    // 끝까지 돌린다(30초까지). 오류는 아래의 await가 던진다.
+    if (isWrite(request)) ctx.waitUntil(response.catch(() => {}))
+    return withoutIndexing(request, await response)
   },
   // 요청마다 필요하지 않은 코드라 부를 때 가져온다. 돌려준 Promise가 끝날 때까지 Worker가 살아 있다.
   async scheduled(controller: { scheduledTime: number }) {
