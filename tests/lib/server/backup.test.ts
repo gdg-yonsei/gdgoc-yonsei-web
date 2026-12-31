@@ -100,7 +100,7 @@ beforeAll(async () => {
     ),
     // 한 번에 읽는 수보다 많은 방문 기록. 지운 행이 있어 번호가 이어지지 않는다.
     run(
-      `with recursive n(i) as (select 2 union all select i + 1 from n where i < 2600)
+      `with recursive n(i) as (select 2 union all select i + 1 from n where i < 4300)
        insert into analytics_events (sessionId, pageViewId, path, name, occurredAt) select 'x', 'x', '/', 'event ' || i, i from n`
     ),
     run('delete from analytics_events where id between 900 and 1100'),
@@ -117,7 +117,7 @@ it('writes statements that D1 accepts and that bring everything back', async () 
 
   const before = await contents(site)
   expect(Object.values(before.rows).filter((rows) => !rows.length)).toEqual([])
-  expect(before.rows.analytics_events).toHaveLength(2399)
+  expect(before.rows.analytics_events).toHaveLength(4099)
   expect(before.rows.announcements).toMatchObject([
     { id: 'x' },
     { title: 'NUL\0 뒤의 글', body: LONG },
@@ -131,7 +131,7 @@ it('writes statements that D1 accepts and that bring everything back', async () 
     { id: 2, name: "it's" },
     { id: 4, name: 'next' },
   ])
-})
+}, 30_000)
 
 it('keeps one readable file for each day in Seoul', async () => {
   await backUpDatabase(NOW)

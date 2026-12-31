@@ -212,6 +212,8 @@ describe('fetchPublicImage', () => {
     expect(new Headers(sent[0]?.headers).get('accept-encoding')).toBe(
       'identity'
     )
+    // Workers의 fetch는 User-Agent를 붙이지 않고, 없으면 거부하는 호스트가 있다.
+    expect(new Headers(sent[0]?.headers).get('user-agent')).toBeTruthy()
   })
 
   it.each(['gzip', 'gzip, br', 'BR'])(

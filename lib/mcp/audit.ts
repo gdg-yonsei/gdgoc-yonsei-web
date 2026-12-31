@@ -2,6 +2,7 @@
 import 'server-only'
 
 import { eq, lt } from 'drizzle-orm'
+import { after } from 'next/server'
 import { db } from '@/db'
 import { mcpAuditLog } from '@/db/schema/mcp-audit-log'
 import { oauthClient } from '@/db/schema/oauth'
@@ -153,8 +154,16 @@ export async function pruneAuditLog(now = Date.now()) {
     .where(lt(mcpAuditLog.createdAt, new Date(now - RETENTION_MS)))
 }
 
+// MCP는 도구를 실행하기 전에 스트림으로 답하기도 한다. 그 뒤에 클라이언트가 연결을 끊으면 Workers는 남은 일을 버려,
+// 저장은 됐는데 기록이 없을 수 있다. `after`에 맡긴 일은 끝까지 한다(30초까지).
+export function withAudit(...args: Parameters<typeof runAndRecord>) {
+  const recorded = runAndRecord(...args)
+  after(recorded)
+  return recorded
+}
+
 // 실패한 도구 호출도 감사 기록한다. 기록 실패가 도구 결과를 바꾸지는 않는다.
-export async function withAudit(
+async function runAndRecord(
   actor: Actor,
   meta: {
     tool: string

@@ -15,6 +15,8 @@ vi.mock('@/lib/server/maintenance', () => ({ runDailyMaintenance }))
 
 import * as worker from '@/worker'
 
+const ctx = { waitUntil: vi.fn() }
+
 describe('worker entry', () => {
   it('runs the daily maintenance for the cron time and waits for it', async () => {
     let finish = () => {}
@@ -38,8 +40,8 @@ describe('worker entry', () => {
     const response = new Response('page')
     vinextFetch.mockResolvedValueOnce(response)
     const request = new Request('https://gdgoc.yonsei.ac.kr/ko')
-    expect(await worker.default.fetch(request, {}, 'ctx')).toBe(response)
-    expect(vinextFetch).toHaveBeenCalledWith(request, {}, 'ctx')
+    expect(await worker.default.fetch(request, {}, ctx)).toBe(response)
+    expect(vinextFetch).toHaveBeenCalledWith(request, {}, ctx)
     expect(worker).toHaveProperty('CacheMetadata')
   })
 
@@ -57,7 +59,7 @@ describe('worker entry', () => {
         const response = await worker.default.fetch(
           new Request(`https://${host}/ko`),
           {},
-          'ctx'
+          ctx
         )
         expect(response.status).toBe(status === 200 ? 302 : status)
         expect(response.headers.get('X-Robots-Tag')).toContain('noindex')
@@ -74,7 +76,7 @@ describe('worker entry', () => {
       const response = new Response('body', { headers })
       vinextFetch.mockResolvedValueOnce(response)
       const request = new Request(`https://gdgoc.moveto.kr${path}`)
-      expect(await worker.default.fetch(request, {}, 'ctx')).toBe(response)
+      expect(await worker.default.fetch(request, {}, ctx)).toBe(response)
     }
   })
 
@@ -89,7 +91,7 @@ describe('worker entry', () => {
         },
       }),
       { CUTOVER_PROXY_SECRET: 'shared' },
-      'ctx'
+      ctx
     )
     const [request] = vinextFetch.mock.lastCall as [Request]
     expect(request.headers.get('cf-connecting-ip')).toBe('203.0.113.9')
@@ -107,7 +109,7 @@ describe('build files', () => {
     const response = await worker.default.fetch(
       request,
       { ASSETS: assets },
-      'ctx'
+      ctx
     )
     expect(assets.fetch).toHaveBeenCalledWith(request)
     expect(vinextFetch).not.toHaveBeenCalled()
@@ -141,7 +143,7 @@ it.each([
   const response = await worker.default.fetch(
     new Request(`https://gdgoc.yonsei.ac.kr${path}?url=%2Fa.png&w=640&q=1`),
     {},
-    'ctx'
+    ctx
   )
   expect(await response.text()).toBe('resized')
   expect(vinextFetch).not.toHaveBeenCalled()
@@ -152,7 +154,7 @@ it('leaves an address that cannot be decoded to vinext', async () => {
   await worker.default.fetch(
     new Request('https://gdgoc.yonsei.ac.kr/_next/image%'),
     {},
-    'ctx'
+    ctx
   )
   expect(vinextFetch).toHaveBeenCalledOnce()
 })
@@ -164,7 +166,7 @@ it.each(['/_next/image?url=%2Fa.png&w=640&q=75', '/_next/static/chunk-abc.js'])(
       const response = await worker.default.fetch(
         new Request(`https://${host}${path}`),
         { ASSETS: { fetch: async () => new Response('code') } },
-        'ctx'
+        ctx
       )
       return response.headers.get('X-Robots-Tag')
     }
@@ -180,7 +182,7 @@ describe('the CNAME target of the school domain', () => {
     return worker.default.fetch(
       new Request(url, { method }),
       { ALIAS_REDIRECT: setting },
-      'ctx'
+      ctx
     )
   }
 

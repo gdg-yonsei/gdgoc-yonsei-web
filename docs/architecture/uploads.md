@@ -149,8 +149,9 @@ SSRF 방어가 핵심이다(`lib/server/uploads/remote-fetch.ts`).
 - DNS 결과 가운데 하나라도 사설·루프백·링크 로컬·IPv4 호환·IPv4 변환·6to4·Teredo·NAT64·discard·문서용 대역이면 연결하지 않는다.
 - 리다이렉트마다 다시 확인한다. Worker는 확인한 주소에 연결을 고정할 수 없다. 확인한 뒤 DNS가 바뀌는 경우(rebinding)는 Cloudflare의 fetch가 막는다:
   IP 주소로 된 URL과 사설·루프백·Cloudflare 내부 주소로 풀리는 호스트에는 연결하지 않는다. 로컬 workerd에는 이 보호가 없다.
-- 이름은 Worker의 `node:dns`로 조회한다(2초, 2회). 1.1.1.1에 DNS over HTTPS로 묻는다.
+- 이름은 Worker의 `node:dns`로 조회한다. 1.1.1.1에 DNS over HTTPS로 묻고, 조회만의 시간 제한은 없다(workerd가 `Resolver`의 `timeout`을 무시한다).
 - 홉마다 DNS 조회부터 응답 헤더까지 30초, 전체 전송 10분 제한.
+- Workers의 fetch는 User-Agent를 붙이지 않는다. 없으면 거부하는 호스트가 있어 직접 넣는다.
 - 동시에 받는 수는 isolate마다 2개다(`lib/server/uploads/transfer-slots.ts`). 지키려는 것이 isolate의 메모리(128MB)라 함께 세지 않는다. 자리가 없으면 기다리지 않고
   `RATE_LIMITED`로 답하며 시간당 한도는 쓰지 않는다. 전송 하나는 5MB 파트를
   하나씩 보낸다. workerd에서 재면 전송 둘이 함께 돌 때 약 48MB를 쓴다.
