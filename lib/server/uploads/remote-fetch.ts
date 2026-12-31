@@ -113,6 +113,32 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   })
 }
 
+/** 호스트가 공인 주소로만 풀리는지 확인하고 아니면 `UploadError`를 던진다. */
+export async function assertPublicHost(
+  url: URL,
+  signal: AbortSignal,
+  lookup: LookupFn = defaultLookup
+): Promise<void> {
+  const hostname = url.hostname.replace(/^\[|\]$/g, '')
+  let addresses: readonly string[]
+  try {
+    addresses = isIP(hostname)
+      ? [hostname]
+      : [await abortable(lookup(hostname), signal)].flat()
+  } catch {
+    throw new UploadError('FETCH_FAILED', 'The host could not be resolved.')
+  }
+  if (addresses.length === 0) {
+    throw new UploadError('FETCH_FAILED', 'The host could not be resolved.')
+  }
+  if (!addresses.every(isPublicAddress)) {
+    throw new UploadError(
+      'BLOCKED_URL',
+      'The URL resolves to a non-public address.'
+    )
+  }
+}
+
 /** 받지 않을 응답은 본문을 닫고 거부한다. 닫지 않으면 연결과 디코더가 계속 붙잡힌다. */
 async function refuse(
   response: Response,
@@ -168,24 +194,7 @@ export async function fetchPublicImage(
     )
     let response: Response
     try {
-      const hostname = url.hostname.replace(/^\[|\]$/g, '')
-      let addresses: readonly string[]
-      try {
-        addresses = isIP(hostname)
-          ? [hostname]
-          : [await abortable(lookup(hostname), headersWait.signal)].flat()
-      } catch {
-        throw new UploadError('FETCH_FAILED', 'The host could not be resolved.')
-      }
-      if (addresses.length === 0) {
-        throw new UploadError('FETCH_FAILED', 'The host could not be resolved.')
-      }
-      if (!addresses.every(isPublicAddress)) {
-        throw new UploadError(
-          'BLOCKED_URL',
-          'The URL resolves to a non-public address.'
-        )
-      }
+      await assertPublicHost(url, headersWait.signal, lookup)
 
       try {
         response = await fetchImpl(url, {

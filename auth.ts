@@ -12,7 +12,6 @@ import { passkey } from '@better-auth/passkey'
 import { jwt } from 'better-auth/plugins/jwt'
 import { mcp } from '@better-auth/mcp'
 import { createCimdClientDiscovery } from '@better-auth/cimd'
-import { fetchClientMetadataResource } from '@better-auth/cimd/node'
 import { headers } from 'next/headers'
 import { cache } from 'react'
 import { eq } from 'drizzle-orm'
@@ -52,6 +51,7 @@ import {
   pendingRedirect,
 } from '@/lib/mcp/authorize-redirect'
 import { separateClientDiscovery } from '@/lib/mcp/client-discovery'
+import { fetchClientMetadataResource } from '@/lib/mcp/client-metadata-fetch'
 import {
   makeRoomForRegistration,
   registrationsByAddress,
