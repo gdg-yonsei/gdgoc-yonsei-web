@@ -4,6 +4,9 @@
  */
 import 'server-only'
 
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { createGzip } from 'node:zlib'
 import { env } from 'cloudflare:workers'
 import { logger } from '@/lib/server/logger'
 
@@ -13,8 +16,10 @@ const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000
 const MAX_VALUES_BYTES = 90_000
 /** 한 글자는 UTF-8로 최대 4바이트, 16진수로 적으면 그 두 배다. 한 조각은 80,000바이트를 넘지 않는다. */
 const PIECE_CHARACTERS = 10_000
-/** 방문 기록을 한 번에 읽는 행 수. */
-const PAGE_ROWS = 1_000
+/** 방문 기록을 한 번에 읽는 행 수. Cron 한 번은 D1을 10,000번까지 읽을 수 있고, 방문 기록은 5GB(약 2천만 행)까지 쌓인다. */
+const PAGE_ROWS = 4_000
+/** 한 번에 올리는 크기. R2는 마지막 조각만 빼고 크기가 모두 같고 5MiB 이상이기를 요구한다. */
+const PART_BYTES = 8 * 1024 * 1024
 
 type Row = Record<string, string>
 type Table = { name: string; sql: string; columns: string[]; parents: string[] }
@@ -151,26 +156,57 @@ export async function* databaseStatements(database: D1Database) {
   yield* sqlOf((type) => type !== 'table' && type !== 'index')
 }
 
+/**
+ * 압축한 파일을 나눠 올리고 크기를 돌려준다. 방문 기록이 쌓이면 압축해도 Worker의 메모리(128MB)를 넘는다.
+ * workerd의 CompressionStream은 읽는 쪽을 기다리지 않고 끝까지 압축해 쌓아 두므로 node:zlib을 쓴다.
+ */
+async function uploadCompressed(
+  upload: R2MultipartUpload,
+  statements: AsyncIterable<string>
+): Promise<number> {
+  async function* lines() {
+    for await (const statement of statements) yield `${statement};\n`
+  }
+  const parts: R2UploadedPart[] = []
+  const part = new Uint8Array(PART_BYTES)
+  let filled = 0
+  const send = async () => {
+    parts.push(
+      await upload.uploadPart(parts.length + 1, part.subarray(0, filled))
+    )
+    filled = 0
+  }
+  await pipeline(
+    Readable.from(lines()),
+    createGzip(),
+    async (compressed: AsyncIterable<Uint8Array>) => {
+      for await (let bytes of compressed) {
+        while (bytes.length > 0) {
+          const fitting = bytes.subarray(0, PART_BYTES - filled)
+          part.set(fitting, filled)
+          filled += fitting.length
+          bytes = bytes.subarray(fitting.length)
+          if (filled === PART_BYTES) await send()
+        }
+      }
+    }
+  )
+  if (filled > 0) await send()
+  return (await upload.complete(parts)).size
+}
+
 /** 오늘(서울)의 백업을 저장한다. 오래된 것은 버킷의 만료 규칙이 지운다(docs/handoff.md의 "백업"). */
 export async function backUpDatabase(now: Date): Promise<void> {
-  const statements = databaseStatements(env.DB)
-  const encoder = new TextEncoder()
-  // 읽는 대로 압축해 메모리에는 압축한 것만 쌓는다.
-  const sql = new ReadableStream<Uint8Array<ArrayBuffer>>({
-    async pull(controller) {
-      const { done, value } = await statements.next()
-      if (done) controller.close()
-      else controller.enqueue(encoder.encode(`${value};\n`))
-    },
-  })
-  const file = await new Response(
-    sql.pipeThrough(new CompressionStream('gzip'))
-  ).arrayBuffer()
   const day = new Date(now.getTime() + SEOUL_OFFSET_MS)
     .toISOString()
     .slice(0, 10)
-  await env.BACKUPS.put(`${day}.sql.gz`, file)
-  logger.info('maintenance.backup', 'Saved the database', {
-    bytes: file.byteLength,
-  })
+  const upload = await env.BACKUPS.createMultipartUpload(`${day}.sql.gz`)
+  try {
+    const bytes = await uploadCompressed(upload, databaseStatements(env.DB))
+    logger.info('maintenance.backup', 'Saved the database', { bytes })
+  } catch (error) {
+    // 올리다 만 조각을 지운다. 파일은 complete가 끝나야 생기므로 같은 날의 앞선 백업은 그대로다.
+    await upload.abort().catch(() => {})
+    throw error
+  }
 }
