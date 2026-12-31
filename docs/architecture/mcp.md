@@ -36,6 +36,8 @@ MCP 클라이언트(Claude.ai·Claude Desktop 커넥터, Claude Code, Codex, Cha
 - 동의 행에는 redirect 대상이 없다. 그래서 redirect 대상(https origin, 루프백, 커스텀 스킴)이 둘 이상인
   클라이언트는 저장된 동의를 조용히 재사용하지 않고 매번 동의 화면을 거친다.
 - CIMD 문서 받기에는 1분 한도가 있다. 승인된 클라이언트, 등록만 된 클라이언트, 처음 보는 클라이언트가 한도를 따로 쓰고, 처음 보는 클라이언트는 보낸 주소마다 1분에 10번까지다(넘으면 `temporarily_unavailable`). 등록된 클라이언트가 한도에 걸리면 한 시간 안에 확인한 저장 정보를 쓴다.
+- CIMD 문서는 `lib/mcp/client-metadata-fetch.ts`가 받는다. `@better-auth/cimd/node`의 함수는 Workers에 없는 `https.request`의 `lookup` 옵션을 써서 쓸 수 없다.
+  이미지 가져오기와 같은 주소 검사를 하고 리다이렉트는 따라가지 않는다([`uploads.md`](./uploads.md#2-2-url-가져오기-import_image_from_url)).
 - CIMD 문서의 redirect 대상이 바뀌면 그 클라이언트의 동의를 지우고 토큰을 폐기한다.
 - 클라이언트 생성·수정·삭제·비밀 재발급 엔드포인트는 닫혀 있다(`disabledPaths`).
 - 아무도 승인하지 않은 DCR 등록은 1,000개까지다(`lib/mcp/client-registry.ts`). 상한에 닿으면 등록할 때 한 시간 넘은

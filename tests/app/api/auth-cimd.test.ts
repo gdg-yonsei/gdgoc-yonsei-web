@@ -12,7 +12,7 @@ const { documents } = vi.hoisted(() => ({
 
 vi.mock('@/db', async () => ({ db: (await getTestDb()).db }))
 // 문서를 매번 다시 받게 해 변경이 바로 반영되게 한다.
-vi.mock('@better-auth/cimd/node', () => ({
+vi.mock('@/lib/mcp/client-metadata-fetch', () => ({
   fetchClientMetadataResource: (url: string) => {
     const document = documents.get(url)
     return Promise.resolve(
